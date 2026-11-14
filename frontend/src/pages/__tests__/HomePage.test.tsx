@@ -380,9 +380,11 @@ it("clearing an uploaded source deletes the staged upload", async () => {
 it("explains a slow first start while /api/config is still loading", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
-    globalThis.fetch = vi.fn().mockImplementation(
-      () => new Promise<Response>(() => {}),
-    ) as unknown as typeof fetch;
+    globalThis.fetch = vi
+      .fn()
+      .mockImplementation(
+        () => new Promise<Response>(() => {}),
+      ) as unknown as typeof fetch;
     render(renderTree());
     expect(await screen.findByText("Loading...")).toBeInTheDocument();
     expect(screen.queryByText(/first start/i)).toBeNull();
