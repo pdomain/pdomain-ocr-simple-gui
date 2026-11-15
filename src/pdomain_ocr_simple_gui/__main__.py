@@ -19,23 +19,27 @@ from pdomain_ops.suite.desktop import (
     remove_shortcut,
 )
 from pdomain_ops.suite.update import apply_upgrade
+from uvicorn.config import STARTUP_FAILURE
 
 from pdomain_ocr_simple_gui.ports import (
     PORT_ENV_VAR,
     PREFERRED_PORT,
     bind_listening_socket,
+    is_valid_port,
+    normalize_host,
     resolve_start_port,
+    url_host,
 )
 
 if TYPE_CHECKING:
     import socket
 
+    import uvicorn
     from pdomain_ops.suite.types import InstalledApp
 
 logger = logging.getLogger(__name__)
 
 _APP_IMPORT = "pdomain_ocr_simple_gui.app:app"
-_STARTUP_FAILURE = 3  # uvicorn's exit code when the server never started
 
 
 @dataclass(frozen=True)
@@ -50,6 +54,19 @@ class _CliArgs:
     remove_desktop_shortcut: bool
 
 
+def _port_arg(text: str) -> int:
+    """argparse type for ``--port``: an integer from 1 to 65535."""
+    try:
+        value = int(text)
+    except ValueError:
+        msg = f"invalid port: {text!r}"
+        raise argparse.ArgumentTypeError(msg) from None
+    if not is_valid_port(value):
+        msg = f"port must be 1-65535, got {value}"
+        raise argparse.ArgumentTypeError(msg)
+    return value
+
+
 def _parse_args(argv: list[str] | None = None) -> _CliArgs:
     parser = argparse.ArgumentParser(
         description="pdomain-ocr-simple-gui — drag-and-drop OCR app",
@@ -61,7 +78,7 @@ def _parse_args(argv: list[str] | None = None) -> _CliArgs:
     )
     _ = parser.add_argument(
         "--port",
-        type=int,
+        type=_port_arg,
         default=None,
         help=(
             "Port to listen on. Precedence: this flag, then the "
@@ -160,7 +177,8 @@ def _browser_url(host: str, port: int) -> str:
     Returns:
         A URL string like 'http://127.0.0.1:8004'.
     """
-    connect_host = "127.0.0.1" if host in ("0.0.0.0", "::") else host  # noqa: S104
+    bare = normalize_host(host)
+    connect_host = "127.0.0.1" if bare in ("0.0.0.0", "::") else url_host(bare)  # noqa: S104
     return f"http://{connect_host}:{port}"
 
 
@@ -232,7 +250,7 @@ def _register_and_announce(*, host: str, port: int) -> None:
         register_self(_caller_package="pdomain_ocr_simple_gui", actual_port=port)
     except Exception as exc:  # noqa: BLE001  # optional registry; startup continues
         logger.warning("Suite registry registration failed (non-fatal): %s", exc)
-    line = f"🚀 pdomain-ocr-simple-gui at http://{host}:{port}/"
+    line = f"🚀 pdomain-ocr-simple-gui at http://{url_host(host)}:{port}/"
     try:
         print(line)  # startup URL is intentional CLI output
     except UnicodeEncodeError:
@@ -240,12 +258,11 @@ def _register_and_announce(*, host: str, port: int) -> None:
         print(line.removeprefix("🚀 "))  # startup URL is intentional CLI output
 
 
-def _serve(sock: socket.socket, *, host: str, port: int, reload: bool) -> None:
+def _serve(sock: socket.socket, config: uvicorn.Config) -> None:
     """Run uvicorn on the already-bound, listening ``sock``."""
     import uvicorn
     from uvicorn.supervisors import ChangeReload
 
-    config = uvicorn.Config(_APP_IMPORT, host=host, port=port, reload=reload)
     server = uvicorn.Server(config)
     try:
         if config.should_reload:
@@ -255,7 +272,7 @@ def _serve(sock: socket.socket, *, host: str, port: int, reload: bool) -> None:
     except KeyboardInterrupt:
         return
     if not server.started and not config.should_reload:
-        sys.exit(_STARTUP_FAILURE)
+        sys.exit(STARTUP_FAILURE)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -302,21 +319,28 @@ def main(argv: list[str] | None = None) -> None:
             sys.exit(1)
         return
 
-    sock = bind_listening_socket(
-        args.host,
-        resolve_start_port(args.port, os.environ),
-    )
+    import uvicorn
+
+    host = normalize_host(args.host)
+    sock = bind_listening_socket(host, resolve_start_port(args.port, os.environ))
     try:
         port = int(cast("tuple[str, int]", sock.getsockname())[1])
-        _register_and_announce(host=args.host, port=port)
+        config = uvicorn.Config(_APP_IMPORT, host=host, port=port, reload=args.reload)
+        if not config.should_reload:
+            # Load the config and import the app first, so an import failure exits before the
+            # registry write, the URL line and the browser open, as before.
+            config.load()
+        _register_and_announce(host=host, port=port)
 
         if _should_open_browser(no_browser=args.no_browser):
-            url = _browser_url(args.host, port)
+            url = _browser_url(host, port)
             t = threading.Thread(target=_open_browser_when_ready, args=(url,), daemon=True)
             t.start()
 
-        _serve(sock, host=args.host, port=port, reload=args.reload)
+        _serve(sock, config)
     finally:
+        # uvicorn closes its own sockets on shutdown; a second close is a
+        # harmless no-op, and this one covers every path that never reached it.
         sock.close()
 
 
