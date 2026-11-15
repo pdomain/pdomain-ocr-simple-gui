@@ -121,8 +121,11 @@ pdomain-ocr-simple-gui
 ```
 
 The app starts the local web server and opens `http://127.0.0.1:8004` in your
-default browser automatically. If port 8004 is taken, it uses the next free
-port and prints the URL. Drop a folder of images, pick an OCR engine,
+default browser automatically. The port comes from `--port`, else the
+`PD_OCR_SIMPLE_GUI_PORT` environment variable, else 8004; an explicit `--port`
+always wins over the variable. If that port is taken, the app uses the next
+free one and prints the URL. It holds the port it picked until the server
+starts, so another process cannot take it in between. Drop a folder of images, pick an OCR engine,
 and run. Output `.txt` files appear in the directory you choose.
 
 To suppress the browser auto-open (headless servers, CI, docker):

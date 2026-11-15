@@ -14,6 +14,17 @@ All notable changes to `pdomain-ocr-simple-gui` are documented here.
 
 ## [Unreleased]
 
+### Port selection fixes
+
+- An explicit `--port` now beats the `PD_OCR_SIMPLE_GUI_PORT` environment
+  variable. Precedence is `--port`, then the variable, then 8004, and `--help`
+  says so. Before, the variable overrode `--port` because the app could not tell
+  an explicit `--port 8004` from the default.
+- The app binds its listening socket itself and passes it to uvicorn, so another
+  process can no longer take the chosen port between the free-port check and the
+  server start (which exited with address-in-use). Windows uses
+  `SO_EXCLUSIVEADDRUSE`; other systems use `SO_REUSEADDR`, as uvicorn does.
+
 ---
 
 ## [0.5.7] — 2026-11-14

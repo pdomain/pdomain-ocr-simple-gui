@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import logging
+import os
 import sys
 import threading
 import time
@@ -12,25 +13,35 @@ import webbrowser
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
-from pdomain_ops.suite import bootstrap_spa
+from pdomain_ops.suite import register_self
 from pdomain_ops.suite.desktop import (
     install_shortcut,
     remove_shortcut,
 )
 from pdomain_ops.suite.update import apply_upgrade
 
+from pdomain_ocr_simple_gui.ports import (
+    PORT_ENV_VAR,
+    PREFERRED_PORT,
+    bind_listening_socket,
+    resolve_start_port,
+)
+
 if TYPE_CHECKING:
+    import socket
+
     from pdomain_ops.suite.types import InstalledApp
 
 logger = logging.getLogger(__name__)
 
-PREFERRED_PORT = 8004
+_APP_IMPORT = "pdomain_ocr_simple_gui.app:app"
+_STARTUP_FAILURE = 3  # uvicorn's exit code when the server never started
 
 
 @dataclass(frozen=True)
 class _CliArgs:
     host: str
-    port: int
+    port: int | None
     reload: bool
     no_browser: bool
     update: bool
@@ -51,8 +62,12 @@ def _parse_args(argv: list[str] | None = None) -> _CliArgs:
     _ = parser.add_argument(
         "--port",
         type=int,
-        default=PREFERRED_PORT,
-        help="Port to listen on (default: 8004, or PD_OCR_SIMPLE_GUI_PORT env var)",
+        default=None,
+        help=(
+            "Port to listen on. Precedence: this flag, then the "
+            f"{PORT_ENV_VAR} env var, then {PREFERRED_PORT}. "
+            "If that port is taken, the next free port is used."
+        ),
     )
     _ = parser.add_argument(
         "--reload",
@@ -89,7 +104,7 @@ def _parse_args(argv: list[str] | None = None) -> _CliArgs:
     values = cast("dict[str, object]", vars(parsed))
     return _CliArgs(
         host=cast("str", values["host"]),
-        port=cast("int", values["port"]),
+        port=cast("int | None", values["port"]),
         reload=cast("bool", values["reload"]),
         no_browser=cast("bool", values["no_browser"]),
         update=cast("bool", values["update"]),
@@ -211,6 +226,38 @@ def _tolerate_unencodable_output() -> None:
                 _ = reconfigure(errors="backslashreplace")
 
 
+def _register_and_announce(*, host: str, port: int) -> None:
+    """Record the real port in the suite registry and print the URL line."""
+    try:
+        register_self(_caller_package="pdomain_ocr_simple_gui", actual_port=port)
+    except Exception as exc:  # noqa: BLE001  # optional registry; startup continues
+        logger.warning("Suite registry registration failed (non-fatal): %s", exc)
+    line = f"🚀 pdomain-ocr-simple-gui at http://{host}:{port}/"
+    try:
+        print(line)  # startup URL is intentional CLI output
+    except UnicodeEncodeError:
+        # cp1252 redirected stdout on Windows has no emoji; nothing was written.
+        print(line.removeprefix("🚀 "))  # startup URL is intentional CLI output
+
+
+def _serve(sock: socket.socket, *, host: str, port: int, reload: bool) -> None:
+    """Run uvicorn on the already-bound, listening ``sock``."""
+    import uvicorn
+    from uvicorn.supervisors import ChangeReload
+
+    config = uvicorn.Config(_APP_IMPORT, host=host, port=port, reload=reload)
+    server = uvicorn.Server(config)
+    try:
+        if config.should_reload:
+            ChangeReload(config, target=server.run, sockets=[sock]).run()
+        else:
+            server.run(sockets=[sock])
+    except KeyboardInterrupt:
+        return
+    if not server.started and not config.should_reload:
+        sys.exit(_STARTUP_FAILURE)
+
+
 def main(argv: list[str] | None = None) -> None:
     """Start the pdomain-ocr-simple-gui server."""
     _tolerate_unencodable_output()
@@ -255,27 +302,22 @@ def main(argv: list[str] | None = None) -> None:
             sys.exit(1)
         return
 
-    import uvicorn
-
-    port = bootstrap_spa(
-        preferred=args.port,
-        caller_package="pdomain_ocr_simple_gui",
-        port_env="PD_OCR_SIMPLE_GUI_PORT",
-        host=args.host,
-        url_label="pdomain-ocr-simple-gui",
+    sock = bind_listening_socket(
+        args.host,
+        resolve_start_port(args.port, os.environ),
     )
+    try:
+        port = int(cast("tuple[str, int]", sock.getsockname())[1])
+        _register_and_announce(host=args.host, port=port)
 
-    if _should_open_browser(no_browser=args.no_browser):
-        url = _browser_url(args.host, port)
-        t = threading.Thread(target=_open_browser_when_ready, args=(url,), daemon=True)
-        t.start()
+        if _should_open_browser(no_browser=args.no_browser):
+            url = _browser_url(args.host, port)
+            t = threading.Thread(target=_open_browser_when_ready, args=(url,), daemon=True)
+            t.start()
 
-    uvicorn.run(
-        "pdomain_ocr_simple_gui.app:app",
-        host=args.host,
-        port=port,
-        reload=args.reload,
-    )
+        _serve(sock, host=args.host, port=port, reload=args.reload)
+    finally:
+        sock.close()
 
 
 if __name__ == "__main__":
