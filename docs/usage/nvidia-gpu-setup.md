@@ -8,24 +8,7 @@ Kind: usage
 
 # Get GPU reading after the NVIDIA driver is installed
 
-Go to [Run the installer again](#run-the-installer-again) when `nvidia-smi` already lists your GPU and a CUDA version. That is the setup after the driver is installed.
-
-You do not have to uninstall first.
-
-`nvidia-smi` is the command that lists your graphics card. The graphics card is the GPU. CUDA Version is a label on that screen.
-
-The OCR installers do not install the NVIDIA driver.
-
-When `nvidia-smi` cannot report a CUDA version, the installers install a CPU copy of PyTorch. PyTorch is that package. OCR still reads pages on the CPU, the computer's main processor.
-
-A later install downloads the CUDA build of PyTorch in either of these cases:
-
-- A Linux or Windows script can read a CUDA version.
-- The desktop wizard sees driver 525 or newer.
-
-The download is roughly 2–3 GB.
-
-OCR Simple GUI and command-line OCR use the CUDA libraries inside that package. OCR does not need a separate CUDA toolkit download.
+Go to [Run the installer again](#run-the-installer-again) when `nvidia-smi` already lists your GPU and a CUDA version.
 
 ## Agent Index
 
@@ -51,19 +34,13 @@ You do not have to uninstall first.
 1. Open a terminal. On Windows, open PowerShell.
 2. Run `nvidia-smi`.
 
-The top line has two labels. Read both.
-
 CUDA Version is a number such as 12.4 or 13.0. Driver Version is a number such as 550.54.
 
 If the top line has no CUDA Version, do not start the installer. Go to [Check whether a driver is already installed](#check-whether-a-driver-is-already-installed).
 
-If you use the desktop wizard and Driver Version is below 525, do not click Install. Go to [Install driver 525 or newer](#install-driver-525-or-newer).
+If you use the desktop wizard and Driver Version is below 525, do not click Install. The wizard skips the CUDA download below 525. Go to [Install driver 525 or newer](#install-driver-525-or-newer).
 
 The Linux and Windows install scripts still download the CUDA build of PyTorch when `nvidia-smi` prints any CUDA version. That includes a Driver Version below 525.
-
-The desktop wizard skips that download when Driver Version is below 525.
-
-When a CUDA Version is shown, run the commands below. For the desktop wizard, wait until Driver Version is 525 or newer.
 
 OCR Simple GUI: open the installer and click Install.
 
@@ -87,6 +64,8 @@ irm https://raw.githubusercontent.com/pdomain/pdomain-ocr-cli/master/install.ps1
 
 Do not open the app yet.
 
+The download is roughly 2–3 GB. OCR does not need a separate CUDA toolkit download.
+
 Wait until the installer prints `Done!`.
 
 If it prints `Done, but Windows must restart before OCR can run`, restart Windows before you open the app.
@@ -98,10 +77,6 @@ On the Linux install window, wait until **Close** is available.
 On macOS, wait for the window that says the installation is complete, then click **OK**.
 
 The install stayed on the CPU when the installer prints `falling back to CPU`, `CPU-only`, or `GPU acceleration step will be skipped`.
-
-The installer reads the CUDA version from `nvidia-smi`. It passes `--torch-backend auto` to uv. uv is the tool that then downloads the matching CUDA build of PyTorch.
-
-The download is roughly 2–3 GB.
 
 Either button opens this page. On Linux and Windows the install window button is **GPU setup guide**. On macOS the button is **GPU guide**.
 
@@ -179,8 +154,6 @@ Any one of these leads to the CPU build:
 - A missing driver
 - A driver older than 525 in the desktop wizard
 - A CUDA version the installer cannot read
-
-You do not have to uninstall the app first.
 
 If the driver was missing, install it, then use [Run the installer again](#run-the-installer-again).
 
