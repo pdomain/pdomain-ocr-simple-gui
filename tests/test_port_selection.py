@@ -35,7 +35,7 @@ def occupied_port() -> Iterator[int]:
 
 class TestPrecedence:
     def test_default_when_nothing_given(self) -> None:
-        assert resolve_start_port(None, {}) == PREFERRED_PORT == 8004
+        assert resolve_start_port(None, {}) == PREFERRED_PORT == 12080
 
     def test_env_beats_default(self) -> None:
         assert resolve_start_port(None, {PORT_ENV_VAR: "9100"}) == 9100
@@ -44,8 +44,8 @@ class TestPrecedence:
         assert resolve_start_port(8010, {PORT_ENV_VAR: "9100"}) == 8010
 
     def test_explicit_flag_equal_to_default_still_beats_env(self) -> None:
-        """The case the old code could not tell apart: --port 8004 with env set."""
-        assert resolve_start_port(8004, {PORT_ENV_VAR: "9100"}) == 8004
+        """The case the old code could not tell apart: --port 12080 with env set."""
+        assert resolve_start_port(12080, {PORT_ENV_VAR: "9100"}) == 12080
 
     def test_invalid_env_falls_back_to_default(self, caplog: pytest.LogCaptureFixture) -> None:
         assert resolve_start_port(None, {PORT_ENV_VAR: "nope"}) == PREFERRED_PORT
@@ -55,15 +55,15 @@ class TestPrecedence:
         with pytest.raises(SystemExit):
             main_mod._parse_args(["--help"])
         text = " ".join(capsys.readouterr().out.split())
-        assert f"this flag, then the {PORT_ENV_VAR} env var, then 8004" in text
+        assert f"this flag, then the {PORT_ENV_VAR} env var, then 12080" in text
 
     @pytest.mark.parametrize(
         ("argv", "env", "expected"),
         [
-            ([], {}, 8004),
+            ([], {}, 12080),
             ([], {PORT_ENV_VAR: "9100"}, 9100),
             (["--port", "8010"], {PORT_ENV_VAR: "9100"}, 8010),
-            (["--port", "8004"], {PORT_ENV_VAR: "9100"}, 8004),
+            (["--port", "12080"], {PORT_ENV_VAR: "9100"}, 12080),
         ],
     )
     def test_main_binds_from_resolved_start_port(
@@ -242,8 +242,8 @@ class TestRangesAndHosts:
         assert url_host("::1") == "[::1]"
         assert url_host("[::1]") == "[::1]"
         assert url_host("127.0.0.1") == "127.0.0.1"
-        assert main_mod._browser_url("::1", 8004) == "http://[::1]:8004"
-        assert main_mod._browser_url("[::]", 8004) == "http://127.0.0.1:8004"
+        assert main_mod._browser_url("::1", 12080) == "http://[::1]:12080"
+        assert main_mod._browser_url("[::]", 12080) == "http://127.0.0.1:12080"
 
     def test_main_passes_host_to_bind_and_brackets_url(self, capsys: pytest.CaptureFixture[str]) -> None:
         fake_sock = MagicMock()

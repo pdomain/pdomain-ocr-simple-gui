@@ -46,7 +46,7 @@ def test_desktop_installers_name_the_gpu_guide() -> None:
     assert GPU_SETUP_GUIDE_URL in native
     assert "GPU setup guide" in windows
     assert GPU_SETUP_GUIDE_URL in windows
-    assert '{"Cancel", "GPU guide", "Continue"}' in applescript
+    assert '{"Cancel", "Continue"}' in applescript
     assert "buttons {}" not in native
     assert "buttons {}" not in applescript
     assert 'buttons {"Hide"}' in native
@@ -55,9 +55,7 @@ def test_desktop_installers_name_the_gpu_guide() -> None:
     assert 'whose name is "osascript"' in controls
     assert "errNum is not -1719" in controls
     assert "unix id of every application process" not in controls
-    assert "button returned:GPU guide" in mac_install
-    assert GPU_SETUP_GUIDE_URL in mac_install
-    assert "does not install an NVIDIA driver" in mac_install
+    assert GPU_SETUP_GUIDE_URL not in mac_install
     build = (root / "installer/macos/build.sh").read_text(encoding="utf-8")
     install_sh = (root / "install.sh").read_text(encoding="utf-8")
     for script in (mac_install, build, install_sh):
@@ -249,7 +247,7 @@ async def test_uninstall_retries_finalization_after_tool_was_removed(
             shutil.rmtree(environment)
         if "--execute-plan" in command and fail_finalize:
             raise RuntimeError("finalize failed")
-        if "--execute-plan" in command:
+        if "--execute-plan" in command and output is not None:
             output('{"operation_token":"private-finalization-token"}')
         return "{}"
 
@@ -264,6 +262,7 @@ async def test_uninstall_retries_finalization_after_tool_was_removed(
     assert not any("private-finalization-token" in message for message in messages)
     assert sum("--prepare" in command for command in commands) == 1
     assert sum("uninstall" in command for command in commands) == 1
+    assert all("--keep-suite" in command for command in commands if "--execute-plan" in command)
     assert not wrapper.exists()
     assert not manifest.exists()
     assert sentinel.read_text() == "retained OCR"
@@ -616,3 +615,153 @@ def test_removal_state_interruption_keeps_previous_recovery_record(
         native.save_removal_state(path, {"prepared": True, "tool_removed": True})
     assert path.read_text() == previous
     assert not tuple(tmp_path.glob(".removal-state.json.*"))
+
+
+@pytest.mark.asyncio
+async def test_machine_query_keeps_stderr_out_of_stdout_and_retains_errors() -> None:
+    from installer.unix import native
+
+    assert await native.execute(["/bin/sh", "-c", "echo /path; echo warning >&2"], None) == "/path\n"
+    with pytest.raises(native.NativeCommandError, match="probe failed"):
+        _ = await native.execute(["/bin/sh", "-c", "echo 'probe failed' >&2; exit 1"], None)
+
+
+@pytest.mark.asyncio
+async def test_dependency_receipt_preserves_ownership_for_the_same_files_on_reinstall(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    from installer.unix import native
+
+    uv = tmp_path / "uv"
+    uv.touch()
+    root = tmp_path / "managed"
+    root.mkdir()
+    python = root / "python3.13"
+    python.touch()
+    ownership = tmp_path / "ownership"
+    ownership.mkdir()
+    _ = (ownership / "uv-created").write_text(str(uv))
+    _ = (ownership / "python-before.json").write_text("[]")
+    monkeypatch.chdir(tmp_path)
+
+    async def query(command: list[str], output: Callable[[str], None] | None) -> str:
+        del output
+        if "list" in command:
+            return json.dumps(
+                [{"key": "cpython-3.13.2-linux-x86_64-gnu", "path": str(python.relative_to(tmp_path))}]
+            )
+        if "dir" in command:
+            return str(root)
+        return str(python)
+
+    monkeypatch.setattr(native, "execute", query)
+    first = await native._record_components(str(uv), tmp_path, {}, ownership)
+    assert isinstance(first["uv"], dict)
+    assert isinstance(first["python"], dict)
+    assert first["uv"]["installed_by_app"] is True
+    assert first["python"]["installed_by_app"] is True
+    assert await native._record_components(str(uv), tmp_path, first, None) == first
+    _ = python.write_text("replacement")
+    after = await native._record_components(str(uv), tmp_path, first, None)
+    assert isinstance(after["python"], dict)
+    assert after["python"]["installed_by_app"] is False
+
+
+@pytest.mark.asyncio
+async def test_shared_components_remain_when_other_uv_tool_exists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from installer.unix import native
+
+    tools = tmp_path / "tools"
+    (tools / "other-app").mkdir(parents=True)
+    monkeypatch.setattr(native, "uv_executable", lambda: pytest.fail("Unexpected uv call"))
+    messages: list[str] = []
+    await native._remove_dependencies({}, tools, frozenset({"uv", "python", "uv_cache"}), messages.append)
+    assert any("another tool is installed" in message for message in messages)
+
+
+@pytest.mark.asyncio
+async def test_preexisting_uv_and_python_remain_even_when_selected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from installer.unix import native
+
+    uv = tmp_path / "uv"
+    uv.touch()
+    monkeypatch.setattr(native, "uv_executable", lambda: str(uv))
+    messages: list[str] = []
+    await native._remove_dependencies({}, tmp_path / "tools", frozenset({"uv", "python"}), messages.append)
+    assert uv.is_file()
+    assert len(messages) == 2
+    assert all("could not verify ownership" in message for message in messages)
+
+
+def test_remove_data_preserves_unselected_model_cache_below_data_root(tmp_path: Path) -> None:
+    from installer.unix import native
+
+    data = tmp_path / "data"
+    models = data / "cache" / "models"
+    models.mkdir(parents=True)
+    model = models / "snapshot"
+    model.touch()
+    (data / "project").touch()
+    (data / "cache" / "other").mkdir()
+
+    native._remove_prepared_paths([data], lambda _: None, retained=(models,))
+    assert model.is_file()
+    assert not (data / "project").exists()
+    assert not (data / "cache" / "other").exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("clean_cache", [False, True])
+async def test_selected_managed_python_uses_exact_inventory_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_cache: bool
+) -> None:
+    import json
+
+    from installer.unix import native
+
+    uv = tmp_path / "uv"
+    uv.touch()
+    python_root = tmp_path / "managed"
+    python_root.mkdir()
+    python = python_root / "python3.13"
+    python.touch()
+    key = "cpython-3.13.14-linux-x86_64-gnu"
+    cache = tmp_path / ".cache/uv"
+    commands: list[list[str]] = []
+
+    async def query(command: list[str], output: Callable[[str], None] | None) -> str:
+        del output
+        commands.append(command)
+        if "list" in command:
+            return json.dumps([{"key": key, "path": str(python)}])
+        if command[1:3] == ["cache", "dir"]:
+            return str(cache)
+        return str(python_root) if "dir" in command else ""
+
+    monkeypatch.setattr(native, "uv_executable", lambda: str(uv))
+    monkeypatch.setattr(native, "execute", query)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
+    manifest: dict[str, native.JSONValue] = {
+        "components": {
+            "python": {
+                "path": str(python),
+                "identity": native._file_identity(python),
+                "key": key,
+                "root": str(python_root),
+                "installed_by_app": True,
+            }
+        }
+    }
+    components = frozenset({"python", "uv_cache"} if clean_cache else {"python"})
+    await native._remove_dependencies(manifest, tmp_path / "tools", components, lambda _: None)
+    expected = [[str(uv), "python", "uninstall", "--install-dir", str(python_root), "--", key]]
+    if clean_cache:
+        expected.extend([[str(uv), "cache", "dir"], [str(uv), "cache", "clean", "--cache-dir", str(cache)]])
+    assert commands[-len(expected) :] == expected

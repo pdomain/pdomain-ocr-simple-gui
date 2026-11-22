@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import os
 from typing import TYPE_CHECKING
 from unittest.mock import Mock
 
@@ -12,6 +14,25 @@ from pdomain_ocr_simple_gui.instance import InstanceReply, InstanceStore, new_in
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+
+def test_launch_pointer_only_uses_an_app_owned_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("PD_OCR_UPDATE_BOOT", raising=False)
+    updates = tmp_path / "updates"
+    candidate = updates / "version-directory" / "environment"
+    candidate /= "Scripts/python.exe" if os.name == "nt" else "bin/python"
+    candidate.parent.mkdir(parents=True)
+    candidate.touch()
+    pointer = updates / "current.json"
+    pointer.write_text(json.dumps({"python": str(candidate), "version": "1.0"}))
+    assert desktop._activated_python(tmp_path) == candidate
+
+    outside = tmp_path / candidate.name
+    outside.touch()
+    pointer.write_text(json.dumps({"python": str(outside), "version": "1.0"}))
+    assert desktop._activated_python(tmp_path) is None
 
 
 def test_second_launch_reuses_visible_client_without_new_tab(monkeypatch: pytest.MonkeyPatch) -> None:

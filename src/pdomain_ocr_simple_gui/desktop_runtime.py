@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, final
 from uuid import uuid4
 
-from starlette.responses import PlainTextResponse
+from starlette.responses import JSONResponse, PlainTextResponse
 
 from pdomain_ocr_simple_gui.instance import InstanceRecord, InstanceReply
 from pdomain_ocr_simple_gui.lifecycle import ConnectionLease, LifecycleController, LifecycleRejectedError
@@ -205,6 +205,12 @@ class LifecycleActivityMiddleware:
         runtime = _runtime_from_scope(scope)
         if runtime is None:
             await self._app(scope, receive, send)
+            return
+        if path == "/api/suite/update" and scope.get("method") == "POST":
+            response = JSONResponse(
+                {"detail": "Reload the app and use Settings → Updates for a desktop update."}, status_code=409
+            )
+            await response(scope, receive, send)
             return
         try:
             token = runtime.controller.begin_activity(runtime.record.instance_id, "api_request")

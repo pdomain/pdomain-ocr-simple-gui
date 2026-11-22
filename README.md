@@ -142,8 +142,8 @@ itself. It also holds old copies of common packages, and the install fails.
 pdomain-ocr-simple-gui
 ```
 
-The app starts the local web server and opens `http://127.0.0.1:8004` in your
-default browser automatically. If port 8004 is taken, it uses the next free
+The app starts the local web server and opens `http://127.0.0.1:12080` in your
+default browser automatically. If port 12080 is taken, it uses the next free
 port and prints the URL. Drop a folder of images, pick an OCR engine,
 and run. Output `.txt` files appear in the directory you choose.
 
@@ -151,7 +151,7 @@ To suppress the browser auto-open (headless servers, CI, docker):
 
 ```sh
 pdomain-ocr-simple-gui --no-browser
-# then open http://127.0.0.1:8004 (or the printed URL) in your browser
+# then open http://127.0.0.1:12080 (or the printed URL) in your browser
 ```
 
 ## Use

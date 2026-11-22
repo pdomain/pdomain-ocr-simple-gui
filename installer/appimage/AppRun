@@ -9,7 +9,7 @@
 # AppImage under usr/lib/python/; system python3 uses them via PYTHONPATH.
 #
 # All CLI flags (--cli, --yes, --dry-run) are passed through to the wizard.
-# The wizard auto-detects headless vs GUI via DISPLAY/WAYLAND_DISPLAY.
+# Tk is needed only for the interactive wizard with an X11 display.
 #
 # Design note: we deliberately do NOT bundle a Python ELF binary.  Copying the
 # system Python binary is non-portable (glibc version + shared library paths
@@ -22,9 +22,12 @@ set -euo pipefail
 
 APPDIR="${APPDIR:-$(dirname "$(readlink -f "$0")")}"
 
-GUI_MODE=1
+GUI_MODE=0
+if [[ -n "${DISPLAY:-}" ]]; then GUI_MODE=1; fi
 for argument in "$@"; do
-    if [[ "$argument" == --cli ]]; then GUI_MODE=0; fi
+    case "$argument" in
+        --cli | --yes) GUI_MODE=0 ;;
+    esac
 done
 
 if [[ "$GUI_MODE" == 1 ]] && ! python3 -c 'import sys; assert sys.version_info >= (3, 10); import tkinter' >/dev/null 2>&1; then
@@ -73,5 +76,4 @@ export PD_SIMPLE_GUI_INSTALL_ROOT="${APPDIR}"
 export PYTHONPATH="${APPDIR}/usr/lib/python:${PYTHONPATH:-}"
 
 # Pass all arguments through to the wizard.
-# The wizard auto-detects headless vs GUI via DISPLAY/WAYLAND_DISPLAY.
 exec "$PYTHON" -m installer.wizard "$@"

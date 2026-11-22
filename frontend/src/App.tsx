@@ -36,6 +36,7 @@
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, useNavigate } from "react-router-dom";
+import { ModelDownloadPage } from "./pages/ModelDownloadPage";
 import {
   AppShell,
   JobsPill,
@@ -140,6 +141,121 @@ function progressForJob(job: RawJob): number {
   return total > 0 ? Math.round((done / total) * 100) : 0;
 }
 
+interface ModelDownloadFile {
+  state: string;
+}
+
+interface ModelDownloadListing {
+  id: string;
+  name: string;
+  state: string;
+  progress_message: string | null;
+  bytes_downloaded: number;
+  bytes_total: number | null;
+  files: ModelDownloadFile[];
+}
+
+function readModelDownloadListing(value: unknown): ModelDownloadListing | null {
+  if (typeof value !== "object" || value === null) return null;
+  if (
+    !("id" in value) ||
+    !("name" in value) ||
+    !("state" in value) ||
+    !("files" in value)
+  ) {
+    return null;
+  }
+  if (
+    typeof value.id !== "string" ||
+    typeof value.name !== "string" ||
+    typeof value.state !== "string"
+  ) {
+    return null;
+  }
+  if (!Array.isArray(value.files)) return null;
+  const files: ModelDownloadFile[] = [];
+  for (const item of value.files) {
+    if (
+      typeof item !== "object" ||
+      item === null ||
+      !("state" in item) ||
+      typeof item.state !== "string"
+    ) {
+      return null;
+    }
+    files.push({ state: item.state });
+  }
+  const progress = "progress_message" in value ? value.progress_message : null;
+  const downloaded = "bytes_downloaded" in value ? value.bytes_downloaded : 0;
+  const total = "bytes_total" in value ? value.bytes_total : null;
+  return {
+    id: value.id,
+    name: value.name,
+    state: value.state,
+    progress_message: typeof progress === "string" ? progress : null,
+    bytes_downloaded: typeof downloaded === "number" ? downloaded : 0,
+    bytes_total: typeof total === "number" ? total : null,
+    files,
+  };
+}
+
+function modelDownloadPct(
+  files: ModelDownloadFile[],
+  downloaded: number,
+  total: number | null,
+): number {
+  if (files.length === 0) return 0;
+  const done = files.reduce(
+    (sum, file) => (file.state === "cached" ? sum + 1 : sum),
+    0,
+  );
+  const fraction =
+    total !== null && total > 0
+      ? Math.min(1, Math.max(0, downloaded / total))
+      : 0;
+  return Math.round(((done + fraction) / files.length) * 100);
+}
+
+/** The download job is not an OCR project, so it is not returned by GET /api/jobs. */
+function useModelDownloadListing(): ActiveJobsResult {
+  const { data } = useQuery<ModelDownloadListing | null>({
+    queryKey: ["model-download-job"],
+    queryFn: async () => {
+      const res = await apiFetch("/api/models/download");
+      if (!res.ok) return null;
+      return readModelDownloadListing(await res.json());
+    },
+    refetchInterval: (query) => {
+      const state = query.state.data?.state;
+      return state === "queued" || state === "running" ? 250 : 5_000;
+    },
+    throwOnError: false,
+  });
+  if (data === undefined || data === null) return { pill: [], dock: [] };
+  if (data.state !== "queued" && data.state !== "running") {
+    return { pill: [], dock: [] };
+  }
+  const pct = modelDownloadPct(
+    data.files,
+    data.bytes_downloaded,
+    data.bytes_total,
+  );
+  const phase = data.progress_message ?? data.state;
+  const dockJob: Job = {
+    id: data.id,
+    project: data.name,
+    phase,
+    pct,
+    status: toJobStatus(data.state),
+    cancelable: false,
+    pausable: false,
+  };
+  const pill: ActiveJob[] = [
+    { id: data.id, title: data.name, phase, pct, project: data.name },
+  ];
+  return { pill, dock: [dockJob] };
+}
+
 /** Return value of useActiveJobs — both shapes needed by different consumers. */
 interface ActiveJobsResult {
   /** For JobsPill pill/count display (ActiveJob shape). */
@@ -206,6 +322,7 @@ function AppRoutes() {
       <Route path="/" element={<HomePage />} />
       {/* /new-job redirects to home — the dialog opens inline on HomePage */}
       <Route path="/new-job" element={<HomePage />} />
+      <Route path="/jobs/model-download" element={<ModelDownloadPage />} />
       <Route path="/jobs/:id" element={<ResultsPage />} />
       <Route path="/jobs/:id/pages/:idx" element={<PageViewPage />} />
       <Route path="/help/tesseract" element={<TesseractHelpPage />} />
@@ -382,7 +499,10 @@ function ConfigErrorBanner() {
 }
 
 function AppShellWithHeader() {
-  const { pill, dock } = useActiveJobs();
+  const ocrJobs = useActiveJobs();
+  const modelDownload = useModelDownloadListing();
+  const pill = [...modelDownload.pill, ...ocrJobs.pill];
+  const dock = [...modelDownload.dock, ...ocrJobs.dock];
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 

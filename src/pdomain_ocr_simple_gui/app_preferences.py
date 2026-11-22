@@ -68,6 +68,15 @@ class AppPreferencesStore:
                 _ = self._read_payload()
             self._write_payload(dict(payload))
 
+    def patch_app(
+        self, changes: dict[str, object], *, legacy_payload: dict[str, object] | None = None
+    ) -> None:
+        """Update just the named preferences under the app preference lock."""
+        with self._lock:
+            payload = self._read_payload() if self._path.exists() else dict(legacy_payload or {})
+            payload.update(changes)
+            self._write_payload(payload)
+
 
 class AppPrefsAdapterProxy:
     """Present app-owned preferences through the suite ``PrefsAdapter`` shape."""

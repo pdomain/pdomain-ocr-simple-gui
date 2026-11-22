@@ -739,14 +739,15 @@ describe("PageViewPage", () => {
   });
 
   it("renders progress_message when job is mid-flight", async () => {
+    const message =
+      "Loading OCR engine — first run may download ~200 MB to C:\\Users\\example\\.cache\\huggingface\\hub";
     (globalThis as any).fetch = vi.fn().mockImplementation((url: string) => {
       if (url.includes("/api/jobs/") && !url.includes("/pages/")) {
         return Promise.resolve({
           ok: true,
           json: async () => ({
             ...makeJobStatus(3, "running"),
-            progress_message:
-              "Loading OCR engine — first run may download ~200 MB to ~/.cache/huggingface",
+            progress_message: message,
           }),
         });
       }
@@ -769,7 +770,7 @@ describe("PageViewPage", () => {
 
     await waitFor(() => {
       expect(screen.getByTestId("page-progress-message")).toHaveTextContent(
-        /Loading OCR engine/,
+        message,
       );
     });
   });

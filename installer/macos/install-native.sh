@@ -22,10 +22,10 @@ fi
 
 PAYLOAD=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 DIALOG="$PAYLOAD/dialog.applescript"
-GPU_SETUP_GUIDE_URL="https://github.com/pdomain/pdomain-ocr-simple-gui/blob/master/docs/usage/nvidia-gpu-setup.md"
 UV_BIN_DIR="${UV_UNMANAGED_INSTALL:-${UV_INSTALL_DIR:-${XDG_BIN_HOME:-${XDG_DATA_HOME:+$XDG_DATA_HOME/../bin}}}}"
 UV_BIN_DIR="${UV_BIN_DIR:-$HOME/.local/bin}"
-export PATH="$UV_BIN_DIR:$PATH"
+# Finder starts apps without the package-manager paths from the user's shell.
+export PATH="$UV_BIN_DIR:$PATH:/opt/homebrew/bin:/usr/local/bin${HOME:+:$HOME/.cargo/bin}"
 
 INSTALL_LOG_DIR=$(mktemp -d)
 touch "$INSTALL_LOG_DIR/.nobackup"
@@ -38,33 +38,28 @@ cleanup() {
     fi
     rm -rf "$INSTALL_LOG_DIR"
 }
-trap cleanup EXIT HUP INT TERM
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 
-# Return 0 when the person chooses Continue. A GPU guide click opens the
-# driver page and shows the same dialog again. Cancel and other osascript
-# failures return that status so the caller can keep its existing exit.
-confirm_install() {
-    message=$1
-    while :; do
-        CONFIRM_STATUS=0
-        /usr/bin/osascript "$DIALOG" confirm "$message" >"$INSTALL_LOG" 2>&1 || CONFIRM_STATUS=$?
-        if [ "$CONFIRM_STATUS" -ne 0 ]; then
-            return "$CONFIRM_STATUS"
-        fi
-        if grep -Fq 'button returned:GPU guide' "$INSTALL_LOG"; then
-            open_status=0
-            /usr/bin/open "$GPU_SETUP_GUIDE_URL" || open_status=$?
-            if [ "$open_status" -ne 0 ]; then
-                return "$open_status"
-            fi
-            continue
-        fi
-        return 0
-    done
-}
+PYTHON_VERSION="${PD_SIMPLE_GUI_INSTALL_PYTHON:-3.13}"
+if command -v uv >/dev/null 2>&1; then
+    UV_STATUS='uv: Already installed.'
+    if uv python find --system --no-project --no-python-downloads -- "$PYTHON_VERSION" >/dev/null 2>&1; then
+        PYTHON_STATUS='Python: A compatible version is already installed.'
+    else
+        PYTHON_STATUS='Python: uv will find or download a compatible version.'
+    fi
+else
+    UV_STATUS='uv: Required. The installer will add it for this account.'
+    PYTHON_STATUS='Python: uv will find or download a compatible version.'
+fi
 
 CONFIRM_STATUS=0
-confirm_install "Install OCR Simple GUI and required Python packages in your user account? This installer does not install an NVIDIA driver. OCR works on the CPU until you install driver 525 or newer and run the installer again. The GPU guide button opens the steps." || CONFIRM_STATUS=$?
+/usr/bin/osascript "$DIALOG" confirm "Install OCR Simple GUI and required Python packages in your user account?
+
+$UV_STATUS
+$PYTHON_STATUS
+PyTorch and the other OCR libraries will go into the app's own environment." >"$INSTALL_LOG" 2>&1 || CONFIRM_STATUS=$?
 if [ "$CONFIRM_STATUS" -ne 0 ]; then
     if [ "$CONFIRM_STATUS" -eq 1 ] && grep -Fq '(-128)' "$INSTALL_LOG"; then
         exit 0
@@ -72,6 +67,10 @@ if [ "$CONFIRM_STATUS" -ne 0 ]; then
     cat "$INSTALL_LOG" >&2
     exit "$CONFIRM_STATUS"
 fi
+
+PD_OCR_NATIVE_OWNERSHIP_DIR="$INSTALL_LOG_DIR/ownership"
+mkdir -p "$PD_OCR_NATIVE_OWNERSHIP_DIR"
+export PD_OCR_NATIVE_OWNERSHIP_DIR
 
 while :; do
     /usr/bin/osascript "$DIALOG" progress "Installing OCR Simple GUI. Downloads can take several minutes. Closing this window does not stop the install." >/dev/null 2>&1 &
@@ -96,9 +95,9 @@ while :; do
         exit 0
     fi
     DETAILS=$(tail -c 5000 "$INSTALL_LOG")
-    if ! confirm_install "Installation failed. Choose Continue to retry.
+    if ! /usr/bin/osascript "$DIALOG" confirm "Installation failed. Choose Continue to retry.
 
-$DETAILS"; then
+$DETAILS" >"$INSTALL_LOG" 2>&1; then
         exit 1
     fi
 done

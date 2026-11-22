@@ -427,3 +427,138 @@ it("shows no engine alert when DocTR is available", async () => {
   await screen.findByTestId("source-picker-drop");
   expect(screen.queryByTestId("home-engine-error")).toBeNull();
 });
+
+it("opens the model download job when the model files are missing", async () => {
+  const seen: string[] = [];
+  globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+    if (url === "/api/models/cache") {
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ cached: false }),
+      });
+    }
+    if (url === "/api/config") {
+      return new Promise(() => {});
+    }
+    if (url === "/api/prefs") {
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ recent_projects: [] }),
+      });
+    }
+    return Promise.resolve({ ok: false, json: async () => ({}) });
+  }) as unknown as typeof fetch;
+
+  render(renderTree((path) => seen.push(path)));
+
+  await waitFor(() => {
+    expect(seen.at(-1)).toBe("/jobs/model-download");
+  });
+});
+
+it("opens the model download job when the download status cannot be read", async () => {
+  const seen: string[] = [];
+  globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+    if (url === "/api/models/cache") {
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ cached: false }),
+      });
+    }
+    if (url === "/api/models/download") {
+      return Promise.reject(new Error("offline"));
+    }
+    if (url === "/api/config") {
+      return new Promise(() => {});
+    }
+    if (url === "/api/prefs") {
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ recent_projects: [] }),
+      });
+    }
+    return Promise.resolve({ ok: false, json: async () => ({}) });
+  }) as unknown as typeof fetch;
+
+  render(renderTree((path) => seen.push(path)));
+
+  await waitFor(() => {
+    expect(seen.at(-1)).toBe("/jobs/model-download");
+  });
+});
+
+it("stays on the home page when the model download already finished", async () => {
+  const seen: string[] = [];
+  globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+    if (url === "/api/models/cache") {
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ cached: false }),
+      });
+    }
+    if (url === "/api/models/download") {
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ state: "succeeded" }),
+      });
+    }
+    if (url === "/api/config") {
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          mode: "local",
+          is_containerized: false,
+          detected_device: "cpu",
+          gpu_available: false,
+        }),
+      });
+    }
+    if (url === "/api/prefs") {
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ recent_projects: [] }),
+      });
+    }
+    return Promise.resolve({ ok: false, json: async () => ({}) });
+  }) as unknown as typeof fetch;
+
+  render(renderTree((path) => seen.push(path)));
+  expect(await screen.findByTestId("source-picker-drop")).toBeInTheDocument();
+  expect(seen).not.toContain("/jobs/model-download");
+});
+
+it("stays on the home page when the model files are already cached", async () => {
+  globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+    if (url === "/api/config") {
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          mode: "local",
+          is_containerized: false,
+          detected_device: "cpu",
+          gpu_available: false,
+        }),
+      });
+    }
+    if (url === "/api/prefs") {
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ recent_projects: [] }),
+      });
+    }
+    if (url === "/api/models/cache") {
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ cached: true }),
+      });
+    }
+    return Promise.resolve({ ok: false, json: async () => ({}) });
+  }) as unknown as typeof fetch;
+
+  render(renderTree());
+  expect(await screen.findByTestId("source-picker-drop")).toBeInTheDocument();
+  await waitFor(() => {
+    expect(globalThis.fetch).toHaveBeenCalledWith("/api/models/cache");
+  });
+  expect(screen.getByTestId("source-picker-drop")).toBeInTheDocument();
+});

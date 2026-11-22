@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Literal, Protocol, TypeAlias, cast
 
 from pdomain_ops.gpu.types import OcrBatchRequest
 
+from pdomain_ocr_simple_gui.cache_configuration import effective_model_paths
 from pdomain_ocr_simple_gui.layout_pass import LayoutSession, reorganize_ocr_page
 from pdomain_ocr_simple_gui.statecharts.job_lifecycle import assert_job_transition, narrow_job_state
 
@@ -430,8 +431,9 @@ async def run_project(
 
     # Warm-up message before any batch starts — DocTR's first run may pull
     # ~200 MB of weights from Hugging Face plus a GPU model load.
+    hub_cache = os.path.abspath(os.path.expandvars(effective_model_paths()["huggingface"]))
     warm_status = _persist_message(
-        "Loading OCR engine — first run may download ~200 MB to ~/.cache/huggingface",
+        f"Loading OCR engine — first run may download ~200 MB to {hub_cache}",
     )
     await status_callback(warm_status)
 

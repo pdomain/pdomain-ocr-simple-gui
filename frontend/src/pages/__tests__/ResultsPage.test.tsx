@@ -118,21 +118,22 @@ describe("ResultsPage", () => {
   });
 
   it("renders progress_message when backend sets it", async () => {
+    const message =
+      "Loading OCR engine — first run may download ~200 MB to C:\\Users\\example\\.cache\\huggingface\\hub";
     renderResultsPage("proj-abc", () =>
       vi.fn().mockResolvedValue({
         ok: true,
         json: async () =>
           fixtures.jobStatus("running", {
             pagesDone: 0,
-            progressMessage:
-              "Loading OCR engine — first run may download ~200 MB to ~/.cache/huggingface",
+            progressMessage: message,
           }),
       }),
     );
 
     await waitFor(() => {
       expect(screen.getByTestId("job-progress-message")).toHaveTextContent(
-        /Loading OCR engine/,
+        message,
       );
     });
   });

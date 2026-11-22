@@ -236,3 +236,18 @@ def test_concurrent_replacement_attaches_leave_one_latest_lease() -> None:
     snapshot = controller.snapshot()
     assert snapshot.active_leases == (max(leases, key=lambda lease: lease.generation),)
     assert snapshot.active_leases[0].generation == 24
+
+
+def test_update_exit_waits_for_other_activity_and_commits_handoff() -> None:
+    exits = ExitRecorder()
+    controller = LifecycleController("instance", request_exit=exits)
+    update = controller.begin_activity("instance", "desktop_update")
+    ocr = controller.begin_activity("instance", "ocr")
+    committed: list[bool] = []
+
+    assert not controller.request_update_exit(update, lambda: committed.append(True))
+    assert not committed
+    assert controller.end_activity(ocr)
+    assert controller.request_update_exit(update, lambda: committed.append(True))
+    assert committed == [True]
+    assert controller.snapshot().shutdown_reason is ExitReason.UPDATE

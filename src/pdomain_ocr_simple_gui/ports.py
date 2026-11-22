@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-PREFERRED_PORT = 8004
+PREFERRED_PORT = 12080
 PORT_ENV_VAR = "PD_OCR_SIMPLE_GUI_PORT"
 MAX_PORT_ATTEMPTS = 100
 MIN_PORT = 1
@@ -45,7 +45,7 @@ def url_host(host: str) -> str:
 
 
 def resolve_start_port(cli_port: int | None, env: Mapping[str, str]) -> int:
-    """Return the first port to try: explicit ``--port``, then the env var, then 8004.
+    """Return the first port to try: explicit ``--port``, then the env var, then 12080.
 
     An env var that is not an integer in 1-65535 is ignored with a warning.
 

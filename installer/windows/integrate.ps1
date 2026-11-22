@@ -1,4 +1,8 @@
-param([Parameter(Mandatory = $true)][string]$BootstrapperPath)
+param(
+    [Parameter(Mandatory = $true)][string]$BootstrapperPath,
+    [hashtable]$Dependencies,
+    [hashtable]$DependencyIdentities
+)
 $ErrorActionPreference = 'Stop'
 $ToolRoot = (& uv tool dir | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or -not $ToolRoot) { throw 'Cannot find uv tool directory.' }
@@ -30,10 +34,27 @@ for ($Index = 0; $Index -lt $Shortcuts.Count; $Index++) {
     if (-not (Test-Path -LiteralPath $Shortcuts[$Index])) { throw 'Start menu shortcut was not created.' }
 }
 $Manifest = Join-Path $Root 'install-manifest.json'
-@{
+$Metadata = @{
     schema_version = 1; app_id = 'pdomain-ocr-simple-gui'; install_root = $Root
     tool_dir = $ToolDir; tool_bin = $ToolBin; desktop_executable = $Desktop; pythonw = $Pythonw
     owned_files = @($Exe, (Join-Path $Root 'uninstall.ps1'), $Launch, $Manifest)
     shortcut_paths = $Shortcuts
-} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $Manifest -Encoding UTF8
+}
+if ($Dependencies) {
+    $Metadata.dependencies = $Dependencies
+    $Metadata.dependency_identities = $DependencyIdentities
+}
+$TemporaryManifest = Join-Path $Root ("install-manifest-" + [Guid]::NewGuid().ToString('N') + '.tmp')
+try {
+    $Metadata | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $TemporaryManifest -Encoding UTF8
+    if ([IO.File]::Exists($Manifest)) {
+        [IO.File]::Replace($TemporaryManifest, $Manifest, [NullString]::Value)
+    } else {
+        [IO.File]::Move($TemporaryManifest, $Manifest)
+    }
+} finally {
+    if ([IO.File]::Exists($TemporaryManifest)) { [IO.File]::Delete($TemporaryManifest) }
+}
+. (Join-Path $PSScriptRoot 'uninstall.ps1')
+Register-DesktopUninstallEntry -InstallRoot $Root -Executable $Exe
 Write-Output "Desktop installation complete: $Root"

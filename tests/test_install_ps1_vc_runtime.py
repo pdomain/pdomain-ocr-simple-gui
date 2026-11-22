@@ -249,8 +249,11 @@ def _install(
     organizations: str = "'Microsoft Corporation'",
     root: str = MICROSOFT_ROOT_2011,
     start_error: str = "",
+    notice: str = "return $true",
+    desktop: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     start_body = start_error or exit_code
+    desktop_setup = "$DesktopDependencyRun = @{ RuntimeCancelled = $false }" if desktop else ""
     return run_pwsh(
         f"""
 function Invoke-WebRequest {{
@@ -267,11 +270,16 @@ function Get-AuthenticodeSignature {{
 }}
 function Get-CertificateOrganizations {{ param($Certificate) @({organizations}) }}
 function Get-CertificateRootThumbprint {{ param($Certificate) "{root}" }}
+function Confirm-VcRuntimeNotice {{
+    Add-Content -Path calls.log -Value "notice"
+    {notice}
+}}
 function Start-ElevatedInstaller {{
     param([string]$FilePath, [string]$Arguments)
     Add-Content -Path calls.log -Value "start $(Split-Path -Leaf $FilePath) $Arguments"
     {start_body}
 }}
+{desktop_setup}
 $Outcome = Install-VcRuntime -WorkDir '{tmp_path}'
 "outcome=$Outcome"
 """,
@@ -290,8 +298,27 @@ def test_install_runs_signed_official_redistributable_elevated(tmp_path: Path) -
     assert "outcome=installed" in result.stdout
     assert _calls(tmp_path) == [
         "download https://aka.ms/vc14/vc_redist.x64.exe basic=True",
+        "notice",
         "start vc_redist.x64.exe /install /passive /norestart",
     ]
+
+
+def test_install_does_not_ask_for_admin_when_notice_is_cancelled(tmp_path: Path) -> None:
+    result = _install(tmp_path, notice="return $false")
+    assert result.returncode != 0
+    assert "notice was cancelled" in result.stderr
+    assert _calls(tmp_path) == [
+        "download https://aka.ms/vc14/vc_redist.x64.exe basic=True",
+        "notice",
+    ]
+
+
+def test_desktop_notice_cancellation_returns_without_a_powershell_error(tmp_path: Path) -> None:
+    result = _install(tmp_path, notice="return $false", desktop=True)
+    assert result.returncode == 0, result.stderr
+    assert not result.stderr
+    assert "outcome=cancelled" in result.stdout
+    assert not any(call.startswith("start ") for call in _calls(tmp_path))
 
 
 def test_install_reports_restart_without_restarting(tmp_path: Path) -> None:
@@ -576,6 +603,29 @@ def test_summary_tells_user_to_restart_without_restarting(tmp_path: Path) -> Non
     assert "Done, but Windows must restart before OCR can run" in result.stdout
     assert "never restarts Windows" in result.stdout
     assert result.stdout.count("Done!") == 1
+
+
+def test_vc_notice_names_the_microsoft_package_and_links_details() -> None:
+    script = INSTALLER.read_text(encoding="utf-8")
+    body = script[script.index("function Confirm-VcRuntimeNotice") :]
+    body = body[: body.index("\nfunction ")]
+    assert "Microsoft package" in body
+    assert "downloads it from Microsoft" in body
+    assert "https://aka.ms/vc14/vc_redist.x64.exe" in body
+    assert "https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist" in body
+    assert "Microsoft's page about this runtime" in body
+    assert "$Link.Tag = $DetailUrl" in body
+    assert "Start-Process -FilePath $Sender.Tag" in body
+    assert "Setup verified Microsoft Corporation's digital signature" in body
+    assert "The OCR engine uses PyTorch, a machine learning library." in body
+    assert "PyTorch needs this runtime to load on Windows." in body
+    assert "https://docs.pytorch.org/docs/stable/notes/windows.html#import-error" in body
+    installer = script[script.index("function Install-VcRuntime {") :]
+    assert installer.index("Assert-MicrosoftSignature -Path") < installer.index("Confirm-VcRuntimeNotice")
+    assert '$Buttons.Dock = "Bottom"' in body
+    assert "$Buttons.Controls.Add($Ok)" in body
+    assert "$Form.AcceptButton = $Ok" in body
+    assert "$Form.CancelButton = $Cancel" in body
 
 
 def test_elevated_start_uses_process_start_with_runas() -> None:

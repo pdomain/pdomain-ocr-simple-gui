@@ -12,18 +12,18 @@ import threading
 import time
 import webbrowser
 from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 from typing import TYPE_CHECKING
 
-from filelock import Timeout
-from pydantic import TypeAdapter
+from filelock import FileLock, Timeout
+from pydantic import TypeAdapter, ValidationError
 
 from pdomain_ocr_simple_gui.instance import InstanceStore, new_instance_record, request_instance
 from pdomain_ocr_simple_gui.ports import bind_listening_socket, resolve_start_port
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from pdomain_ocr_simple_gui.instance import InstanceRecord
+    from pdomain_ocr_simple_gui.startup_page import StartupPageProcess
 
 logger = logging.getLogger(__name__)
 
@@ -68,61 +68,103 @@ def _open_when_ready(record: InstanceRecord) -> None:
     logger.error("App startup did not finish before the browser-open deadline")
 
 
+def _redirect_startup_when_ready(startup: StartupPageProcess, record: InstanceRecord) -> None:
+    """Point the already open startup page at the app once it answers."""
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline:
+        try:
+            reply = request_instance(record, "status")
+        except (OSError, ValueError, http.client.HTTPException):
+            reply = None
+        if reply is not None and reply.accepted:
+            if not startup.set_ready(record.origin) and not webbrowser.open(record.origin):
+                logger.error("The browser could not open %s", record.origin)
+            return
+        time.sleep(0.25)
+    startup.set_message("The app did not finish starting. Close this page and open the app again.")
+
+
 def serve_new_instance(store: InstanceStore) -> None:
     """Run one loopback backend while retaining its lifetime lock."""
     from pdomain_ocr_simple_gui.cache_configuration import apply_saved_model_cache_location
+    from pdomain_ocr_simple_gui.startup_page import StartupPageProcess
 
-    apply_saved_model_cache_location()
-
-    import uvicorn
-    from pdomain_ops.suite import register_self
-    from pdomain_ops.suite.prefs import LocalFilePrefs
-
-    from pdomain_ocr_simple_gui.app import app
-    from pdomain_ocr_simple_gui.app_preferences import AppPreferencesStore
-    from pdomain_ocr_simple_gui.constants import APP_ID
-    from pdomain_ocr_simple_gui.desktop_runtime import DesktopRuntime
-    from pdomain_ocr_simple_gui.lifecycle import LifecycleController
-    from pdomain_ocr_simple_gui.locations import get_locations
-
-    sock = bind_listening_socket("127.0.0.1", resolve_start_port(None, os.environ))
-    _, port = TypeAdapter(tuple[str, int]).validate_python(sock.getsockname())
-    record = new_instance_record(f"http://127.0.0.1:{port}")
-    published = False
+    startup = StartupPageProcess()
+    opened_startup = False
+    update_boot = os.environ.get("PD_OCR_UPDATE_BOOT") == "1"
     try:
-        config = uvicorn.Config(
-            app, host="127.0.0.1", access_log=False, ws_ping_interval=20, ws_ping_timeout=60
-        )
-        server = uvicorn.Server(config)
+        if not update_boot:
+            try:
+                origin = startup.start()
+                opened_startup = webbrowser.open(origin)
+                if not opened_startup:
+                    startup.close()
+            except OSError:
+                logger.exception("The startup page could not open")
+                startup.close()
+        if opened_startup:
+            startup.set_message("Loading the OCR engines. The first start can take a minute.")
 
-        def request_exit() -> None:
-            server.should_exit = True
+        apply_saved_model_cache_location()
 
-        legacy_preferences: dict[str, object] = dict(LocalFilePrefs().read().apps.get(APP_ID, {}))
-        preferences = AppPreferencesStore(get_locations().preferences_path).read_app(legacy_preferences)
-        controller = LifecycleController(
-            record.instance_id,
-            request_exit=request_exit,
-            keep_running=preferences.get("keep_running") is True,
-        )
-        app.state.desktop_runtime = DesktopRuntime(record, controller)
-        config.load()
-        store.publish(record)
-        published = True
-        store.startup_lock.release()
+        import uvicorn
+        from pdomain_ops.suite import register_self
+        from pdomain_ops.suite.prefs import LocalFilePrefs
+
+        from pdomain_ocr_simple_gui.app import app
+        from pdomain_ocr_simple_gui.app_preferences import AppPreferencesStore
+        from pdomain_ocr_simple_gui.constants import APP_ID
+        from pdomain_ocr_simple_gui.desktop_runtime import DesktopRuntime
+        from pdomain_ocr_simple_gui.lifecycle import LifecycleController
+        from pdomain_ocr_simple_gui.locations import get_locations
+
+        sock = bind_listening_socket("127.0.0.1", resolve_start_port(None, os.environ))
+        record: InstanceRecord | None = None
+        published = False
         try:
-            register_self(_caller_package="pdomain_ocr_simple_gui", actual_port=port)
-        except Exception:
-            logger.exception("Suite registration failed; app launch will continue")
-        browser_thread = threading.Thread(target=_open_when_ready, args=(record,), daemon=True)
-        browser_thread.start()
-        server.run(sockets=[sock])
-        if not server.started:
-            raise RuntimeError("The app server could not start; see the launcher log")
+            _, port = TypeAdapter(tuple[str, int]).validate_python(sock.getsockname())
+            record = new_instance_record(f"http://127.0.0.1:{port}")
+            config = uvicorn.Config(
+                app, host="127.0.0.1", access_log=False, ws_ping_interval=20, ws_ping_timeout=60
+            )
+            server = uvicorn.Server(config)
+
+            def request_exit() -> None:
+                server.should_exit = True
+
+            legacy_preferences: dict[str, object] = dict(LocalFilePrefs().read().apps.get(APP_ID, {}))
+            preferences = AppPreferencesStore(get_locations().preferences_path).read_app(legacy_preferences)
+            controller = LifecycleController(
+                record.instance_id,
+                request_exit=request_exit,
+                keep_running=preferences.get("keep_running") is True,
+            )
+            app.state.desktop_runtime = DesktopRuntime(record, controller)
+            config.load()
+            store.publish(record)
+            published = True
+            store.startup_lock.release()
+            try:
+                register_self(_caller_package="pdomain_ocr_simple_gui", actual_port=port)
+            except Exception:
+                logger.exception("Suite registration failed; app launch will continue")
+            if opened_startup:
+                redirect_thread = threading.Thread(
+                    target=_redirect_startup_when_ready, args=(startup, record), daemon=True
+                )
+                redirect_thread.start()
+            elif not update_boot:
+                browser_thread = threading.Thread(target=_open_when_ready, args=(record,), daemon=True)
+                browser_thread.start()
+            server.run(sockets=[sock])
+            if not server.started:
+                raise RuntimeError("The app server could not start; see the launcher log")
+        finally:
+            sock.close()
+            if published and record is not None:
+                _ = store.remove_owned(record)
     finally:
-        sock.close()
-        if published:
-            _ = store.remove_owned(record)
+        startup.close()
 
 
 def run_desktop(state_root: Path) -> None:
@@ -138,6 +180,15 @@ def run_desktop(state_root: Path) -> None:
             show_existing(wait_for_instance(store))
             return
         try:
+            updater_lock = state_root / "updates" / "run.lock"
+            if updater_lock.exists() and os.environ.get("PD_OCR_UPDATE_BOOT") != "1":
+                try:
+                    with FileLock(updater_lock).acquire(timeout=0):
+                        pass
+                except Timeout as exc:
+                    raise RuntimeError(
+                        "OCR Simple GUI is restarting for an update. Try again in a moment."
+                    ) from exc
             serve_new_instance(store)
         finally:
             store.lifetime_lock.release()
@@ -190,6 +241,29 @@ def show_launch_error(message: str) -> None:
         logger.exception("Could not display the launcher error dialog")
 
 
+def _activated_python(state_root: Path) -> Path | None:
+    if os.environ.get("PD_OCR_UPDATE_BOOT") == "1":
+        return None
+    updates = state_root / "updates"
+    try:
+        pointer = TypeAdapter(dict[str, str]).validate_json((updates / "current.json").read_bytes())
+        candidate = Path(pointer["python"])
+        relative = candidate.parent.resolve().relative_to(updates.resolve())
+        expected = ("environment", "Scripts" if os.name == "nt" else "bin")
+        if len(relative.parts) != 3 or relative.parts[1:] != expected:
+            raise ValueError("Invalid desktop update interpreter directory")
+        if candidate.name != ("python.exe" if os.name == "nt" else "python") or not candidate.is_file():
+            raise ValueError("The updated desktop interpreter is missing")
+        return candidate if candidate.parent.resolve() != Path(sys.executable).parent.resolve() else None
+    except FileNotFoundError:
+        return None
+    except (OSError, KeyError, ValidationError, ValueError):
+        logger.warning(
+            "The active update could not be opened. Starting the original installation.", exc_info=True
+        )
+        return None
+
+
 def main() -> None:
     """Start the app from a desktop icon without requiring a terminal."""
     from pdomain_ocr_simple_gui.locations import get_locations
@@ -197,6 +271,15 @@ def main() -> None:
     try:
         locations = get_locations()
         locations.state_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        python = _activated_python(locations.state_root)
+        if python is not None:
+            result = subprocess.run(  # noqa: S603 - validated app-owned interpreter and fixed module
+                [str(python), "-I", "-m", "pdomain_ocr_simple_gui.desktop"],
+                check=False,
+            )
+            if result.returncode != 0:
+                raise RuntimeError("The updated desktop app could not start.")
+            return
         log_path = locations.state_root / "launcher.log"
         if log_path.exists() and log_path.stat().st_size > 4 * 1024 * 1024:
             _ = log_path.replace(log_path.with_suffix(".previous.log"))

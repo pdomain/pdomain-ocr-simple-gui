@@ -115,6 +115,51 @@ export function HomePage() {
     }
   }, [navigate, snapshot]);
 
+  // The model files are separate from the OCR engine import. Open the download
+  // job as soon as the cache check says they are missing, including while the
+  // engines are still starting.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await apiFetch("/api/models/cache");
+        if (!response.ok || cancelled) return;
+        const body: unknown = await response.json();
+        if (
+          typeof body === "object" &&
+          body !== null &&
+          "cached" in body &&
+          body.cached === false &&
+          !cancelled
+        ) {
+          let finished = false;
+          try {
+            const download = await apiFetch("/api/models/download");
+            if (cancelled) return;
+            if (download.ok) {
+              const job: unknown = await download.json();
+              finished =
+                typeof job === "object" &&
+                job !== null &&
+                "state" in job &&
+                job.state === "succeeded";
+            }
+          } catch {
+            finished = false;
+          }
+          if (!cancelled && !finished) {
+            navigate("/jobs/model-download", { replace: true });
+          }
+        }
+      } catch {
+        // Leave the home page in place when the cache check cannot be read.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [navigate]);
+
   // B-SHELL-013: Register a home-route keyboard shortcut so the cheatsheet
   // is not empty when the user opens it from the home page.
   const focusPathInput = useCallback(() => {

@@ -26,6 +26,7 @@ class ExitReason(StrEnum):
     INITIAL_GRACE_EXPIRED = "initial_grace_expired"
     LAST_TAB_GRACE_EXPIRED = "last_tab_grace_expired"
     USER_QUIT = "user_quit"
+    UPDATE = "update"
 
 
 class LifecycleRejectedError(RuntimeError):
@@ -224,6 +225,21 @@ class LifecycleController:
             other_tab_count=preparation.other_tab_count,
             active_activity_count=preparation.active_activity_count,
         )
+
+    def request_update_exit(self, token: ActivityToken, handoff: Callable[[], None]) -> bool:
+        """Commit the updater handoff only when no other work holds a lease."""
+        with self._lock:
+            if (
+                self._shutdown_state is not ShutdownState.RUNNING
+                or self._activities.get(token.token_id) != token
+                or len(self._activities) != 1
+            ):
+                return False
+            handoff()
+            del self._activities[token.token_id]
+            self._select_exit(ExitReason.UPDATE)
+        self._request_exit()
+        return True
 
     def evaluate(self) -> bool:
         """Request graceful exit if the current automatic deadline has passed."""

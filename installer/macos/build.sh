@@ -5,6 +5,21 @@ SOURCE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(CDPATH='' cd -- "$SOURCE/../.." && pwd)
 OUT=${1:-"$ROOT/dist"}
 WHEEL=${2:-}
+if [ -n "$WHEEL" ]; then
+    case "$WHEEL" in
+        *.whl) ;;
+        *)
+            echo 'Expected a .whl file' >&2
+            exit 1
+            ;;
+    esac
+    if [ ! -f "$WHEEL" ]; then
+        printf 'Wheel does not exist: %s\n' "$WHEEL" >&2
+        exit 1
+    fi
+fi
+mkdir -p "$OUT"
+OUT=$(CDPATH='' cd -- "$OUT" && pwd)
 BUNDLE="$OUT/Install OCR Simple GUI.app"
 CONTENTS="$BUNDLE/Contents"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources/payload"
@@ -12,13 +27,8 @@ touch "$OUT/.nobackup"
 PAYLOAD="$CONTENTS/Resources/payload"
 cp "$ROOT/install.sh" "$ROOT/uninstall.sh" "$SOURCE/install-native.sh" "$SOURCE/dialog.applescript" "$PAYLOAD/"
 cp "$SOURCE/../unix/native.py" "$PAYLOAD/native.py"
-rm -f "$PAYLOAD/bundled-wheel.path"
+rm -f "$PAYLOAD/bundled-wheel.path" "$PAYLOAD"/*.whl
 if [ -n "$WHEEL" ]; then
-    case "$WHEEL" in *.whl) ;; *)
-        echo 'Expected a .whl file' >&2
-        exit 1
-        ;;
-    esac
     cp "$WHEEL" "$PAYLOAD/"
     basename "$WHEEL" >"$PAYLOAD/bundled-wheel.path"
 fi
@@ -54,4 +64,18 @@ cat >"$CONTENTS/Info.plist" <<'PLIST'
 <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
+
+if [ -n "$WHEEL" ]; then
+    # Build from a clean archive every time: zip updates would keep old members.
+    ZIP_DIR=$(mktemp -d "$OUT/.installer-zip.XXXXXX")
+    trap 'rm -rf "$ZIP_DIR"' EXIT
+    trap 'exit 1' HUP INT TERM
+    ARCHIVE="$ZIP_DIR/OCR-Simple-GUI-Installer.zip"
+    if [ "$(uname -s)" = Darwin ]; then
+        /usr/bin/ditto -c -k --keepParent "$BUNDLE" "$ARCHIVE"
+    else
+        (cd "$OUT" && zip -qry "$ARCHIVE" "Install OCR Simple GUI.app")
+    fi
+    mv "$ARCHIVE" "$OUT/OCR-Simple-GUI-Installer.zip"
+fi
 printf '%s\n' "$BUNDLE"

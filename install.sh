@@ -28,10 +28,10 @@ fi
 # public GitHub Releases API via curl.
 #
 # AppImage installer (preferred on supported desktops):
-#   On Linux x86_64 with a GUI session (DISPLAY or WAYLAND_DISPLAY set) and
-#   python3 available, the script downloads the AppImage GUI wizard from the
-#   latest release and runs it.  The wizard walks through the same gated steps
-#   interactively.  On any failure, the script falls back to the uv-tool path.
+#   On Linux x86_64 with DISPLAY and python3 available, the script downloads
+#   and runs the AppImage wizard from the latest release. With -y, a
+#   Wayland-only session can also use the AppImage without opening a window.
+#   If the AppImage is unavailable or the download fails, use the uv-tool path.
 #   Pass --no-appimage or set NO_APPIMAGE=1 to skip the AppImage path.
 #
 # Browser mode (default):
@@ -148,6 +148,8 @@ bootstrap_uv() (
 if ! command -v uv >/dev/null 2>&1; then
     if prompt_yn "uv is not installed. Install it now via astral.sh/uv/install.sh?" "Y"; then
         echo "Installing uv..."
+        _UVX_EXISTED=0
+        if [ -e "$_UV_BIN_DIR/uvx" ] || [ -L "$_UV_BIN_DIR/uvx" ]; then _UVX_EXISTED=1; fi
         if ! bootstrap_uv; then
             printf '%s\n' 'uv installation failed. Fix the error above and retry this installer.' >&2
             exit 1
@@ -156,6 +158,12 @@ if ! command -v uv >/dev/null 2>&1; then
         # Record that this installer bootstrapped uv
         mkdir -p "$_MARKER_DIR"
         touch "$_MARKER"
+        if [ -n "${PD_OCR_NATIVE_OWNERSHIP_DIR:-}" ]; then
+            command -v uv >"$PD_OCR_NATIVE_OWNERSHIP_DIR/uv-created"
+            if [ "$_UVX_EXISTED" = 0 ] && [ -x "$_UV_BIN_DIR/uvx" ]; then
+                printf '%s\n' "$_UV_BIN_DIR/uvx" >"$PD_OCR_NATIVE_OWNERSHIP_DIR/uvx-created"
+            fi
+        fi
     else
         echo ""
         echo "uv is required to install pdomain-ocr-simple-gui."
@@ -335,12 +343,12 @@ echo "pdomain-index-pip:       ${PD_INDEX_URL}"
 # ---------------------------------------------------------------------------
 # AppImage installer — preferred on supported Linux desktops.
 #
-# Supported means: Linux x86_64, GUI session present (DISPLAY or
-# WAYLAND_DISPLAY non-empty), python3 available, an .AppImage asset exists
-# on the release, and --no-appimage / NO_APPIMAGE=1 was not passed.
+# Supported means: Linux x86_64, DISPLAY set (or WAYLAND_DISPLAY with -y),
+# python3 available, an .AppImage asset exists on the release, and
+# --no-appimage / NO_APPIMAGE=1 was not passed.
 #
 # When supported: download the AppImage wizard to ~/.local/bin/, chmod +x,
-# and exec it — the wizard performs the gated install interactively.
+# and exec it. The wizard waits for confirmation unless -y was passed.
 # On ANY failure (no asset, download fails, exec fails), fall through to the
 # existing uv-tool path so the user is never left stuck.
 # ---------------------------------------------------------------------------
@@ -353,8 +361,8 @@ _try_appimage() {
     if [ "$(uname -s)" != "Linux" ] || [ "$(uname -m)" != "x86_64" ]; then
         return 1
     fi
-    # Check: GUI session present
-    if [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    # The Tk wizard needs X11. An unattended desktop install needs no window.
+    if [ -z "${DISPLAY:-}" ] && { [ "$ASSUME_YES" != "1" ] || [ -z "${WAYLAND_DISPLAY:-}" ]; }; then
         return 1
     fi
     # Check: python3 available (AppImage wizard requires it)
@@ -494,6 +502,13 @@ fi
 # from ending the group before the status is written.
 _UV_LOG="$TMPDIR/uv-install.log"
 _UV_STATUS="$TMPDIR/uv-install.status"
+if [ -n "${PD_OCR_NATIVE_OWNERSHIP_DIR:-}" ] &&
+    [ ! -f "$PD_OCR_NATIVE_OWNERSHIP_DIR/python-before.json" ]; then
+    if uv python list --only-installed --managed-python --output-format json \
+        >"$PD_OCR_NATIVE_OWNERSHIP_DIR/python-before.tmp" 2>/dev/null; then
+        mv "$PD_OCR_NATIVE_OWNERSHIP_DIR/python-before.tmp" "$PD_OCR_NATIVE_OWNERSHIP_DIR/python-before.json"
+    fi
+fi
 {
     _rc=0
     uv tool install --python "$PYTHON_VERSION" "$@" 2>&1 || _rc=$?
@@ -517,7 +532,7 @@ echo "  (the app opens your default web browser automatically)"
 echo ""
 echo "  To suppress the browser auto-open (headless/CI/docker):"
 echo "  pdomain-ocr-simple-gui --no-browser"
-echo "  then open http://localhost:8004"
+echo "  then open the URL printed by the app (usually http://localhost:12080)"
 echo ""
 echo "If 'pdomain-ocr-simple-gui' is not found, add uv's tool bin to your PATH:"
 echo "  export PATH=\"\$HOME/.local/bin:\$PATH\""

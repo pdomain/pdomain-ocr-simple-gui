@@ -2,6 +2,6 @@
   "app_id": "pdomain-ocr-simple-gui",
   "display_name": "Simple OCR",
   "package": "pdomain-ocr-simple-gui",
-  "default_port": 8004,
+  "default_port": 12080,
   "icon": "simple-gui"
 }

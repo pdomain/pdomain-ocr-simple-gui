@@ -984,9 +984,12 @@ class TestProgressMessage:
         async def _cb(status: ProjectStatus) -> None:
             messages.append(status.progress_message)
 
+        hub_cache = tmp_path / "custom HF cache"
+        monkeypatch.setenv("OCR_TEST_CACHE_ROOT", str(tmp_path))
+        monkeypatch.setenv("HF_HUB_CACHE", str(Path("$OCR_TEST_CACHE_ROOT") / hub_cache.name))
         await run_project(spec, mock_dispatcher, _cb)
 
-        loading_msg = "Loading OCR engine — first run may download ~200 MB to ~/.cache/huggingface"
+        loading_msg = f"Loading OCR engine — first run may download ~200 MB to {hub_cache}"
         assert messages == [
             loading_msg,
             "Processed 1/2 pages",

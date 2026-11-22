@@ -9,6 +9,14 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from pdomain_ocr_simple_gui.app import app
+from pdomain_ocr_simple_gui.app_preferences import AppPreferencesStore
+
+
+def test_setup_can_save_update_checks_without_replacing_preferences(tmp_path: Path) -> None:
+    store = AppPreferencesStore(tmp_path / "preferences.json")
+    store.patch_app({"auto_check_updates": False}, legacy_payload={"keep_running": True})
+    store.patch_app({"auto_check_updates": True}, legacy_payload={"keep_running": False})
+    assert store.read_app() == {"auto_check_updates": True, "keep_running": True}
 
 
 class TestGetPrefs:
@@ -19,6 +27,7 @@ class TestGetPrefs:
         assert data["default_engine"] == "doctr"
         assert data["default_language"] == "en"
         assert data["recent_projects"] == []
+        assert data["auto_check_updates"] is True
 
     async def test_returns_default_prefs_when_adapter_has_no_app_data(
         self, monkeypatch: pytest.MonkeyPatch
@@ -300,6 +309,22 @@ def _stateful_adapter() -> MagicMock:
 
 
 class TestPutPrefsMergeNoClobber:
+    async def test_update_check_choice_preserves_other_preferences(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import pdomain_ocr_simple_gui.app as app_mod
+
+        adapter = _stateful_adapter()
+        adapter.write_app("pdomain-ocr-simple-gui", {"keep_running": True})
+        monkeypatch.setattr(app_mod, "_prefs_adapter", adapter)
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            response = await ac.put("/api/prefs", json={"auto_check_updates": False})
+            persisted = await ac.get("/api/prefs")
+
+        assert response.status_code == 200
+        assert persisted.json()["auto_check_updates"] is False
+        assert persisted.json()["keep_running"] is True
+
     """PUT /api/prefs must read-modify-write merge so a partial body never
     wipes previously-saved sibling fields (active data-loss regression)."""
 

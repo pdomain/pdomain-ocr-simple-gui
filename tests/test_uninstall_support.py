@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import shutil
+import stat
 import subprocess
 import sys
 from dataclasses import replace
@@ -323,15 +325,76 @@ def test_finalizer_clears_owned_marker_when_shared_cleanup_is_retained(tmp_path:
 
     assert result.returncode == 0, result.stderr
     assert not marker.exists()
-    assert not script.exists()
-    assert not plan_path.exists()
+    assert script.is_file()
+    assert plan_path.is_file()
     assert (suite / "unknown-user-data").read_bytes() == b"user data must stay"
     if reason != "unknown_suite_file":
-        assert {path: path.read_bytes() for path in suite.iterdir()} == retained
+        left = {path: path.read_bytes() for path in suite.iterdir() if path.name != "installed.toml.lock"}
+        assert left == retained
     parsed = json.loads(result.stdout)
     assert parsed["suite_cleanup"]["uninstall_marker"] == str(marker)
     assert parsed["suite_cleanup"]["operation_token"] == "a" * 32
     assert parsed["suite_cleanup"]["finalize_script"] == str(script)
+
+
+def test_finalizer_removes_app_updates_even_with_keep_suite(tmp_path: Path) -> None:
+    script, plan_path, marker, suite, _ = _staged_cleanup(tmp_path)
+    updates = tmp_path / "updates"
+    stage = updates / ("1" * 32)
+    environment = stage / "environment"
+    environment.mkdir(parents=True)
+    (stage / ".nobackup").touch()
+    (environment / "app").touch()
+    unrecognized = updates / ("2" * 32)
+    unrecognized.mkdir()
+    (unrecognized / "user-data").touch()
+    mixed = updates / ("3" * 32)
+    (mixed / "environment").mkdir(parents=True)
+    (mixed / ".nobackup").touch()
+    (mixed / "user-data").touch()
+    (updates / "user-data").touch()
+    for name in ("current.json", "run.json", "run.lock", "switch", "worker.log"):
+        (updates / name).touch()
+
+    for _attempt in range(2):
+        result = subprocess.run(
+            [sys.executable, "-I", str(script), "--execute-plan", str(plan_path), "--keep-suite"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+
+    assert not marker.exists()
+    assert not stage.exists()
+    assert set(updates.iterdir()) == {unrecognized, mixed, updates / "user-data"}
+    assert (unrecognized / "user-data").is_file()
+    assert set(mixed.iterdir()) == {mixed / "user-data"}
+    assert suite.is_dir()
+
+
+def test_finalizer_rejects_linked_updates_root(tmp_path: Path) -> None:
+    script, plan_path, marker, _, _ = _staged_cleanup(tmp_path)
+    outside = tmp_path / "retained"
+    outside.mkdir()
+    pointer = outside / "current.json"
+    pointer.touch()
+    try:
+        (tmp_path / "updates").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("Directory links unavailable")
+
+    result = subprocess.run(
+        [sys.executable, "-I", str(script), "--execute-plan", str(plan_path), "--keep-suite"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 1
+    assert "linked desktop update directory" in result.stderr
+    assert pointer.is_file()
+    assert marker.is_file()
 
 
 def test_finalizer_preserves_a_foreign_operation_marker(tmp_path: Path) -> None:
@@ -340,6 +403,10 @@ def test_finalizer_preserves_a_foreign_operation_marker(tmp_path: Path) -> None:
         {"app_id": uninstall_support.APP_ID, "operation_token": "b" * 32, "schema_version": 1}, sort_keys=True
     )
     _ = marker.write_text(foreign_marker)
+    updates = tmp_path / "updates"
+    updates.mkdir()
+    pointer = updates / "current.json"
+    pointer.touch()
 
     result = subprocess.run(
         [sys.executable, "-I", str(script), "--execute-plan", str(plan_path), "--json"],
@@ -350,6 +417,7 @@ def test_finalizer_preserves_a_foreign_operation_marker(tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     assert marker.read_text() == foreign_marker
+    assert pointer.is_file()
     assert (suite / "unknown-user-data").read_bytes() == b"user data must stay"
 
 
@@ -382,7 +450,6 @@ def test_finalizer_rejects_dangling_own_entry_without_touching_foreign_data(tmp_
     _ = retained_foreign.write_bytes(b"keep foreign data")
     own_environment.symlink_to(foreign / "missing-environment", target_is_directory=True)
     retained_suite = {path: path.read_bytes() for path in suite.iterdir()}
-    pending_marker = marker.read_bytes()
 
     result = subprocess.run(
         [sys.executable, "-I", str(script), "--execute-plan", str(plan_path), "--json"],
@@ -392,12 +459,14 @@ def test_finalizer_rejects_dangling_own_entry_without_touching_foreign_data(tmp_
         timeout=10,
     )
 
-    assert result.returncode != 0
-    assert "environment" in result.stderr.lower()
+    assert result.returncode == 0, result.stderr
+    parsed = json.loads(result.stdout)
+    assert parsed["suite_cleanup"]["safe_to_execute"] is False
+    assert parsed["suite_cleanup"]["reason"] == "unknown_tool_environment"
+    assert not marker.exists()
     assert own_environment.is_symlink()
     assert script.is_file()
     assert plan_path.is_file()
-    assert marker.read_bytes() == pending_marker
     assert {path: path.read_bytes() for path in suite.iterdir()} == retained_suite
     assert retained_foreign.read_bytes() == b"keep foreign data"
     assert not (foreign / "missing-environment").exists()
@@ -482,6 +551,53 @@ def test_last_app_removes_only_known_files_and_preserves_unknown_files(tmp_path:
     assert suite_root.exists()
 
 
+def test_linked_suite_directory_is_not_removed(tmp_path: Path) -> None:
+    real_suite = tmp_path / "real-suite"
+    real_suite.mkdir()
+    installed = real_suite / "installed.toml"
+    _ = installed.write_text("[apps]\n", encoding="utf-8")
+    prefs = real_suite / "ui-prefs.json"
+    _ = prefs.write_text("{}\n", encoding="utf-8")
+    linked_suite = tmp_path / "linked-suite"
+    linked_suite.symlink_to(real_suite, target_is_directory=True)
+    tools_root = tmp_path / "tools"
+    own_environment = _environment(tools_root, "pdomain-ocr-simple-gui")
+    shutil.rmtree(own_environment)
+
+    plan = _plan(linked_suite, tools_root, own_environment)
+    outcome = uninstall_support.execute_cleanup_plan(plan)
+
+    assert plan.safe_to_execute is False
+    assert plan.reason == "linked_suite_directory"
+    assert outcome.safe_to_execute is False
+    assert outcome.reason == "linked_suite_directory"
+    assert installed.read_text(encoding="utf-8") == "[apps]\n"
+    assert prefs.read_text(encoding="utf-8") == "{}\n"
+
+
+def test_busy_registry_lock_keeps_the_suite_registry(tmp_path: Path) -> None:
+    from filelock import FileLock
+
+    suite_root = tmp_path / "suite"
+    suite_root.mkdir()
+    installed = suite_root / "installed.toml"
+    _ = installed.write_text("[apps]\n", encoding="utf-8")
+    tools_root = tmp_path / "tools"
+    own_environment = _environment(tools_root, "pdomain-ocr-simple-gui")
+    plan = _plan(suite_root, tools_root, own_environment)
+    shutil.rmtree(own_environment)
+    lock = FileLock(suite_root / "installed.toml.lock")
+    _ = lock.acquire(timeout=0)
+    try:
+        outcome = uninstall_support.execute_cleanup_plan(plan)
+    finally:
+        lock.release()
+
+    assert outcome.safe_to_execute is False
+    assert outcome.reason == "registry_lock_busy"
+    assert installed.read_text(encoding="utf-8") == "[apps]\n"
+
+
 def test_finalizer_rechecks_inventory_before_deleting_files(tmp_path: Path) -> None:
     suite_root = tmp_path / "suite"
     suite_root.mkdir()
@@ -532,6 +648,8 @@ def test_execute_plan_file_returns_json_safe_result(
     result = json.loads(capsys.readouterr().out)
     assert exit_code == 0
     assert result["suite_cleanup"]["safe_to_execute"] is True
+    assert suite_root.is_dir()
+    assert (suite_root / "installed.toml.lock").is_file()
 
 
 def test_active_operation_refuses_quit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -659,6 +777,24 @@ def test_prepare_uses_registry_canonical_root_and_stages_marker(
     assert resumed["plan_path"] == result["plan_path"]
 
 
+def test_prepare_refuses_while_a_detached_update_owns_the_installation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from filelock import FileLock
+
+    locations, _, stopped, unregistered, _ = _retained_guard_setup(tmp_path, monkeypatch)
+    update_dir = locations.state_root / "updates"
+    update_dir.mkdir(parents=True)
+    with (
+        FileLock(update_dir / "run.lock"),
+        pytest.raises(uninstall_support.UninstallPreparationError, match="update is in progress"),
+    ):
+        uninstall_support.prepare_uninstall(tmp_path / "tools")
+    stopped.assert_not_called()
+    unregistered.assert_not_called()
+    assert not (locations.state_root / "uninstall-in-progress.json").exists()
+
+
 def test_prepare_failure_after_marker_cleans_only_its_own_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -755,8 +891,8 @@ def _saved_project(projects_root: Path, output: Path, *, status_output: Path | N
     return metadata
 
 
-@pytest.mark.parametrize("declared_in", ["spec", "status", "legacy_spec"])
-def test_prepare_preserves_saved_outputs_inside_installation_before_mutation(
+@pytest.mark.parametrize("declared_in", ["spec", "status", "legacy_spec", "source"])
+def test_prepare_preserves_project_files_inside_installation_before_mutation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, declared_in: str
 ) -> None:
     locations, installation, stopped, unregistered, base = _retained_guard_setup(tmp_path, monkeypatch)
@@ -769,6 +905,10 @@ def test_prepare_preserves_saved_outputs_inside_installation_before_mutation(
         unsafe if declared_in in {"spec", "legacy_spec"} else safe,
         status_output=unsafe if declared_in == "status" else safe,
     )
+    if declared_in == "source":
+        payload = json.loads(metadata.read_text())
+        payload["spec"]["source_path"] = str(unsafe)
+        _ = metadata.write_text(json.dumps(payload))
     if declared_in == "legacy_spec":
         previous_id = metadata.parent.name
         legacy = metadata.parent.with_name("legacy-project")
@@ -784,6 +924,22 @@ def test_prepare_preserves_saved_outputs_inside_installation_before_mutation(
     unregistered.assert_not_called()
     base.assert_not_called()
     assert _snapshot_files(tmp_path) == before
+
+
+def test_prepare_preserves_projects_inside_update_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    locations, _, stopped, unregistered, _ = _retained_guard_setup(tmp_path, monkeypatch)
+    output = locations.state_root / "updates" / ("1" * 32) / "environment" / "output"
+    output.mkdir(parents=True)
+    _ = _saved_project(locations.projects_root, output)
+
+    with pytest.raises(uninstall_support.UninstallPreparationError, match="desktop update directory"):
+        _ = uninstall_support.prepare_uninstall(tmp_path / "tools")
+
+    stopped.assert_not_called()
+    unregistered.assert_not_called()
+    assert output.is_dir()
 
 
 @pytest.mark.parametrize("corruption", ["json", "schema", "wrong_project_id", "symlink"])
@@ -876,3 +1032,198 @@ def test_prepare_reports_invalid_paths_without_removal_mutation(
     unregistered.assert_not_called()
     base.assert_not_called()
     assert _snapshot_files(tmp_path) == before
+
+
+def _string_list(result: dict[str, object], name: str) -> list[str]:
+    value = result[name]
+    assert isinstance(value, list)
+    assert all(isinstance(item, str) for item in value)
+    return [str(item) for item in value]
+
+
+def test_optional_removal_path_allows_a_same_prefix_home_sibling(tmp_path: Path) -> None:
+    home = tmp_path / "profile"
+    sibling = tmp_path / "profile-cache"
+    home.mkdir()
+    sibling.mkdir()
+
+    result = uninstall_support._safe_deletion_path(sibling, home=home, broad=set(), shared=set())
+
+    assert result == str(sibling.resolve())
+
+
+def test_optional_removal_paths_skip_profile_drive_root_and_shared_hub(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pdomain_ocr_simple_gui.cache_configuration import effective_model_paths
+
+    locations, _, _, _, _ = _retained_guard_setup(tmp_path, monkeypatch)
+    hub = Path(effective_model_paths()["huggingface"]).expanduser().resolve()
+    nested_cache = locations.data_root / "nested-cache"
+    nested_cache.mkdir()
+    locations.cache_root = nested_cache
+    locations.projects_root = Path.home()
+    locations.outputs_root = Path(Path.home().anchor)
+    locations.uploads_root = hub
+    linked = tmp_path / "linked-jobs"
+    linked.symlink_to(locations.jobs_root, target_is_directory=True)
+    jobs_target = locations.jobs_root
+    locations.jobs_root = linked
+    samples = {path: path.read_bytes() for path in (tmp_path / "retained").rglob("keep.txt")}
+
+    result = uninstall_support.prepare_uninstall(tmp_path / "tools")
+
+    data_paths = _string_list(result, "data_paths")
+    model_paths = _string_list(result, "model_paths")
+    forbidden = {
+        str(Path.home().resolve()),
+        str(Path(Path.home().anchor).resolve()),
+        str(hub),
+        str(hub.parent),
+        str(linked),
+        str(jobs_target.resolve()),
+    }
+    assert forbidden.isdisjoint(data_paths)
+    assert forbidden.isdisjoint(model_paths)
+    assert str(nested_cache.resolve()) in data_paths
+    assert data_paths.index(str(nested_cache.resolve())) < data_paths.index(
+        str(locations.data_root.resolve())
+    )
+    assert model_paths == [str((hub / "models--pdomain--pdomain-ocr-models").resolve())]
+    skipped = _string_list(result, "skipped_data_paths")
+    assert str(Path.home()) in skipped
+    assert str(linked) in skipped
+    assert str(locations.data_root) not in skipped
+    assert not (hub / "models--pdomain--pdomain-ocr-models").exists()
+    assert {path: path.read_bytes() for path in samples} == samples
+
+
+def test_reparse_attribute_is_not_resolved_to_its_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "linked-root"
+    folder.mkdir()
+    target = tmp_path / "target"
+    target.mkdir()
+    secret = target / "secret.txt"
+    secret.write_text("keep", encoding="utf-8")
+    original = Path.lstat
+
+    def fake_lstat(self: Path) -> os.stat_result | SimpleNamespace:
+        if self == folder:
+            return SimpleNamespace(st_mode=stat.S_IFDIR, st_file_attributes=0x400)
+        return original(self)
+
+    monkeypatch.setattr(Path, "lstat", fake_lstat)
+
+    assert uninstall_support._safe_deletion_path(folder, home=Path.home(), broad=set(), shared=set()) is None
+    assert secret.read_text(encoding="utf-8") == "keep"
+
+
+def test_dedicated_model_folder_is_the_only_model_removal_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    locations, _, _, _, _ = _retained_guard_setup(tmp_path, monkeypatch)
+    dedicated = tmp_path / "dedicated-models"
+    dedicated.mkdir()
+    weights = dedicated / "weights.pt"
+    _ = weights.write_bytes(b"model")
+    _ = (locations.config_root / "preferences.json").write_text(
+        json.dumps({"app": {"model_cache_location": str(dedicated)}})
+    )
+
+    result = uninstall_support.prepare_uninstall(tmp_path / "tools")
+
+    assert _string_list(result, "model_paths") == [str(dedicated.resolve())]
+    assert weights.read_bytes() == b"model"
+
+
+def test_broad_or_shared_model_choice_falls_back_to_the_repo_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pdomain_ocr_simple_gui.cache_configuration import effective_model_paths
+
+    locations, _, _, _, _ = _retained_guard_setup(tmp_path, monkeypatch)
+    documents = Path.home() / "Documents"
+    hub = Path(effective_model_paths()["huggingface"]).expanduser().resolve()
+    repo = hub / "models--pdomain--pdomain-ocr-models"
+    _ = (locations.config_root / "preferences.json").write_text(
+        json.dumps({"app": {"model_cache_location": str(documents)}})
+    )
+
+    documents_result = uninstall_support.prepare_uninstall(tmp_path / "tools")
+
+    assert str(documents) not in _string_list(documents_result, "model_paths")
+    assert _string_list(documents_result, "model_paths") == [str(repo.resolve())]
+
+    _ = (locations.config_root / "preferences.json").write_text(
+        json.dumps({"app": {"model_cache_location": str(hub)}})
+    )
+    marker = locations.state_root / "uninstall-in-progress.json"
+    marker.unlink()
+    for stale in locations.state_root.glob("uninstall-*"):
+        stale.unlink()
+
+    hub_result = uninstall_support.prepare_uninstall(tmp_path / "tools")
+
+    assert str(hub) not in _string_list(hub_result, "model_paths")
+    assert _string_list(hub_result, "model_paths") == [str(repo.resolve())]
+
+
+def test_suite_status_is_read_only_and_true_only_for_the_last_app(tmp_path: Path) -> None:
+    suite_root = tmp_path / "suite"
+    tools_root = tmp_path / "tools"
+    own_environment = _environment(tools_root, "pdomain-ocr-simple-gui")
+    installed = suite_root / "installed.toml"
+    installed.parent.mkdir()
+    installed.write_text("[apps]\n", encoding="utf-8")
+    before = installed.read_bytes()
+
+    alone = uninstall_support.suite_status(tools_root)
+
+    assert alone == {"last_app": True, "reason": "no_other_suite_apps"}
+    assert installed.read_bytes() == before
+    _ = _environment(tools_root, "other-suite-app", suite_owner=True)
+
+    shared = uninstall_support.suite_status(tools_root)
+
+    assert shared["last_app"] is False
+    assert shared["reason"] == "other_suite_app_installed"
+    assert installed.read_bytes() == before
+    assert own_environment.is_dir()
+
+
+def test_keep_suite_clears_the_plan_without_deleting_registry_files(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    suite_root = tmp_path / "suite"
+    suite_root.mkdir()
+    installed = suite_root / "installed.toml"
+    installed.write_text("[apps]\n", encoding="utf-8")
+    tools_root = tmp_path / "tools"
+    own_environment = _environment(tools_root, "pdomain-ocr-simple-gui")
+    plan = _plan(suite_root, tools_root, own_environment)
+    plan_path = tmp_path / "plan.json"
+    plan_path.write_text(
+        "\n".join(
+            base64.b64encode(value.encode("utf-8")).decode("ascii") or "-"
+            for value in (
+                plan.suite_root,
+                plan.tools_root,
+                plan.own_environment,
+                plan.reason,
+                plan.finalize_script,
+                plan.uninstall_marker,
+                plan.operation_token,
+            )
+        ),
+        encoding="ascii",
+    )
+    shutil.rmtree(own_environment)
+
+    exit_code = uninstall_support.main(["--execute-plan", str(plan_path), "--keep-suite", "--json"])
+
+    result = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert result["suite_cleanup"]["safe_to_execute"] is True
+    assert installed.read_text(encoding="utf-8") == "[apps]\n"

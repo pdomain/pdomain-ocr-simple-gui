@@ -2,25 +2,19 @@
 
 Entry point: ``python -m installer.wizard [--cli] [--yes] [--dry-run]``
 
-GUI path (default when DISPLAY is available):
-  A minimal tkinter wizard walks the user through the same gated steps
-  produced by ``install_engine.plan_steps()``.  Each page shows one step:
-  description, the exact command that will run (with sudo marker), and
-  Yes/Skip buttons.
-
-CLI path (``--cli`` flag or no DISPLAY):
-  Delegates directly to ``install_engine.run()`` with optional ``--yes``.
-
-The tkinter import is deferred inside ``_run_gui()`` so this module can be
-imported (e.g. for testing) without a display.  ``just ci`` never calls the
-GUI path, so the import guard is CI-safe.
+The native installer uses a tkinter window when DISPLAY is available.
+``--yes`` runs the same installer directly without a window.
+``--cli`` requests the interactive install engine. It also runs by default
+without DISPLAY when confirmation is required.
 """
 
 from __future__ import annotations
 
 import argparse
+import asyncio
+import os
 import shutil
-import sys
+from pathlib import Path
 from typing import cast
 
 from installer.install_engine import (
@@ -31,6 +25,7 @@ from installer.install_engine import (
     plan_steps,
     run,
 )
+from installer.unix import native
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -73,15 +68,15 @@ def _run_cli(*, assume_yes: bool, dry_run: bool) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _run_gui(*, dry_run: bool) -> None:
-    """Install through the bundled script with native progress and retry."""
-    import os
-    from pathlib import Path
-
-    from installer.unix.native import linux_dialog
-
+def _run_native(*, assume_yes: bool, dry_run: bool) -> None:
+    """Install through the bundled script, with a window if confirmation is needed."""
     payload = Path(os.environ.get("PD_SIMPLE_GUI_INSTALL_ROOT", Path(__file__).resolve().parent.parent))
-    linux_dialog(payload, removing=False, dry_run=dry_run)
+    if not assume_yes:
+        native.linux_dialog(payload, removing=False, dry_run=dry_run)
+    elif dry_run:
+        print(" ".join(native.install_command(payload)))  # noqa: T201
+    else:
+        asyncio.run(native.install(payload, lambda line: print(line, end="", flush=True)))  # noqa: T201
 
 
 # ---------------------------------------------------------------------------
@@ -105,19 +100,13 @@ def main(argv: list[str] | None = None) -> None:
     yes: bool = cast("bool", args.yes)
     dry_run_flag: bool = cast("bool", args.dry_run)
 
-    use_cli = cli or (not sys.stdin.isatty() and not _has_display())
+    # Linux Tk requires X11, including XWayland, and reads DISPLAY.
+    use_cli = cli or (not yes and not os.environ.get("DISPLAY"))
 
     if use_cli:
         _run_cli(assume_yes=yes, dry_run=dry_run_flag)
     else:
-        _run_gui(dry_run=dry_run_flag)
-
-
-def _has_display() -> bool:
-    """Return True if a display server is available."""
-    import os
-
-    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+        _run_native(assume_yes=yes, dry_run=dry_run_flag)
 
 
 if __name__ == "__main__":

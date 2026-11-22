@@ -11,6 +11,8 @@
 #   $env:PD_SIMPLE_GUI_INSTALL_PYTHON = "3.12"
 #   irm https://raw.githubusercontent.com/pdomain/pdomain-ocr-simple-gui/master/install.ps1 | iex
 
+param([switch]$DependencyFunctionsOnly)
+
 $ErrorActionPreference = "Stop"
 
 # Windows PowerShell 5.1 can default to TLS versions GitHub refuses. -bor keeps
@@ -364,6 +366,83 @@ function Test-UacCancelled {
     return $false
 }
 
+function Confirm-VcRuntimeNotice {
+    # The log line is covered as soon as the administrator prompt opens, so
+    # wait on a dialog the user can read. OK continues. Cancel skips the prompt.
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
+    $DetailUrl = "https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist"
+    $Form = New-Object System.Windows.Forms.Form
+    $Form.Text = "OCR Simple GUI"
+    $Form.FormBorderStyle = "FixedDialog"
+    $Form.StartPosition = "CenterScreen"
+    $Form.TopMost = $true
+    $Form.MaximizeBox = $false
+    $Form.MinimizeBox = $false
+    $Form.ClientSize = New-Object System.Drawing.Size(560, 285)
+    $Body = New-Object System.Windows.Forms.Panel
+    $Body.Dock = "Fill"
+    $Body.AutoScroll = $true
+    $Content = New-Object System.Windows.Forms.TableLayoutPanel
+    $Content.Dock = "Top"
+    $Content.AutoSize = $true
+    $Content.AutoSizeMode = "GrowAndShrink"
+    $Content.ColumnCount = 1
+    $Content.Padding = New-Object System.Windows.Forms.Padding(12)
+    $Text = New-Object System.Windows.Forms.Label
+    $Text.AutoSize = $true
+    $Text.MaximumSize = New-Object System.Drawing.Size(528, 0)
+    $Text.Text = "Windows is about to ask for administrator permission.`r`n`r`nThis step installs the Microsoft Visual C++ runtime (x64), a Microsoft package. OCR Simple GUI downloads it from Microsoft at https://aka.ms/vc14/vc_redist.x64.exe. Setup verified Microsoft Corporation's digital signature.`r`n`r`nThe OCR engine uses PyTorch, a machine learning library. PyTorch needs this runtime to load on Windows. The NVIDIA driver is separate. OCR Simple GUI stays installed for your Windows account.`r`n`r`nClick OK, then approve the Windows prompt."
+    $Link = New-Object System.Windows.Forms.LinkLabel
+    $Link.AutoSize = $true
+    $Link.Margin = New-Object System.Windows.Forms.Padding(3, 12, 3, 3)
+    $Link.Text = "Microsoft's page about this runtime"
+    # The click runs outside this function's variables, so keep the address on the link.
+    $Link.Tag = $DetailUrl
+    $WhyLink = New-Object System.Windows.Forms.LinkLabel
+    $WhyLink.AutoSize = $true
+    $WhyLink.Text = "Why PyTorch needs the runtime on Windows"
+    $WhyLink.Tag = "https://docs.pytorch.org/docs/stable/notes/windows.html#import-error"
+    $OpenLink = {
+        param($Sender, $EventArgs)
+        Start-Process -FilePath $Sender.Tag
+    }
+    $Link.Add_LinkClicked($OpenLink)
+    $WhyLink.Add_LinkClicked($OpenLink)
+    $Ok = New-Object System.Windows.Forms.Button
+    $Ok.Text = "OK"
+    $Ok.DialogResult = "OK"
+    $Ok.AutoSize = $true
+    $Cancel = New-Object System.Windows.Forms.Button
+    $Cancel.Text = "Cancel"
+    $Cancel.DialogResult = "Cancel"
+    $Cancel.AutoSize = $true
+    $Buttons = New-Object System.Windows.Forms.FlowLayoutPanel
+    $Buttons.Dock = "Bottom"
+    $Buttons.FlowDirection = "RightToLeft"
+    $Buttons.WrapContents = $false
+    $Buttons.AutoSize = $true
+    $Buttons.AutoSizeMode = "GrowAndShrink"
+    $Buttons.Padding = New-Object System.Windows.Forms.Padding(8)
+    $Buttons.Controls.Add($Cancel)
+    $Buttons.Controls.Add($Ok)
+    $Content.Controls.Add($Text, 0, 0)
+    $Content.Controls.Add($Link, 0, 1)
+    $Content.Controls.Add($WhyLink, 0, 2)
+    $Body.Controls.Add($Content)
+    $Form.Controls.Add($Body)
+    $Form.Controls.Add($Buttons)
+    $Form.AcceptButton = $Ok
+    $Form.CancelButton = $Cancel
+    $Form.ActiveControl = $Ok
+    try {
+        $Answer = $Form.ShowDialog()
+    } finally {
+        $Form.Dispose()
+    }
+    return $Answer -eq [System.Windows.Forms.DialogResult]::OK
+}
+
 function Install-VcRuntime {
     # Download Microsoft's x64 Visual C++ Redistributable, check that
     # Microsoft signed it, and run it elevated. Only this step asks for
@@ -392,10 +471,15 @@ function Install-VcRuntime {
         Write-Host ""
         Write-Host "Windows will ask for administrator permission to install the Visual C++ runtime."
         Write-Host "Only this step needs it; pdomain-ocr-simple-gui itself is installed for your user account."
+        if (-not (Confirm-VcRuntimeNotice)) {
+            if ($DesktopDependencyRun) { return "cancelled" }
+            throw "The Visual C++ runtime was not installed: the notice was cancelled."
+        }
         try {
             $Code = Start-ElevatedInstaller -FilePath $Installer -Arguments "/install /passive /norestart"
         } catch {
             if (Test-UacCancelled $_.Exception) {
+                if ($DesktopDependencyRun) { return "cancelled" }
                 throw "The Visual C++ runtime was not installed: the administrator prompt was cancelled."
             }
             throw "The Visual C++ runtime installer could not be started: $($_.Exception.Message)"
@@ -412,7 +496,10 @@ function Install-VcRuntime {
         1638 { return "installed" } # this or a newer version is already installed
         3010 { return "restart-required" }
         1641 { return "restart-required" }
-        1602 { throw "The Visual C++ runtime installation was cancelled (exit code 1602)." }
+        1602 {
+            if ($DesktopDependencyRun) { return "cancelled" }
+            throw "The Visual C++ runtime installation was cancelled (exit code 1602)."
+        }
         # Seen on Windows 11 with UAC turned off: a standard user's RunAs
         # start is not elevated, and the installer is denied.
         5 { throw "The Visual C++ runtime installer was denied access (exit code 5): it needs an administrator account." }
@@ -466,6 +553,11 @@ function Confirm-VcRuntime {
         Write-VcRuntimeHelp
         throw "pdomain-ocr-simple-gui is installed, but OCR cannot run yet. $($_.Exception.Message)"
     }
+    if ($Outcome -eq "cancelled") {
+        $DesktopDependencyRun.RuntimeCancelled = $true
+        return $false
+    }
+    if ($DesktopDependencyRun) { $DesktopDependencyRun.RuntimeInstalled = $true }
     if ($Outcome -eq "restart-required") {
         return $true
     }
@@ -510,6 +602,41 @@ function Complete-WindowsInstall {
     return Confirm-VcRuntime -EnvironmentPath $EnvironmentPath -WorkDir $WorkDir
 }
 
+function Get-InstallPythonRequest {
+    if ($env:PD_SIMPLE_GUI_INSTALL_PYTHON) { return $env:PD_SIMPLE_GUI_INSTALL_PYTHON }
+    return "3.13"
+}
+
+function Find-InstallPython {
+    param([Parameter(Mandatory = $true)][string]$Request)
+    if (-not (Get-Command uv -CommandType Application -ErrorAction SilentlyContinue)) {
+        return [pscustomobject]@{ State = "unknown"; Path = $null }
+    }
+    $ErrorActionPreference = "Continue"
+    $global:LASTEXITCODE = $null
+    $Output = @(& uv --no-python-downloads python find --system --no-project -- $Request 2>&1)
+    if ($LASTEXITCODE -eq 0) {
+        $Path = ($Output | Out-String).Trim()
+        if ($Path -and (Test-Path -LiteralPath $Path -PathType Leaf)) {
+            return [pscustomobject]@{ State = "present"; Path = $Path }
+        }
+    } elseif (($Output | Out-String) -match "No (compatible )?interpreter found") {
+        return [pscustomobject]@{ State = "required"; Path = $null }
+    }
+    return [pscustomobject]@{ State = "unknown"; Path = $null }
+}
+
+function Get-InstallFileIdentity {
+    param([string]$Path)
+    if (-not $Path) { return $null }
+    try {
+        $Hash = Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop
+        return "$([IO.Path]::GetFullPath($Path))|$($Hash.Hash)"
+    } catch {
+        return $null
+    }
+}
+
 function Write-InstallSummary {
     param([bool]$RestartRequired)
     Write-Host ""
@@ -524,6 +651,8 @@ function Write-InstallSummary {
     Write-Host "  uv tool update-shell"
 }
 
+if ($DependencyFunctionsOnly) { return }
+
 $HelperPath = $null
 if ($PSScriptRoot) {
     $HelperPath = Join-Path $PSScriptRoot "scripts/install-cuda-detect.ps1"
@@ -534,9 +663,10 @@ if ($HelperPath -and (Test-Path $HelperPath)) {
 
 $Repo = "pdomain/pdomain-ocr-simple-gui"
 $PdIndexUrl = "https://pdomain.github.io/pdomain-index-pip/simple/"
-$PythonVersion = if ($env:PD_SIMPLE_GUI_INSTALL_PYTHON) { $env:PD_SIMPLE_GUI_INSTALL_PYTHON } else { "3.13" }
+$PythonVersion = Get-InstallPythonRequest
 
 if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
+    if ($DesktopDependencyRun) { Write-Host "PD_OCR_SETUP_STEP: uv install" }
     Write-Host "uv not found -- installing uv..."
     if (Test-IsWindowsHost) {
         Install-Uv
@@ -547,7 +677,10 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
     if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
         throw "The uv installer finished, but 'uv' is still not on PATH. Open a new PowerShell window and run this installer again."
     }
+    if ($DesktopDependencyRun) { $DesktopDependencyRun.UvInstalled = $true }
 }
+
+if ($DesktopDependencyRun) { $DesktopDependencyRun.PythonBefore = Find-InstallPython -Request $PythonVersion }
 
 $TorchBackend = ""
 
@@ -672,6 +805,7 @@ try {
         Write-Host "Digest verified: sha256:$WheelActualHex"
     }
 
+    if ($DesktopDependencyRun) { Write-Host "PD_OCR_SETUP_STEP: uv tool install" }
     Write-Host "Installing pdomain-ocr-simple-gui $ReleaseTag from $WheelName..."
     # "first-index" makes uv stop looking once a package name resolves on an
     # index, in index-URL order. The pdomain index is bound via a named
@@ -693,10 +827,12 @@ try {
 
     $RestartRequired = $false
     if (Test-IsWindowsHost) {
+        if ($DesktopDependencyRun) { Write-Host "PD_OCR_SETUP_STEP: Visual C++ runtime" }
         $RestartRequired = Complete-WindowsInstall -WorkDir $TempDir
+        if ($DesktopDependencyRun -and $DesktopDependencyRun.RuntimeCancelled) { return }
     }
 } finally {
     Remove-Item -Recurse -Force $TempDir -ErrorAction SilentlyContinue
 }
 
-Write-InstallSummary -RestartRequired $RestartRequired
+if (-not $DesktopDependencyRun) { Write-InstallSummary -RestartRequired $RestartRequired }

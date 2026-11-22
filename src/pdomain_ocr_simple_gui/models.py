@@ -91,6 +91,7 @@ class AppPrefs(BaseModel):
     # in the previous location are not moved.
     jobs_location: str = ""
     keep_running: bool = False
+    auto_check_updates: bool = True
     model_cache_location: str = ""
 
 

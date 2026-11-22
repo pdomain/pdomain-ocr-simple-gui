@@ -78,7 +78,7 @@ def test_install_sh_final_hint_no_browser() -> None:
 
 def test_install_sh_final_hint_browser_port() -> None:
     content = INSTALL_SH.read_text(encoding="utf-8")
-    assert "8004" in content, "install.sh success message must mention the default browser port 8004"
+    assert "12080" in content, "install.sh success message must mention the default browser port 12080"
 
 
 def test_install_sh_no_bashisms() -> None:
@@ -524,10 +524,7 @@ def test_install_sh_appimage_supported_check() -> None:
     assert "uname -s" in content, "install.sh must check uname -s for AppImage support"
     # Must check x86_64 arch
     assert "uname -m" in content, "install.sh must check uname -m for AppImage support"
-    # Must check GUI session
-    assert "DISPLAY" in content or "WAYLAND_DISPLAY" in content, (
-        "install.sh must check DISPLAY/WAYLAND_DISPLAY for AppImage support"
-    )
+    assert "DISPLAY" in content, "install.sh must check DISPLAY for the AppImage wizard window"
     # Must check python3 availability
     assert "python3" in content, "install.sh must check python3 availability for AppImage"
 
@@ -638,19 +635,14 @@ exit 0
     )
 
 
-def test_install_sh_appimage_exec_branch_taken(tmp_path: Path) -> None:
-    """When the AppImage is supported AND available, install.sh must exec it.
-
-    Positive counterpart to the fallback tests: with a GUI session
-    (DISPLAY set), Linux x86_64, python3 present, NO_APPIMAGE unset, and an
-    ``.AppImage`` asset on the release, the script must download the AppImage
-    and ``exec`` it -- NOT fall through to the uv-tool path.
-
-    Proof: the AppImage stub echoes the sentinel ``APPIMAGE_RAN`` (so its
-    stdout reaching us proves the exec branch ran), and the uv stub touches
-    a marker file if invoked (so the marker's ABSENCE proves the uv-tool
-    path was skipped).
-    """
+@pytest.mark.parametrize(
+    ("display", "wayland", "assume_yes", "uses_appimage"),
+    [(":0", "", "0", True), ("", "wayland-0", "1", True), ("", "wayland-0", "0", False)],
+)
+def test_install_sh_appimage_dispatch(
+    tmp_path: Path, display: str, wayland: str, assume_yes: str, uses_appimage: bool
+) -> None:
+    """Choose the AppImage only when the session supports its requested mode."""
     if platform.machine() != "x86_64":
         pytest.skip("AppImage support gate requires x86_64; test host is not x86_64")
 
@@ -690,7 +682,7 @@ if [ -n "$out" ]; then
     *.AppImage)
       cat > "$out" <<'STUB'
 #!/bin/sh
-echo APPIMAGE_RAN
+echo "APPIMAGE_RAN:${1:-}"
 exit 0
 STUB
       ;;
@@ -728,10 +720,9 @@ exit 0
     # (part of the AppImage support gate) still resolves.
     env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
     env["PD_SIMPLE_GUI_INSTALL_PYTHON"] = "3.12"
-    env["ASSUME_YES"] = "1"
-    # Force the support gate ON: GUI session present.
-    env["DISPLAY"] = ":0"
-    env.pop("WAYLAND_DISPLAY", None)
+    env["ASSUME_YES"] = assume_yes
+    env["DISPLAY"] = display
+    env["WAYLAND_DISPLAY"] = wayland
     # NO_APPIMAGE must be unset so the AppImage path is eligible.
     env.pop("NO_APPIMAGE", None)
     # Redirect the AppImage download/exec target (~/.local/bin) into tmp_path
@@ -749,16 +740,11 @@ exit 0
     )
 
     combined = result.stdout + result.stderr
-    # The exec branch ran: install.sh exec'd the AppImage stub, whose stdout
-    # carries the sentinel.
-    assert "APPIMAGE_RAN" in combined, (
-        f"AppImage exec branch was not taken; expected APPIMAGE_RAN sentinel in output.\n{combined}"
-    )
-    # The uv-tool path was skipped: uv was never invoked.
-    assert not uv_was_called.exists(), (
-        "uv must NOT be invoked when the AppImage exec branch is taken "
-        f"(uv_was_called marker present).\n{combined}"
-    )
+    assert result.returncode == 0, combined
+    assert ("APPIMAGE_RAN" in combined) is uses_appimage, combined
+    assert uv_was_called.exists() is not uses_appimage, combined
+    if uses_appimage:
+        assert ("APPIMAGE_RAN:--yes" in combined) is (assume_yes == "1"), combined
 
 
 def test_install_sh_appimage_fallback_on_no_asset(tmp_path: Path) -> None:

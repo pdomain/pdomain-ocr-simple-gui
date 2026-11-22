@@ -3,6 +3,8 @@
 // Here we verify simple-gui wires the descriptors correctly.
 
 import type { ReactNode } from "react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { makeTestQueryClient } from "../test/test-utils";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, it, expect, vi } from "vitest";
@@ -49,33 +51,6 @@ vi.mock("@pdomain/pdomain-ui/shell", () => ({
       data-cuda-docs-url={cudaDocsUrl}
     >
       {children}
-    </div>
-  ),
-  // Stub mirrors the real UpdatePanel's policy selector (label text +
-  // <select> with the same option values) so tests can drive it with
-  // userEvent while still avoiding the real component's styling/DOM.
-  UpdatePanel: ({
-    policy,
-    onPolicyChange,
-  }: {
-    info?: unknown;
-    policy: string;
-    onPolicyChange: (policy: string) => void;
-    onApply?: () => void;
-  }) => (
-    <div data-testid="update-panel-mock">
-      <label htmlFor="update-policy-mock">
-        Update policy
-        <select
-          id="update-policy-mock"
-          value={policy}
-          onChange={(e) => onPolicyChange(e.target.value)}
-        >
-          <option value="notify">Notify (default)</option>
-          <option value="auto">Auto-update on launch</option>
-          <option value="manual">Manual only</option>
-        </select>
-      </label>
     </div>
   ),
   UpdateBadge: vi.fn().mockReturnValue(null),
@@ -206,87 +181,156 @@ describe("settingsPanels", () => {
     expect(screen.getByTestId("cuda-setup-guidance-mock")).toBeInTheDocument();
   });
 
-  // -------------------------------------------------------------------------
-  // Task 13 — update-policy selector wired to GET/PUT /api/suite/prefs
-  // -------------------------------------------------------------------------
-  describe("updates panel — update policy wiring", () => {
-    /**
-     * Fetch stub emulating the suite prefs endpoints: GET /api/suite/prefs
-     * returns `{ common }`, PUT /api/suite/prefs/common replaces `common`
-     * wholesale (matching the real backend route) and records every PUT
-     * body so tests can assert sibling fields survive a read-modify-write.
-     */
-    function makeSuitePrefsFetch(initialCommon: Record<string, unknown>) {
-      let common: Record<string, unknown> = { ...initialCommon };
-      const puts: Record<string, unknown>[] = [];
-      const fetchMock = vi.fn((url: string, init?: RequestInit) => {
-        if (
-          typeof url === "string" &&
-          url.includes("/api/suite/prefs/common") &&
-          init?.method === "PUT"
-        ) {
-          const body = JSON.parse(String(init.body)) as Record<string, unknown>;
-          puts.push(body);
-          common = body;
-          return Promise.resolve({
-            ok: true,
-            status: 204,
-            json: async () => ({}),
-          });
-        }
-        if (typeof url === "string" && url.includes("/api/suite/prefs")) {
-          return Promise.resolve({
-            ok: true,
-            status: 200,
-            json: async () => ({ common }),
-          });
-        }
-        return Promise.resolve({
-          ok: false,
-          status: 404,
-          json: async () => ({}),
-        });
-      });
-      return { fetchMock, puts };
+  describe("automatic update checks", () => {
+    function mockUpdates(automatic: boolean, canApply = true) {
+      const check = vi.fn();
+      const save = vi.fn();
+      const readStatus = vi.fn();
+      let phase = "idle";
+      vi.stubGlobal(
+        "fetch",
+        vi.fn((url: string, options?: RequestInit) => {
+          if (url === "/api/prefs" && options?.method === "PUT") {
+            save(options.body);
+            return Promise.resolve(new Response(options.body, { status: 200 }));
+          }
+          if (url === "/api/prefs") {
+            return Promise.resolve(
+              Response.json({ auto_check_updates: automatic }),
+            );
+          }
+          if (url === "/api/updates/status") {
+            readStatus();
+            return Promise.resolve(Response.json({ phase }));
+          }
+          if (url === "/api/updates/start") {
+            check(options?.method, options?.body);
+            phase = "waiting";
+            return Promise.resolve(Response.json({ phase }));
+          }
+          if (url === "/api/updates/check") {
+            check(options?.method ?? "GET");
+            return Promise.resolve(
+              Response.json({
+                current: "1.0",
+                latest: "1.1",
+                update_available: true,
+                can_apply: canApply,
+                message: canApply
+                  ? null
+                  : "No desktop update package is available.",
+              }),
+            );
+          }
+          return Promise.resolve(new Response(null, { status: 404 }));
+        }),
+      );
+      return { check, save, readStatus };
     }
 
-    it("loads and persists update policy via suite prefs", async () => {
-      const { fetchMock, puts } = makeSuitePrefsFetch({
-        update_policy: "manual",
-        theme: "dark",
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("honors the saved opt-out and still lets the user check manually", async () => {
+      const { check } = mockUpdates(false);
+      const { UpdateBadgeHeaderWrapper, UpdatePanelContent } =
+        await import("../appSettingsPanels");
+      render(
+        <QueryClientProvider client={makeTestQueryClient()}>
+          <UpdateBadgeHeaderWrapper />
+          <UpdatePanelContent />
+        </QueryClientProvider>,
+      );
+      const checkbox = await screen.findByRole("checkbox", {
+        name: "Automatically check for updates",
       });
-      (globalThis as any).fetch = fetchMock;
+      expect(checkbox).not.toBeChecked();
+      expect(check).not.toHaveBeenCalled();
 
-      const { settingsPanels } = await import("../appSettings");
-      const updates = settingsPanels.find((p) => p.id === "updates");
-      render(<>{updates?.content}</>);
-
-      // Initial GET populates the selector with the stored policy.
-      expect(await screen.findByDisplayValue(/manual/i)).toBeInTheDocument();
-
-      // Changing the selector re-GETs common, flips update_policy, and PUTs
-      // the WHOLE common object back (read-modify-write — sibling fields
-      // like `theme` must survive).
-      await userEvent.selectOptions(screen.getByLabelText(/policy/i), "auto");
-
-      await waitFor(() => {
-        expect(puts).toHaveLength(1);
-      });
-      expect(puts[0]).toMatchObject({ update_policy: "auto", theme: "dark" });
+      await userEvent.click(
+        screen.getByRole("button", { name: "Check for updates" }),
+      );
+      expect(await screen.findByText("1.1")).toBeInTheDocument();
+      expect(check.mock.calls).toEqual([["GET"]]);
     });
 
-    it("keeps the notify default and hides the selector when GET /api/suite/prefs fails", async () => {
-      const fetchMock = vi.fn(() =>
-        Promise.resolve({ ok: false, status: 404, json: async () => ({}) }),
+    it("shows a newer release without offering to install an index-only update", async () => {
+      const { check } = mockUpdates(true, false);
+      const { UpdatePanelContent } = await import("../appSettingsPanels");
+      render(
+        <QueryClientProvider client={makeTestQueryClient()}>
+          <UpdatePanelContent />
+        </QueryClientProvider>,
       );
-      (globalThis as any).fetch = fetchMock;
+      expect(
+        await screen.findByText("No desktop update package is available."),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Update & Restart" }),
+      ).not.toBeInTheDocument();
+      expect(check.mock.calls).toEqual([["GET"]]);
+    });
 
-      const { settingsPanels } = await import("../appSettings");
-      const updates = settingsPanels.find((p) => p.id === "updates");
-      render(<>{updates?.content}</>);
+    it("keeps tracking an active update after the settings panel closes", async () => {
+      const { readStatus } = mockUpdates(true);
+      const { UpdateBadgeHeaderWrapper, UpdatePanelContent } =
+        await import("../appSettingsPanels");
+      const client = makeTestQueryClient();
+      const renderContent = (showPanel: boolean) => (
+        <QueryClientProvider client={client}>
+          <UpdateBadgeHeaderWrapper />
+          {showPanel && <UpdatePanelContent />}
+        </QueryClientProvider>
+      );
+      const { rerender } = render(renderContent(true));
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Update & Restart" }),
+      );
+      expect(
+        await screen.findByText("Waiting for OCR jobs to finish"),
+      ).toBeInTheDocument();
 
-      expect(await screen.findByRole("alert")).toBeInTheDocument();
-      expect(screen.queryByTestId("update-panel-mock")).not.toBeInTheDocument();
+      rerender(renderContent(false));
+      const reads = readStatus.mock.calls.length;
+      await waitFor(
+        () => expect(readStatus.mock.calls.length).toBeGreaterThan(reads),
+        { timeout: 2000 },
+      );
+    });
+
+    it("checks once across the header and panel and saves only the checkbox preference", async () => {
+      const { check, save } = mockUpdates(true);
+      const { UpdateBadgeHeaderWrapper, UpdatePanelContent } =
+        await import("../appSettingsPanels");
+      render(
+        <QueryClientProvider client={makeTestQueryClient()}>
+          <UpdateBadgeHeaderWrapper />
+          <UpdatePanelContent />
+        </QueryClientProvider>,
+      );
+      expect(await screen.findByText("1.1")).toBeInTheDocument();
+      expect(check.mock.calls).toEqual([["GET"]]);
+
+      const checkbox = screen.getByRole("checkbox", {
+        name: "Automatically check for updates",
+      });
+      expect(checkbox).toBeChecked();
+      await userEvent.click(checkbox);
+      await waitFor(() => expect(checkbox).not.toBeChecked());
+      expect(save).toHaveBeenCalledWith(
+        JSON.stringify({ auto_check_updates: false }),
+      );
+      expect(check.mock.calls).toEqual([["GET"]]);
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Update & Restart" }),
+      );
+      expect(check.mock.calls).toEqual([
+        ["GET"],
+        ["POST", JSON.stringify({ version: "1.1" })],
+      ]);
+      expect(
+        await screen.findByText("Waiting for OCR jobs to finish"),
+      ).toBeInTheDocument();
     });
   });
 });

@@ -52,7 +52,7 @@ _UPDATE_NO_UPDATE: dict[str, object] = {
     "latest": "0.0.1",
     "update_available": False,
     "changelog_url": None,
-    "channel": "stable",
+    "can_apply": False,
 }
 
 _UPDATE_AVAILABLE: dict[str, object] = {
@@ -60,7 +60,7 @@ _UPDATE_AVAILABLE: dict[str, object] = {
     "latest": "0.10.0",
     "update_available": True,
     "changelog_url": "#",
-    "channel": "stable",
+    "can_apply": False,
 }
 
 
@@ -75,13 +75,13 @@ def test_app_loads_no_console_errors(page: Page, live_server_url: str) -> None:
     + ComputeTargetPanel/UpdatePanel wiring) to confirm no new resource errors
     were introduced by the Compute + Updates panel additions.
 
-    /api/suite/update is intercepted before goto() (returning update_available:false)
+    /api/updates/check is intercepted before goto() (returning update_available:false)
     so the test does not depend on the live version-check endpoint.
     """
     # Intercept the update check before the page loads so the hook sees a
     # deterministic no-update payload rather than a real network call.
     page.route(
-        "**/api/suite/update",
+        "**/api/updates/check",
         lambda route: route.fulfill(
             status=200,
             content_type="application/json",
@@ -158,14 +158,14 @@ def test_update_badge_visible_when_update_available(page: Page, live_server_url:
     """Covers: H2c — SimpleGuiHeader renders the update-badge when update_available is true.
 
     The badge lives in SimpleGuiHeader (pdomain-ui) and is only rendered when
-    the /api/suite/update response carries update_available:true.  We intercept
+    the /api/updates/check response carries update_available:true.  We intercept
     that route BEFORE page.goto() so the hook sees the update payload on its
     first (mount-time) fetch, ensuring the badge is present in the initial render.
     """
-    # Intercept /api/suite/update before the page loads so the header badge
+    # Intercept /api/updates/check before the page loads so the header badge
     # renders on mount rather than after an async update.
     page.route(
-        "**/api/suite/update",
+        "**/api/updates/check",
         lambda route: route.fulfill(
             status=200,
             content_type="application/json",
@@ -188,11 +188,11 @@ def test_updates_panel_visible(page: Page, live_server_url: str) -> None:
     """Covers: H2 — opening the settings dock → Updates tab shows update-panel.
 
     UpdatePanel always renders regardless of update_available (unlike
-    ComputeTargetPanel which is mode-gated). We intercept /api/suite/update to
+    ComputeTargetPanel which is mode-gated). We intercept /api/updates/check to
     return a known no-update payload to avoid non-determinism in the version check.
     """
     page.route(
-        "**/api/suite/update",
+        "**/api/updates/check",
         lambda route: route.fulfill(
             status=200,
             content_type="application/json",
@@ -218,7 +218,8 @@ def test_updates_panel_visible(page: Page, live_server_url: str) -> None:
     # Observable: update-panel is rendered inside the panel content.
     # UpdatePanel always renders (not mode-gated) so no extra intercept needed
     # beyond stopping non-deterministic network calls.
-    expect(page.get_by_test_id("update-panel")).to_be_visible(timeout=5_000)
+    expect(page.get_by_role("region", name="Updates")).to_be_visible(timeout=5_000)
+    expect(page.get_by_role("button", name="Check for updates")).to_be_visible()
 
 
 # H2 — React Router sub-path renders a page component, not a JSON 404

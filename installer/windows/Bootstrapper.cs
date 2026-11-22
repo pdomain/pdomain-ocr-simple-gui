@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
 using System.Text;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
@@ -25,7 +27,7 @@ internal static class Program
     }
     internal static ProcessStartInfo PowerShell(string script, string arguments)
     {
-        return new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe"), "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + script + "\" " + arguments) {
+        return new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe"), "-STA -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + script + "\" " + arguments) {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
         };
     }
@@ -41,78 +43,459 @@ internal static class Program
 
 internal sealed class SetupForm : Form
 {
-    private readonly TextBox log = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill };
+    private readonly ListView log = new ListView { View = View.Details, FullRowSelect = true, ShowItemToolTips = true, Dock = DockStyle.Fill, AccessibleName = "Setup log" };
     private readonly Label status = new Label { Dock = DockStyle.Top, Height = 64, Padding = new Padding(10) };
     private readonly ProgressBar progress = new ProgressBar { Dock = DockStyle.Top, Height = 18 };
     private readonly Button action = new Button { Text = "Install", Width = 110 };
     private readonly Button guide = new Button { Text = "GPU setup guide", Width = 150 };
     private readonly Button close = new Button { Text = "Cancel", Width = 110 };
+    private readonly CheckBox removeData = new CheckBox { Text = "Also delete this app's projects, uploads, outputs, and settings", AutoSize = true, Location = new Point(12, 2) };
+    private readonly CheckBox removeModels = new CheckBox { Text = "Also delete downloaded OCR models", AutoSize = true, Location = new Point(12, 26) };
+    private readonly CheckBox removeSuite = new CheckBox { Text = "Also remove the shared pdomain suite. No other pdomain apps are installed.", AutoSize = true, Location = new Point(12, 50), Visible = false };
+    private readonly CheckBox removeCache = new CheckBox { Text = "Prune python library cache (uv) - next install will take longer", AutoSize = true, Location = new Point(12, 74), Visible = false };
+    private readonly CheckBox removeVcRuntime = new CheckBox { Text = "Remove the Microsoft Visual C++ Redistributable (x64)", Checked = false, AutoSize = true, Location = new Point(12, 98) };
+    private readonly CheckBox removeUv = new CheckBox { AutoSize = true, Location = new Point(12, 122) };
+    private readonly CheckBox removePython = new CheckBox { AutoSize = true, Location = new Point(12, 146) };
+    private readonly CheckBox removeUvCache = new CheckBox { AutoSize = true, Location = new Point(12, 170) };
+    private readonly CheckBox installUv = new CheckBox { AutoSize = true, Location = new Point(12, 2) };
+    private readonly CheckBox installPython = new CheckBox { AutoSize = true, Location = new Point(12, 26) };
+    private readonly CheckBox installVcRuntime = new CheckBox { AutoSize = true, Location = new Point(12, 50) };
+    private readonly CheckBox installModels = new CheckBox { AutoSize = true, Location = new Point(12, 74) };
+    private readonly CheckBox automaticUpdateChecks = new CheckBox { Text = "Automatically check for updates", Checked = true, AutoSize = true, Location = new Point(12, 98) };
+    private readonly Dictionary<string, string> dependencyOrigins = new Dictionary<string, string>();
+    private bool offerPrune;
+    private bool automaticUpdateChoiceKnown;
     private const string GpuGuide = "https://github.com/pdomain/pdomain-ocr-simple-gui/blob/master/docs/usage/nvidia-gpu-setup.md";
     private readonly bool uninstall;
     private string scratch;
     private bool running;
+    private bool checkingDependencies;
     private bool complete;
+    private bool deleteData;
+    private bool deleteModels;
+    private bool deleteSuite;
+    private bool deleteCache;
+    private string suiteProbe = "";
+    private readonly StringBuilder operationLog = new StringBuilder();
+    private const string StepPrefix = "PD_OCR_SETUP_STEP: ";
+    private string operationStep;
+    private bool showStep = true;
 
     internal SetupForm(bool removing)
     {
         uninstall = removing;
+        operationStep = uninstall ? "Uninstall" : "Setup";
         Text = uninstall ? "Remove OCR Simple GUI" : "Install OCR Simple GUI";
-        Size = new Size(760, 500); MinimumSize = new Size(600, 380); StartPosition = FormStartPosition.CenterScreen;
-        status.Height = uninstall ? 64 : 110;
-        status.Text = uninstall ? "Remove OCR Simple GUI? Projects, scans, outputs, model caches and shared tools will be kept." : "Install OCR Simple GUI for this Windows account. Internet is required for Python and OCR dependencies. Windows may request permission for the Microsoft runtime. This installer does not install an NVIDIA driver. OCR works on the CPU until you install driver 525 or newer and run Setup again.";
+        Size = new Size(760, 640); MinimumSize = new Size(600, 520); StartPosition = FormStartPosition.CenterScreen;
+        status.Height = uninstall ? 120 : 110;
+        status.Text = uninstall ? "Checking whether other pdomain apps use the shared suite." : "Checking which OCR dependencies are installed.";
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 45, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(5) };
         buttons.Controls.Add(close); buttons.Controls.Add(action);
         if (!uninstall) buttons.Controls.Add(guide);
+        var options = new Panel { Dock = DockStyle.Top, Height = uninstall ? 198 : 126 };
+        if (uninstall)
+        {
+            options.Controls.AddRange(new Control[] { removeData, removeModels, removeSuite, removeCache, removeVcRuntime, removeUv, removePython, removeUvCache });
+            LoadDependencyOrigins();
+        }
+        else
+        {
+            options.Controls.AddRange(new Control[] { installUv, installPython, installVcRuntime, installModels, automaticUpdateChecks });
+            automaticUpdateChecks.Enabled = false;
+            automaticUpdateChecks.CheckedChanged += delegate { automaticUpdateChoiceKnown = true; };
+            ShowInstallDependencies(null);
+        }
+        removeData.CheckedChanged += delegate { RefreshRemovalWarning(); };
+        removeModels.CheckedChanged += delegate { RefreshRemovalWarning(); };
+        removeSuite.CheckedChanged += delegate { RefreshRemovalWarning(); };
+        removeCache.CheckedChanged += delegate { RefreshRemovalWarning(); };
+        removeVcRuntime.CheckedChanged += delegate { RefreshRemovalWarning(); };
+        removeUvCache.CheckedChanged += delegate
+        {
+            if (removeUvCache.Checked) removeCache.Checked = false;
+            removeCache.Enabled = offerPrune && !removeUvCache.Checked;
+            RefreshRemovalWarning();
+        };
         guide.Click += delegate { Process.Start(new ProcessStartInfo(GpuGuide) { UseShellExecute = true }); };
-        Controls.Add(log); Controls.Add(progress); Controls.Add(status); Controls.Add(buttons);
+        log.Columns.Add("Step", 160);
+        log.Columns.Add("Message", 560);
+        log.KeyDown += CopyLogSelection;
+        log.Resize += delegate
+        {
+            log.Columns[1].Width = Math.Max(120, log.ClientSize.Width - log.Columns[0].Width - SystemInformation.VerticalScrollBarWidth);
+        };
+        Controls.Add(log); Controls.Add(progress);
+        Controls.Add(options);
+        Controls.Add(status); Controls.Add(buttons);
         action.Text = uninstall ? "Remove" : "Install";
+        action.Enabled = false;
         action.Click += delegate { if (complete) { Program.Launch(); Close(); } else BeginOperation(); };
+        if (uninstall) Shown += delegate { BeginSuiteProbe(); };
+        else Shown += async delegate { await ProbeInstallDependencies(); };
         close.Click += delegate { Close(); };
-        FormClosing += delegate(object sender, FormClosingEventArgs e) { if (running) { e.Cancel = true; MessageBox.Show(this, "Please wait for the current operation to finish. Closing this window cannot safely cancel package installation.", Text); } };
+        FormClosing += delegate(object sender, FormClosingEventArgs e)
+        {
+            if (checkingDependencies) { e.Cancel = true; return; }
+            if (running) { e.Cancel = true; MessageBox.Show(this, "Please wait for the current operation to finish. Closing this window cannot safely cancel package installation.", Text); }
+        };
         FormClosed += delegate { if (scratch != null) { try { Directory.Delete(scratch, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } } };
     }
     private void Append(string line)
     {
-        if (line == null || IsDisposed) return;
-        BeginInvoke((Action)delegate { log.AppendText(line + Environment.NewLine); });
+        if (line == null) return;
+        lock (operationLog)
+        {
+            if (line.StartsWith(StepPrefix, StringComparison.Ordinal))
+            {
+                string next = line.Substring(StepPrefix.Length);
+                if (operationStep == next) return;
+                operationStep = next;
+                showStep = true;
+                operationLog.AppendLine("[" + next + "]");
+                return;
+            }
+            operationLog.AppendLine(line);
+            if (String.IsNullOrWhiteSpace(line) || (!uninstall && IsUvPathHint(line)) || IsDisposed) return;
+            string step = showStep ? operationStep : "";
+            showStep = false;
+            BeginInvoke((Action)delegate
+            {
+                var row = new ListViewItem(step) { ToolTipText = line };
+                row.SubItems.Add(line);
+                log.Items.Add(row);
+                row.EnsureVisible();
+            });
+        }
+    }
+    private void CopyLogSelection(object sender, KeyEventArgs e)
+    {
+        if (!e.Control || e.KeyCode != Keys.C || log.SelectedItems.Count == 0) return;
+        var text = new StringBuilder();
+        foreach (ListViewItem row in log.SelectedItems)
+        {
+            if (row.Text.Length > 0) text.Append(row.Text).Append('\t');
+            text.AppendLine(row.SubItems[1].Text);
+        }
+        try { Clipboard.SetText(text.ToString()); }
+        catch (System.Runtime.InteropServices.ExternalException) { }
+        e.SuppressKeyPress = true;
+    }
+    private static bool IsUvPathHint(string line)
+    {
+        string text = line.Trim();
+        return (text.StartsWith("To add ", StringComparison.OrdinalIgnoreCase) &&
+                text.EndsWith(" to your PATH, either restart your shell or run:", StringComparison.OrdinalIgnoreCase)) ||
+            (text.StartsWith("set Path=", StringComparison.OrdinalIgnoreCase) &&
+                text.EndsWith(";%Path%   (cmd)", StringComparison.OrdinalIgnoreCase)) ||
+            (text.StartsWith("$env:Path = ", StringComparison.OrdinalIgnoreCase) &&
+                text.EndsWith(";$env:Path\"   (powershell)", StringComparison.OrdinalIgnoreCase)) ||
+            (text.StartsWith("warning: ", StringComparison.OrdinalIgnoreCase) &&
+                (text.IndexOf(" is not on your PATH. To use installed tools, ", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 text.IndexOf(" is not on your PATH. To use installed Python executables, ", StringComparison.OrdinalIgnoreCase) >= 0)) ||
+            text.Equals("If 'pdomain-ocr-simple-gui' is not found, ensure uv's tool bin is on your PATH.", StringComparison.Ordinal) ||
+            text.Equals("uv tool update-shell", StringComparison.Ordinal);
+    }
+    private void SaveInstallLog()
+    {
+        try
+        {
+            string cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "pdomain-ocr-simple-gui", "Cache");
+            Directory.CreateDirectory(cache);
+            string text;
+            lock (operationLog) { text = operationLog.ToString(); }
+            File.WriteAllText(Path.Combine(cache, "setup.log"), text);
+        }
+        catch (IOException error) { Append("Could not save the setup log. " + error.Message); }
+        catch (UnauthorizedAccessException error) { Append("Could not save the setup log. " + error.Message); }
+    }
+    private string ScriptSummary()
+    {
+        string text;
+        lock (operationLog) { text = operationLog.ToString(); }
+        var chosen = new StringBuilder();
+        bool started = false;
+        foreach (string raw in text.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            string line = raw.Trim();
+            if (line.StartsWith("OCR Simple GUI was removed")) started = true;
+            if (!started) continue;
+            if (chosen.Length > 0) chosen.Append(' ');
+            chosen.Append(line);
+        }
+        if (chosen.Length == 0) return "OCR Simple GUI was removed. See the details below for what was kept.";
+        return chosen.ToString();
+    }
+    private void LoadDependencyOrigins()
+    {
+        try
+        {
+            var manifest = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(
+                File.ReadAllText(Path.Combine(Program.InstallRoot, "install-manifest.json")));
+            object origins;
+            if (manifest != null && manifest.TryGetValue("dependencies", out origins))
+            {
+                var records = origins as Dictionary<string, object>;
+                if (records != null)
+                    foreach (var record in records)
+                        dependencyOrigins[record.Key] = record.Value as string;
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        catch (ArgumentException) { }
+        catch (InvalidOperationException) { }
+
+        removeModels.Text += " (" + OriginLabel("models") + ")";
+        removeVcRuntime.Text += " (" + OriginLabel("vc_runtime") + ")";
+        removeUv.Text = "Remove uv (" + OriginLabel("uv") + ")";
+        removePython.Text = "Remove all uv-managed Python (OCR Python: " + OriginLabel("python") + ")";
+        removeUvCache.Text = "Clear the entire uv package cache (" + OriginLabel("uv_cache") + ")";
+    }
+    private string OriginLabel(string key)
+    {
+        string origin;
+        dependencyOrigins.TryGetValue(key, out origin);
+        if (origin == "installed") return "Installed by OCR Simple GUI at setup";
+        if (origin == "preexisting") return "Already present before setup";
+        return "Origin unknown";
+    }
+    private void AddSharedRemovalWarning(List<string> warnings, CheckBox choice, string key, string name)
+    {
+        if (choice.Checked) warnings.Add(name + " (" + OriginLabel(key) + ")");
+    }
+    private bool ConfirmSharedRemoval()
+    {
+        var warnings = new List<string>();
+        AddSharedRemovalWarning(warnings, removeUv, "uv", "uv");
+        if (removePython.Checked) warnings.Add("All uv-managed Python installations");
+        AddSharedRemovalWarning(warnings, removeUvCache, "uv_cache", "uv package cache");
+        AddSharedRemovalWarning(warnings, removeCache, "uv_cache", "Unused uv packages");
+        AddSharedRemovalWarning(warnings, removeVcRuntime, "vc_runtime", "Microsoft Visual C++ Redistributable (x64)");
+        AddSharedRemovalWarning(warnings, removeModels, "models", "Downloaded OCR models");
+        return warnings.Count == 0 || MessageBox.Show(this,
+            "Other apps may use the following items. Remove them anyway?\r\n\r\n" + String.Join("\r\n", warnings),
+            Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+    }
+    private string PrepareInstallScript()
+    {
+        if (scratch == null)
+        {
+            string directory = Path.Combine(Path.GetTempPath(), "pdomain-setup-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            scratch = directory;
+            File.WriteAllText(Path.Combine(scratch, ".nobackup"), "");
+            using (Stream payload = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip"))
+            using (var archive = new ZipArchive(payload, ZipArchiveMode.Read))
+                archive.ExtractToDirectory(Path.Combine(scratch, "payload"));
+        }
+        return Path.Combine(scratch, "payload", "install-desktop.ps1");
+    }
+    private static void ShowInstallDependency(CheckBox box, string name, Dictionary<string, string> results, string key, bool optional)
+    {
+        string state;
+        if (results == null || !results.TryGetValue(key, out state)) state = "unknown";
+        bool present = state == "present" || state == "present-unverified";
+        box.Checked = !present;
+        box.Enabled = optional && results != null && !present;
+        string label = state == "present" ? "Already installed" :
+            state == "present-unverified" ? "Already installed, version checked during setup" :
+            state == "update" ? "Update required" :
+            results == null ? "Checking" : optional ? (state == "unknown" ? "Cache status unknown" : "Optional") :
+            state == "unknown" ? "Setup will check" : "Required";
+        box.Text = name + " (" + label + ")";
+    }
+    private void ShowInstallDependencies(Dictionary<string, string> results)
+    {
+        ShowInstallDependency(installUv, "uv", results, "uv", false);
+        ShowInstallDependency(installPython, "Python for OCR Simple GUI (uv downloads it if needed)", results, "python", false);
+        ShowInstallDependency(installVcRuntime, "Microsoft Visual C++ Redistributable (x64)", results, "vc_runtime", false);
+        ShowInstallDependency(installModels, "Download OCR models during setup", results, "models", true);
+    }
+    private async Task ProbeInstallDependencies()
+    {
+        checkingDependencies = true;
+        close.Enabled = false;
+        var results = new Dictionary<string, string>();
+        try
+        {
+            using (var child = Process.Start(Program.PowerShell(PrepareInstallScript(), "-DependencyStatus")))
+            {
+                var output = child.StandardOutput.ReadToEndAsync();
+                var errors = child.StandardError.ReadToEndAsync();
+                bool exited = await Task.Run(() => child.WaitForExit(15000));
+                if (!exited)
+                {
+                    try { child.Kill(); }
+                    catch (InvalidOperationException) { }
+                    Append("The dependency check timed out. Setup will check required items during installation.");
+                }
+                else if (child.ExitCode == 0)
+                {
+                    results = new JavaScriptSerializer().Deserialize<Dictionary<string, string>>(await output) ?? results;
+                }
+                else
+                    Append((await errors).Trim());
+                if (exited) await Task.WhenAll(output, errors);
+            }
+        }
+        catch (Exception error) { Append(error.Message); }
+        finally { checkingDependencies = false; }
+        if (IsDisposed) return;
+        ShowInstallDependencies(results);
+        string updateChecks;
+        if (results.TryGetValue("auto_check_updates", out updateChecks) && (updateChecks == "enabled" || updateChecks == "disabled"))
+        {
+            automaticUpdateChecks.Checked = updateChecks == "enabled";
+            automaticUpdateChoiceKnown = true;
+        }
+        automaticUpdateChecks.Enabled = true;
+        status.Text = "Install OCR Simple GUI for this Windows account. Internet is required for downloads. Windows may request permission for the Microsoft runtime. The NVIDIA driver is managed separately.";
+        close.Enabled = true;
+        action.Enabled = true;
+    }
+    private void RefreshRemovalWarning()
+    {
+        if (!uninstall || running || complete) return;
+        string suite = removeSuite.Visible && removeSuite.Checked ? "The shared pdomain suite registry will be removed." : (suiteProbe == "suite-stays" ? "Other pdomain apps are installed, so the shared suite stays." : "The shared pdomain suite stays.");
+        string kept = "GPU drivers stay. " + (removeVcRuntime.Checked
+            ? "Removing the shared Microsoft runtime may require administrator permission. Other apps may need it."
+            : "The Microsoft runtime stays.");
+        string cache = removeCache.Visible && removeCache.Checked ? " The uv Python library cache will be pruned, so the next install will take longer." : "";
+        if (removeData.Checked && removeModels.Checked)
+            status.Text = "Remove OCR Simple GUI? This app's projects, uploads, outputs, and settings will be deleted, and downloaded OCR models will be deleted. " + suite + " " + kept + cache;
+        else if (removeData.Checked)
+            status.Text = "Remove OCR Simple GUI? This app's projects, uploads, outputs, and settings will be deleted. Downloaded OCR models stay. " + suite + " " + kept + cache;
+        else if (removeModels.Checked)
+            status.Text = "Remove OCR Simple GUI? Downloaded OCR models will be deleted. Projects, scans, and outputs stay. " + suite + " " + kept + cache;
+        else
+            status.Text = "Remove OCR Simple GUI? Projects, scans, outputs, and model caches stay. " + suite + " " + kept + cache;
+    }
+    private string RemovalArguments()
+    {
+        string arguments = "-Yes -ManifestPath \"" + Path.Combine(Program.InstallRoot, "install-manifest.json") + "\"";
+        if (deleteData) arguments += " -RemoveData";
+        if (deleteModels) arguments += " -RemoveModels";
+        if (deleteSuite) arguments += " -RemoveSuite";
+        if (deleteCache) arguments += " -PruneCache";
+        if (!removeVcRuntime.Checked) arguments += " -KeepVcRuntime";
+        if (removeUv.Checked) arguments += " -RemoveUv";
+        if (removePython.Checked) arguments += " -RemoveUvPython";
+        if (removeUvCache.Checked) arguments += " -RemoveUvCache";
+        return arguments;
+    }
+    private void BeginSuiteProbe()
+    {
+        string script = Path.Combine(Program.InstallRoot, "uninstall.ps1");
+        if (!File.Exists(script)) { FinishSuiteProbe("unchecked", false); return; }
+        var buffer = new StringBuilder();
+        try
+        {
+            var child = new Process { StartInfo = Program.PowerShell(script, "-SuiteStatus"), EnableRaisingEvents = true };
+            child.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e) { if (e.Data != null) buffer.AppendLine(e.Data); };
+            child.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e) { if (e.Data != null) buffer.AppendLine(e.Data); };
+            child.Exited += delegate
+            {
+                child.WaitForExit();
+                int code = child.ExitCode;
+                string text = buffer.ToString();
+                child.Dispose();
+                bool failed = code != 0;
+                string outcome = failed ? "unchecked" : (HasLine(text, "last-app") ? "last-app" : "suite-stays");
+                bool offerPrune = !failed && (HasLine(text, "virtual-env") || HasLine(text, "tool-install"));
+                BeginInvoke((Action)delegate { FinishSuiteProbe(outcome, offerPrune); });
+            };
+            child.Start(); child.BeginOutputReadLine(); child.BeginErrorReadLine();
+        }
+        catch (Exception) { FinishSuiteProbe("unchecked", false); }
+    }
+    private static bool HasLine(string text, string line)
+    {
+        if (text == null) return false;
+        string[] lines = text.Split(new[] { "\r\n", "\n", "\r" }, StringSplitOptions.None);
+        foreach (string raw in lines)
+        {
+            if (raw.Trim() == line) return true;
+        }
+        return false;
+    }
+    private void FinishSuiteProbe(string outcome, bool offerPrune)
+    {
+        if (IsDisposed || running || complete) return;
+        suiteProbe = outcome;
+        removeSuite.Visible = outcome == "last-app";
+        removeSuite.Checked = outcome == "last-app";
+        removeCache.Visible = offerPrune;
+        this.offerPrune = offerPrune;
+        removeCache.Enabled = offerPrune && !removeUvCache.Checked;
+        removeCache.Checked = false;
+        action.Enabled = true;
+        RefreshRemovalWarning();
     }
     private void BeginOperation()
     {
+        if (uninstall && !ConfirmSharedRemoval()) return;
+        Append(StepPrefix + (uninstall ? "Uninstall" : "Setup"));
         running = true; action.Enabled = false; close.Enabled = false; progress.Style = ProgressBarStyle.Marquee;
-        status.Text = uninstall ? "Removing application. Your work will be kept." : "Installing. First installation can take several minutes. Permission requests appear separately.";
+        if (uninstall) { deleteData = removeData.Checked; deleteModels = removeModels.Checked; deleteSuite = removeSuite.Visible && removeSuite.Checked; deleteCache = removeCache.Visible && removeCache.Checked; removeData.Enabled = false; removeModels.Enabled = false; removeSuite.Enabled = false; removeCache.Enabled = false; removeVcRuntime.Enabled = false; }
+        removeUv.Enabled = removePython.Enabled = removeUvCache.Enabled = false;
+        bool allowModelChoice = installModels.Enabled;
+        installModels.Enabled = false;
+        automaticUpdateChecks.Enabled = false;
+        status.Text = uninstall ? "Removing OCR Simple GUI and checked items." + (removeVcRuntime.Checked ? " Windows may ask for administrator permission to remove the Microsoft runtime." : "") + (deleteCache ? " The next install will take longer." : "") : "Installing. First installation can take several minutes. Permission requests appear separately.";
         try
         {
-            string script;
-            if (uninstall) script = Path.Combine(Program.InstallRoot, "uninstall.ps1");
-            else
-            {
-                if (scratch != null) Directory.Delete(scratch, true);
-                scratch = Path.Combine(Path.GetTempPath(), "pdomain-setup-" + Guid.NewGuid().ToString("N"));
-                Directory.CreateDirectory(scratch);
-                File.WriteAllText(Path.Combine(scratch, ".nobackup"), "");
-                string payloadDirectory = Path.Combine(scratch, "payload");
-                Directory.CreateDirectory(payloadDirectory);
-                using (Stream payload = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip"))
-                using (var archive = new ZipArchive(payload, ZipArchiveMode.Read)) { archive.ExtractToDirectory(payloadDirectory); }
-                script = Path.Combine(payloadDirectory, "install-desktop.ps1");
-            }
-            string arguments = uninstall ? "-Yes -ManifestPath \"" + Path.Combine(Program.InstallRoot, "install-manifest.json") + "\"" : "-BootstrapperPath \"" + Application.ExecutablePath + "\"";
+            string script = uninstall ? Path.Combine(Program.InstallRoot, "uninstall.ps1") : PrepareInstallScript();
+            string arguments = uninstall ? RemovalArguments() : "-BootstrapperPath \"" + Application.ExecutablePath + "\"";
+            if (!uninstall && !installModels.Checked) arguments += " -SkipModels";
+            if (!uninstall && automaticUpdateChoiceKnown)
+                arguments += " -AutomaticUpdateChecks " + (automaticUpdateChecks.Checked ? "enabled" : "disabled");
             var child = new Process { StartInfo = Program.PowerShell(script, arguments), EnableRaisingEvents = true };
             child.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e) { Append(e.Data); };
             child.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e) { Append(e.Data); };
-            child.Exited += delegate { child.WaitForExit(); int code = child.ExitCode; child.Dispose(); BeginInvoke((Action)delegate { Finish(code); }); };
+            child.Exited += delegate { child.WaitForExit(); int code = child.ExitCode; child.Dispose(); BeginInvoke((Action)delegate { Finish(code, allowModelChoice); }); };
             child.Start(); child.BeginOutputReadLine(); child.BeginErrorReadLine();
         }
-        catch (Exception error) { Append(error.Message); Finish(1); }
+        catch (Exception error) { Append(error.Message); Finish(1, allowModelChoice); }
     }
-    private void Finish(int code)
+    private void Finish(int code, bool allowModelChoice)
     {
+        if (!uninstall) SaveInstallLog();
         running = false; close.Enabled = true; action.Enabled = true; progress.Style = ProgressBarStyle.Blocks;
-        if (code != 0 && code != 3010) { status.Text = "The operation failed. See the details below, then Retry. Your work is kept."; action.Text = "Retry"; return; }
+        if (code != 0 && code != 3010)
+        {
+            if (uninstall)
+            {
+                removeData.Enabled = removeModels.Enabled = removeSuite.Enabled = removeVcRuntime.Enabled = true;
+                removeUv.Enabled = removePython.Enabled = removeUvCache.Enabled = true;
+                removeCache.Enabled = offerPrune && !removeUvCache.Checked;
+            }
+            else
+            {
+                installModels.Enabled = allowModelChoice;
+                automaticUpdateChecks.Enabled = true;
+            }
+            if (!uninstall && code == 1602)
+            {
+                status.Text = "Visual C++ installation was cancelled. Select Retry to continue setup. OCR needs the runtime.";
+                action.Text = "Retry";
+                return;
+            }
+            status.Text = uninstall && (deleteData || deleteModels || deleteSuite || deleteCache || removeVcRuntime.Checked || removeUv.Checked || removePython.Checked || removeUvCache.Checked)
+                ? "Removing the checked items did not finish. See the details below. Retry finishes what remains. Anything already deleted stays deleted."
+                : "The operation failed. See the details below, then Retry. Your work is kept.";
+            action.Text = "Retry";
+            return;
+        }
         complete = true; progress.Value = 100; close.Text = "Close";
-        status.Text = uninstall ? "OCR Simple GUI was removed. Projects, scans, outputs, shared tools and model caches were kept." : "OCR Simple GUI is installed. Use its Start menu icon to launch the app. Browser-installed icons require starting this native app first.";
+        status.Text = uninstall ? ScriptSummary() : "OCR Simple GUI is installed. Use its Start menu icon to launch the app. Browser-installed icons require starting this native app first.";
         action.Text = "Open app"; action.Visible = !uninstall;
-        if (code == 3010) { status.Text = "OCR Simple GUI is installed. The Microsoft runtime requires a Windows restart before OCR can run. Restart when convenient, then use the Start menu icon."; action.Visible = false; }
+        if (code == 3010)
+        {
+            status.Text = "OCR Simple GUI is installed. The Microsoft runtime requires a Windows restart before OCR can run. Restart when convenient, then use the Start menu icon." +
+                (installModels.Checked ? " The app will check and download missing OCR models when it opens." : "");
+            action.Visible = false;
+        }
         if (uninstall)
         {
             string exe = Application.ExecutablePath;

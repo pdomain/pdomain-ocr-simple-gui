@@ -43,8 +43,8 @@ def load_record(path: Path) -> InstanceRecord:
     return InstanceRecord.model_validate_json(path.read_text(encoding="utf-8"))
 
 
-def command(argv: list[str], *, timeout: float = 30) -> str:
-    completed = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
+def command(argv: list[str], *, timeout: float = 30, env: dict[str, str] | None = None) -> str:
+    completed = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False, env=env)
     output = completed.stdout + completed.stderr
     if completed.returncode:
         raise AcceptanceError(f"Command failed (exit {completed.returncode}): {output[-4000:]}")
@@ -205,6 +205,8 @@ class NativeAcceptance:
         self.environment = {
             "UV_TOOL_DIR": str(self.config.work / "tools"),
             "UV_TOOL_BIN_DIR": str(self.config.work / "bin"),
+            "UV_PYTHON_INSTALL_DIR": str(self.config.work / "shared-python"),
+            "UV_MANAGED_PYTHON": "1",
             "XDG_DATA_HOME": str(self.config.work / "xdg/data"),
             "XDG_CONFIG_HOME": str(self.config.work / "xdg/config"),
             "XDG_CACHE_HOME": str(self.config.work / "xdg/cache"),
@@ -226,6 +228,14 @@ class NativeAcceptance:
             "PATH": os.environ["PATH"],
             "UV_NO_MODIFY_PATH": "1",
         }
+        uv = shutil.which("uv")
+        if uv is None:
+            raise AcceptanceError("The existing-uv acceptance requires uv on PATH")
+        _ = command(
+            [uv, "python", "install", "3.13"],
+            env={**os.environ, **self.environment},
+            timeout=600,
+        )
 
     def install(self) -> None:
         self.open_bundle(self.config.installer)
@@ -239,6 +249,14 @@ class NativeAcceptance:
         manifest = read_object(self.config.manifest)
         if manifest.get("uv_tool_dir") != str(self.config.work / "tools"):
             raise AcceptanceError("Installer used an unexpected tool directory")
+        components = manifest.get("components")
+        if not isinstance(components, dict):
+            raise AcceptanceError("Installer did not record its dependency ownership")
+        for name in ("uv", "python"):
+            component = components.get(name)
+            if not isinstance(component, dict) or component.get("installed_by_app") is not False:
+                raise AcceptanceError(f"Installer claimed ownership of preinstalled {name}")
+        self.checks["preexisting_uv_and_python_recorded"] = True
         for path in (self.config.application, self.config.uninstaller, self.config.tool / "bin/python"):
             if not path.exists():
                 raise AcceptanceError(f"Installed native control is missing: {path}")
@@ -387,13 +405,13 @@ class NativeAcceptance:
         self.open_bundle(self.config.application)
         self.record = self.wait_for_backend()
         self.open_bundle(self.config.uninstaller)
-        self.control("Cancel", "Remove OCR Simple GUI?")
+        self.control("Cancel", "Remove OCR Simple GUI")
         if not self.config.tool.is_dir() or not self.config.manifest.is_file():
             raise AcceptanceError("Cancelled native removal changed the installation")
         self.checks["native_uninstall_cancel"] = True
         self.wait_until_idle()
         self.open_bundle(self.config.uninstaller)
-        self.control("Uninstall", "Remove OCR Simple GUI?")
+        self.control("Uninstall", "Remove OCR Simple GUI")
         self.control("OK", "Operation complete.", timeout=180)
         verify_retained(saved)
         for path in (

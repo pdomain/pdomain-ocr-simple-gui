@@ -27,7 +27,7 @@ Architecture doc: `docs/architecture/00-overview.md`.
 - **Suite integration:** `pdomain_ops.suite.bootstrap_spa()`, called from
   `__main__.py`, runs `register_self()` to wire the app into the
   installed.toml launcher registry.
-- **Port:** 8004 (default; the next free port if 8004 is taken).
+- **Port:** 12080 (default; the next free port if 12080 is taken).
 
 ## Commands
 
@@ -48,7 +48,7 @@ Architecture doc: `docs/architecture/00-overview.md`.
 | `AI=1 just real-ocr-acceptance` | real DocTR + Tesseract on the CPU in headless chromium: upload, OCR, edit, rerun, ZIP export; fails, never skips, without its prerequisites |
 | `AI=1 just ci-full` | `just ci` + `e2e-browser` (Playwright) |
 | `just mac-test [runner]` / `just win-test [runner]` | start the manual macOS or Windows install test on GitHub Actions and follow it: install the latest release, then run `scripts/windows_acceptance.py` headless (chromium on macOS, Edge on Windows); `-watch` and `-logs` variants follow or show a run |
-| `just run` | launch on :8004 |
+| `just run` | launch on :12080 |
 | `just local-setup` | clone any missing sibling pd-* repos |
 | `just local-dev` | switch to local-dev mode (Python + npm siblings editable + marker) |
 | `just local-check` | print local-dev mode + per-sibling resolution |

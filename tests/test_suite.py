@@ -30,7 +30,7 @@ class TestSuiteJson:
 
         assert data["app_id"] == "pdomain-ocr-simple-gui"
         assert data["display_name"] == "Simple OCR"
-        assert data["default_port"] == 8004
+        assert data["default_port"] == 12080
 
     def test_pd_suite_json_has_required_fields(self) -> None:
         """pdomain-suite.json contains all required InstalledApp fields."""
