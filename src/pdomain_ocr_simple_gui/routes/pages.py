@@ -2,40 +2,30 @@
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import logging
 from pathlib import Path
-from typing import Literal, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from pdomain_ocr_simple_gui.auth import require_token
-from pdomain_ocr_simple_gui.layout_pass import LayoutSession
 from pdomain_ocr_simple_gui.models import PageResponse, PageResult, ProjectSpec
-from pdomain_ocr_simple_gui.pipeline import (
-    JsonObject,
-    batch_timeout_s,
-    first_page_dict,
-    process_ocr_page,
-    resolve_device,
-)
-from pdomain_ocr_simple_gui.runtime.ocr_engines import (
-    is_engine_request_available,
-    resolve_engine_language,
-)
+from pdomain_ocr_simple_gui.routes.job_context import JobServiceDependency, job_http_errors
 from pdomain_ocr_simple_gui.storage import (
     get_project_dir,
     read_page_sidecar,
     read_project,
     refresh_page_outputs,
-    update_page_result,
     validate_project_id,
     write_page_sidecar,
     write_txt,
 )
+
+if TYPE_CHECKING:
+    from pdomain_ocr_simple_gui.pipeline import JsonObject
 
 logger = logging.getLogger(__name__)
 
@@ -251,140 +241,17 @@ class RerunRequest(BaseModel):
 
 
 @router.post(
-    "/{project_id}/{page_idx}/rerun", response_model=PageResult, dependencies=[Depends(require_token)]
+    "/{project_id}/{page_idx}/rerun",
+    response_model=PageResult,
+    responses={409: {"description": "OCR is already in progress for this project"}},
+    dependencies=[Depends(require_token)],
 )
 async def rerun_page(
     project_id: str,
     page_idx: int,
+    jobs: JobServiceDependency,
     body: RerunRequest | None = None,
 ) -> PageResult:
-    """Re-run OCR on a single page and return the updated PageResult.
-
-    Runs OCR inline (does NOT call run_project) so that the correct page_idx
-    is always updated and page 0 is never corrupted.  Awaits the async
-    dispatcher directly — non-blocking, yields control to the event loop.
-    """
-    from pdomain_ops.gpu import LocalStageDispatcher
-
-    from pdomain_ocr_simple_gui.app import get_dispatcher
-
-    try:
-        validate_project_id(project_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    try:
-        spec, status = read_project(project_id)
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="Project not found") from exc
-
-    # Resolve the page's image path
-    page_entry = next((p for p in status.pages if p.page_idx == page_idx), None)
-    if page_entry is None:
-        raise HTTPException(status_code=404, detail="Page not found")
-
-    # Resolve the actual image file (handles both file and directory source_path)
-    source = Path(spec.source_path)
-    image_path = source if source.is_file() else source / page_entry.page_name
-    if not image_path.exists():
-        raise HTTPException(status_code=404, detail="Image file not found")
-
-    engine = body.engine if (body and body.engine) else spec.engine
-    # The first DocTR check imports torch; keep it off the event loop.
-    engine_available, engine_reason = await asyncio.to_thread(
-        is_engine_request_available,
-        engine,
-        spec.language,
-    )
-    if not engine_available:
-        raise HTTPException(status_code=400, detail=f"engine: {engine_reason}")
-    resolved_language = resolve_engine_language(engine, spec.language)
-
-    dispatcher = get_dispatcher()
-    if dispatcher is None:
-        dispatcher = LocalStageDispatcher()
-
-    # Mark this page as running
-    running_page = PageResult(
-        page_idx=page_idx,
-        page_name=page_entry.page_name,
-        state="running",
-    )
-    update_page_result(spec, running_page)
-
-    page_id = f"{spec.project_id}/{page_idx}"
-
-    try:
-        # Await the async stage dispatcher — non-blocking, yields control to
-        # the event loop. Bound the wait so a hung engine fails this page
-        # instead of leaving the request hanging forever. Limitation:
-        # asyncio.wait_for cancels the awaiting coroutine here, but the
-        # actual OCR work (pdomain-ops LocalStageDispatcher) runs in an
-        # executor thread that keeps running after cancellation and can
-        # still mutate the dispatcher's lock-free module-level
-        # _predictor_cache from that detached thread while a later
-        # rerun/job runs. This turns a permanent hang into a bounded
-        # failure; it does not stop the leaked thread. Tracked separately:
-        # ocr-container-meta#397 (predictor-cache lock).
-        timeout_s = batch_timeout_s()
-        try:
-            stage_result = await asyncio.wait_for(
-                dispatcher.run_stage(
-                    "ocr",
-                    page_id,
-                    image_path=str(image_path),
-                    engine=engine,
-                    language=resolved_language,
-                    device=resolve_device(spec.device),
-                ),
-                timeout=timeout_s,
-            )
-        except TimeoutError:
-            logger.exception(
-                "Single-page rerun timed out after %.1fs (PDOMAIN_OCR_BATCH_TIMEOUT_S); marking page failed",
-                timeout_s,
-                extra={"context": f"project_id={spec.project_id!r}, page_idx={page_idx}"},
-            )
-            raise
-        text, sidecar_data = await process_ocr_page(
-            first_page_dict(stage_result.metadata),
-            image_path,
-            spec=spec,
-            layout_session=LayoutSession(spec.device),
-        )
-        # Preserve the user's saved edit across a rerun. build_sidecar_payload
-        # produces a fresh dict from the OCR tree (no edited_text), so a rerun
-        # used to silently discard hand-edits. Carry over edited_text from the
-        # prior sidecar when present (a string, including the empty string —
-        # the user may have intentionally cleared the field). The refreshed OCR
-        # still lands in `text` + `words`; only the edit is preserved.
-        prior = _read_sidecar(spec, page_idx)
-        prior_edit = _json_str(prior.get("edited_text"))
-        if prior_edit is not None:
-            sidecar_data["edited_text"] = prior_edit
-        write_page_sidecar(spec, page_idx, sidecar_data)
-        # Keep the per-page .txt consistent with what GET /api/pages surfaces:
-        # edited_text wins when preserved, otherwise the refreshed OCR text.
-        write_txt(spec, page_idx, prior_edit if prior_edit is not None else text)
-
-        done_page = PageResult(
-            page_idx=page_idx,
-            page_name=page_entry.page_name,
-            state="succeeded",
-            text_preview=text[:60],
-        )
-    except Exception as exc:  # per-page re-run failure is recorded on the page, not raised
-        logger.exception(
-            "Per-page re-run OCR failed; recording failure on page",
-            extra={"context": f"project_id={spec.project_id!r}, page_idx={page_idx}"},
-        )
-        done_page = PageResult(
-            page_idx=page_idx,
-            page_name=page_entry.page_name,
-            state="failed",
-            error=str(exc),
-        )
-
-    update_page_result(spec, done_page)
-    if done_page.state == "succeeded":
-        refresh_page_outputs(spec, page_idx)
-    return done_page
+    """Run OCR on a single page."""
+    with job_http_errors():
+        return await jobs.rerun_page(project_id, page_idx, body.engine if body else None)

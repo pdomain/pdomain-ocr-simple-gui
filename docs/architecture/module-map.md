@@ -25,7 +25,9 @@ key public surface (types, functions, hooks). Derived from current source.
 | `auth.py` | Token auth for mutating endpoints; suite middleware | `require_token` (Depends), `suite_token_middleware` |
 | `models.py` | Pydantic data models | `ProjectSpec`, `ProjectStatus`, `PageResult`, `AppPrefs` |
 | `storage.py` | Sidecar read/write; project directory management; atomic JSON publication and direct TXT writes | `get_projects_root()`, `read_project()`, `write_project()`, `read_page_sidecar()`, `write_page_sidecar()`, `write_txt()`, `write_combined_txt()`, `write_output_page_files()`, `list_projects()`, `validate_project_id()` |
-| `pipeline.py` | Image collection + async OCR orchestration; DocTR sidecar building | `collect_images()`, `run_project()`, `build_sidecar_payload()`, `extract_words()`, `OCRDispatcher` (Protocol) |
+| `job_service.py` | Per-project OCR reservations, batch limits, and run scheduling | `JobService.create_job()`, `rerun_job()`, `rerun_page()` |
+| `job_status.py` | Apply the lifecycle statechart and record batch and page progress in project storage | `queued_status()`, `start_batch()`, `update_page_result()`, `finish_batch()` |
+| `pipeline.py` | Image collection, batch OCR, and shared page processing | `collect_images()`, `run_project()`, `process_ocr_page()`, `extract_words()`, `OCRDispatcher` (Protocol) |
 | `layout_pass.py` | PP-DocLayout-Plus-L detection on the upright page, passed to `Page.reorganize_page` (word dropping off) | `reorganize_ocr_page()`, `LayoutSession`, `load_layout_detector()`, `detect_page_layout()` |
 | `__main__.py` | CLI entry point — `pdomain-ocr-simple-gui [--port N] [--host H]`; registers with the suite through `bootstrap_spa()` before `uvicorn.run()` | `main()` |
 | `_testjobs.py` | Test-job signature shared by `purge_test_jobs` and tests: e2e fixture id prefixes and a pytest-tmp source-path check | `TEST_JOB_PREFIX`, `TEST_JOB_PREFIXES`, `is_test_job()`, `is_test_source_path()` |
@@ -35,7 +37,7 @@ key public surface (types, functions, hooks). Derived from current source.
 | Module | Responsibility | Endpoints |
 |--------|---------------|-----------|
 | `config.py` | Runtime config (deploy mode, device, engine list, CUDA) | `GET /api/config` |
-| `jobs.py` | Job CRUD + background OCR dispatch | `POST /api/jobs`, `GET /api/jobs`, `GET /api/jobs/{id}`, `DELETE /api/jobs/{id}`, `POST /api/jobs/{id}/rerun` |
+| `jobs.py` | Job CRUD and HTTP adapter for batch OCR | `POST /api/jobs`, `GET /api/jobs`, `GET /api/jobs/{id}`, `DELETE /api/jobs/{id}`, `POST /api/jobs/{id}/rerun` |
 | `pages.py` | Per-page sidecar, image streaming, text save, single-page rerun | `GET /api/pages/{id}/{idx}`, `GET .../image`, `PUT .../text`, `POST .../rerun` |
 | `prefs.py` | App preferences (recent projects, jobs location, output defaults) | `GET /api/prefs`, `PUT /api/prefs` |
 | `uploads.py` | File upload source management | `POST /api/uploads`, `DELETE /api/uploads/{id}` |

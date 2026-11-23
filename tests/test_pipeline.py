@@ -368,7 +368,7 @@ class TestRunProject:
         monkeypatch,
     ) -> None:
         """run_project validates queued->running->terminal via lifecycle adapter."""
-        import pdomain_ocr_simple_gui.pipeline as pipeline_mod
+        from pdomain_ocr_simple_gui import job_status
         from pdomain_ocr_simple_gui.storage import read_project, write_project
 
         root = tmp_path / "projects"
@@ -402,7 +402,7 @@ class TestRunProject:
             raise AssertionError(f"unexpected lifecycle transition: {(current, event)!r}")
 
         monkeypatch.setattr(
-            pipeline_mod,
+            job_status,
             "assert_job_transition",
             _fake_assert_job_transition,
             raising=False,
@@ -420,8 +420,8 @@ class TestRunProject:
         monkeypatch,
     ) -> None:
         """Per-page completion must not terminalize the project before final lifecycle validation."""
-        import pdomain_ocr_simple_gui.pipeline as pipeline_mod
         import pdomain_ocr_simple_gui.storage as storage_mod
+        from pdomain_ocr_simple_gui import job_status
         from pdomain_ocr_simple_gui.storage import read_project, write_project
 
         root = tmp_path / "projects"
@@ -470,7 +470,7 @@ class TestRunProject:
 
         monkeypatch.setattr(storage_mod, "write_project", _guarded_write_project)
         monkeypatch.setattr(
-            pipeline_mod,
+            job_status,
             "assert_job_transition",
             _fake_assert_job_transition,
             raising=False,

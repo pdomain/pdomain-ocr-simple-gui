@@ -90,10 +90,10 @@ class TestPostJob:
             ),
         )
 
-        async def _noop_pipeline(spec) -> None:
+        async def _noop_pipeline(self, spec) -> None:
             _ = spec
 
-        with patch("pdomain_ocr_simple_gui.routes.jobs._pipeline_run_job", _noop_pipeline):
+        with patch("pdomain_ocr_simple_gui.job_service.JobService._run_batch", _noop_pipeline):
             resp = await client.post(
                 "/api/jobs",
                 json={
@@ -140,10 +140,10 @@ class TestPostJob:
         mock_adapter.write_app.return_value = None
         monkeypatch.setattr(app_mod, "_prefs_adapter", mock_adapter)
 
-        async def _noop_pipeline(spec) -> None:
+        async def _noop_pipeline(self, spec) -> None:
             _ = spec
 
-        with patch("pdomain_ocr_simple_gui.routes.jobs._pipeline_run_job", _noop_pipeline):
+        with patch("pdomain_ocr_simple_gui.job_service.JobService._run_batch", _noop_pipeline):
             resp = await async_client.post("/api/jobs", json=JOB_PAYLOAD)
 
         assert resp.status_code == 202
@@ -418,7 +418,7 @@ class TestPipelineIntegration:
             write_project(spec, done_status)
             await status_callback(done_status)
 
-        with patch("pdomain_ocr_simple_gui.routes.jobs.run_project", _fake_run_project):
+        with patch("pdomain_ocr_simple_gui.job_service.run_project", _fake_run_project):
             resp = await client.post(
                 "/api/jobs",
                 json={**JOB_PAYLOAD, "source_path": source_path},
@@ -438,7 +438,7 @@ class TestPipelineIntegration:
         client, source_path = client_with_source
 
         with patch(
-            "pdomain_ocr_simple_gui.routes.jobs.run_project",
+            "pdomain_ocr_simple_gui.job_service.run_project",
             _make_done_status_callback(""),
         ):
             resp = await client.post(
@@ -465,7 +465,7 @@ class TestPipelineIntegration:
         async def _capture(spec, dispatcher, status_callback) -> None:
             received_dispatchers.append(dispatcher)
 
-        with patch("pdomain_ocr_simple_gui.routes.jobs.run_project", _capture):
+        with patch("pdomain_ocr_simple_gui.job_service.run_project", _capture):
             await client.post(
                 "/api/jobs",
                 json={**JOB_PAYLOAD, "source_path": source_path},
@@ -535,7 +535,7 @@ class TestCanonicalJobStates:
             write_project(spec, failed_status)
             await status_callback(failed_status)
 
-        with patch("pdomain_ocr_simple_gui.routes.jobs.run_project", _fail_run):
+        with patch("pdomain_ocr_simple_gui.job_service.run_project", _fail_run):
             resp = await client.post(
                 "/api/jobs",
                 json={**JOB_PAYLOAD, "source_path": source_path},
@@ -555,7 +555,7 @@ class TestCanonicalJobStates:
         client, source_path = client_with_source
 
         with patch(
-            "pdomain_ocr_simple_gui.routes.jobs.run_project",
+            "pdomain_ocr_simple_gui.job_service.run_project",
             _make_done_status_callback(""),
         ):
             resp = await client.post(
@@ -594,7 +594,7 @@ class TestCanonicalJobStates:
         LEGACY_STATES = {"done", "error", "pending", "created", "complete"}
 
         with patch(
-            "pdomain_ocr_simple_gui.routes.jobs.run_project",
+            "pdomain_ocr_simple_gui.job_service.run_project",
             _make_done_status_callback(""),
         ):
             await client.post(
@@ -619,11 +619,11 @@ class TestRerunJob:
         monkeypatch,
     ) -> None:
         """Terminal job rerun applies the lifecycle rerun event before resetting."""
-        import pdomain_ocr_simple_gui.routes.jobs as jobs_route
+        from pdomain_ocr_simple_gui import job_status
 
         client, source_path = client_with_source
 
-        with patch("pdomain_ocr_simple_gui.routes.jobs.run_project", _make_done_status_callback("")):
+        with patch("pdomain_ocr_simple_gui.job_service.run_project", _make_done_status_callback("")):
             post_resp = await client.post(
                 "/api/jobs",
                 json={**JOB_PAYLOAD, "source_path": source_path},
@@ -641,12 +641,12 @@ class TestRerunJob:
             pass
 
         monkeypatch.setattr(
-            jobs_route,
+            job_status,
             "assert_job_transition",
             _fake_assert_job_transition,
             raising=False,
         )
-        with patch("pdomain_ocr_simple_gui.routes.jobs.run_project", _noop_run):
+        with patch("pdomain_ocr_simple_gui.job_service.run_project", _noop_run):
             rerun_resp = await client.post(f"/api/jobs/{project_id}/rerun")
 
         assert rerun_resp.status_code == 202
@@ -658,7 +658,7 @@ class TestRerunJob:
         client, source_path = client_with_source
 
         # Create a job first
-        with patch("pdomain_ocr_simple_gui.routes.jobs.run_project", _make_done_status_callback("")):
+        with patch("pdomain_ocr_simple_gui.job_service.run_project", _make_done_status_callback("")):
             post_resp = await client.post(
                 "/api/jobs",
                 json={**JOB_PAYLOAD, "source_path": source_path},
@@ -673,7 +673,7 @@ class TestRerunJob:
         async def _noop_run(spec, dispatcher, cb):
             pass
 
-        with patch("pdomain_ocr_simple_gui.routes.jobs.run_project", _noop_run):
+        with patch("pdomain_ocr_simple_gui.job_service.run_project", _noop_run):
             rerun_resp = await client.post(f"/api/jobs/{project_id}/rerun")
 
         assert rerun_resp.status_code == 202
@@ -685,7 +685,7 @@ class TestRerunJob:
         """After rerun, all pages should have state 'queued'."""
         client, source_path = client_with_source
 
-        with patch("pdomain_ocr_simple_gui.routes.jobs.run_project", _make_done_status_callback("")):
+        with patch("pdomain_ocr_simple_gui.job_service.run_project", _make_done_status_callback("")):
             post_resp = await client.post(
                 "/api/jobs",
                 json={**JOB_PAYLOAD, "source_path": source_path},
@@ -699,7 +699,7 @@ class TestRerunJob:
         async def _noop_run(spec, dispatcher, cb):
             pass
 
-        with patch("pdomain_ocr_simple_gui.routes.jobs.run_project", _noop_run):
+        with patch("pdomain_ocr_simple_gui.job_service.run_project", _noop_run):
             await client.post(f"/api/jobs/{project_id}/rerun")
 
         status_resp = await client.get(f"/api/jobs/{project_id}")
@@ -721,7 +721,7 @@ class TestRerunJob:
         """
         client, source_path = client_with_source
 
-        with patch("pdomain_ocr_simple_gui.routes.jobs.run_project", _make_done_status_callback("")):
+        with patch("pdomain_ocr_simple_gui.job_service.run_project", _make_done_status_callback("")):
             post_resp = await client.post(
                 "/api/jobs",
                 json={**JOB_PAYLOAD, "source_path": source_path},
@@ -732,7 +732,7 @@ class TestRerunJob:
         async def _noop_run(spec, dispatcher, cb):
             pass
 
-        with patch("pdomain_ocr_simple_gui.routes.jobs.run_project", _noop_run):
+        with patch("pdomain_ocr_simple_gui.job_service.run_project", _noop_run):
             rerun_resp = await client.post(f"/api/jobs/{project_id}/rerun")
 
         assert rerun_resp.status_code == 202
@@ -786,10 +786,12 @@ class TestRerunJob:
             ),
         )
 
-        async def _noop_pipeline_run_job(spec):
+        async def _noop_pipeline_run_job(self, spec):
             pass
 
-        monkeypatch.setattr("pdomain_ocr_simple_gui.routes.jobs._pipeline_run_job", _noop_pipeline_run_job)
+        monkeypatch.setattr(
+            "pdomain_ocr_simple_gui.job_service.JobService._run_batch", _noop_pipeline_run_job
+        )
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
             resp = await ac.post(f"/api/jobs/{spec.project_id}/rerun")
 
@@ -1197,9 +1199,9 @@ async def test_create_refuses_outputs_in_the_removable_runtime_before_persistenc
     persist = MagicMock()
     metadata = MagicMock()
     enqueue = MagicMock()
-    monkeypatch.setattr(jobs, "write_project", persist)
+    monkeypatch.setattr("pdomain_ocr_simple_gui.storage.write_project", persist)
     monkeypatch.setattr(jobs, "_write_job_meta", metadata)
-    monkeypatch.setattr(jobs, "_pipeline_run_job_with_semaphore", enqueue)
+    monkeypatch.setattr("pdomain_ocr_simple_gui.job_service.JobService._schedule_batch", enqueue)
     body: dict[str, object] = {**JOB_PAYLOAD, "source_path": str(source), "output_dir": str(unsafe)}
     if output_mode != "legacy":
         body["output"] = {"mode": output_mode, "path": str(unsafe)}
@@ -1218,8 +1220,6 @@ async def test_legacy_output_alias_into_runtime_is_rejected(
 ) -> None:
     import sys
 
-    from pdomain_ocr_simple_gui.routes import jobs
-
     runtime = tmp_path / "runtime"
     runtime.mkdir()
     monkeypatch.setattr(sys, "prefix", str(runtime))
@@ -1230,7 +1230,7 @@ async def test_legacy_output_alias_into_runtime_is_rejected(
     else:
         target = tmp_path / "unused/../runtime/outputs"
     persist = MagicMock()
-    monkeypatch.setattr(jobs, "write_project", persist)
+    monkeypatch.setattr("pdomain_ocr_simple_gui.storage.write_project", persist)
     response = await async_client.post("/api/jobs", json={**JOB_PAYLOAD, "output_dir": str(target)})
     assert response.status_code == 400
     assert "outside" in response.json()["detail"]
@@ -1249,9 +1249,9 @@ async def test_malformed_output_choice_returns_400_before_persistence(
     persist = MagicMock()
     metadata = MagicMock()
     enqueue = MagicMock()
-    monkeypatch.setattr(jobs, "write_project", persist)
+    monkeypatch.setattr("pdomain_ocr_simple_gui.storage.write_project", persist)
     monkeypatch.setattr(jobs, "_write_job_meta", metadata)
-    monkeypatch.setattr(jobs, "_pipeline_run_job_with_semaphore", enqueue)
+    monkeypatch.setattr("pdomain_ocr_simple_gui.job_service.JobService._schedule_batch", enqueue)
     body: dict[str, object] = {**JOB_PAYLOAD, "source_path": str(source)}
     bad = str(tmp_path / "bad\0output")
     if legacy:

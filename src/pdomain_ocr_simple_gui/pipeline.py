@@ -15,12 +15,12 @@ import asyncio
 import logging
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, Protocol, TypeAlias, cast
+from typing import TYPE_CHECKING, Protocol, TypeAlias, cast
 
 from pdomain_ops.gpu.types import OcrBatchRequest
 
+from pdomain_ocr_simple_gui import job_status
 from pdomain_ocr_simple_gui.layout_pass import LayoutSession, reorganize_ocr_page
-from pdomain_ocr_simple_gui.statecharts.job_lifecycle import assert_job_transition, narrow_job_state
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +62,6 @@ _DEFAULT_BATCH_TIMEOUT_S: float = 900.0
 JsonPrimitive: TypeAlias = str | int | float | bool | None
 JsonValue: TypeAlias = JsonPrimitive | list["JsonValue"] | dict[str, "JsonValue"]
 JsonObject: TypeAlias = dict[str, JsonValue]
-ApiJobState: TypeAlias = Literal["queued", "running", "succeeded", "failed", "cancelled"]
 
 
 class OCRDispatcher(Protocol):
@@ -414,14 +413,13 @@ async def run_project(
     ``run_project`` is called.  Callers are responsible for seeding the
     initial project state.
     """
-    from pdomain_ocr_simple_gui.models import PageResult, ProjectStatus
+    from pdomain_ocr_simple_gui.models import PageResult
     from pdomain_ocr_simple_gui.storage import (
         read_project,
         write_combined_txt,
         write_output_combined_txt,
         write_output_page_files,
         write_page_sidecar,
-        write_project,
         write_txt,
     )
 
@@ -434,45 +432,12 @@ async def run_project(
         spec.batch_pages if spec.batch_pages is not None and spec.batch_pages >= 1 else _DEFAULT_BATCH_PAGES
     )
 
-    def _persist_message(message: str | None) -> ProjectStatus:
-        """Set ``progress_message`` on the stored status and persist it."""
-        _, prev = read_project(spec.project_id)
-        next_status = prev.model_copy(update={"progress_message": message})
-        write_project(spec, next_status)
-        return next_status
-
-    # Mark project as running
-    _, current_status = read_project(spec.project_id)
-    running_state = cast(
-        "ApiJobState", assert_job_transition(narrow_job_state(current_status.state), "start")
-    )
-    running_status = ProjectStatus(
-        project_id=spec.project_id,
-        state=running_state,
-        page_count=total,
-        pages_done=0,
-        pages=current_status.pages,
-    )
-    write_project(spec, running_status)
-
-    def _update_page_result_while_running(page_result: PageResult) -> None:
-        """Update a page without letting page aggregation terminalize the project."""
-        stored_spec, current = read_project(spec.project_id)
-        next_pages = [
-            page if page.page_idx != page_result.page_idx else page_result for page in current.pages
-        ]
-        next_status = current.model_copy(
-            update={
-                "state": running_state,
-                "pages_done": sum(1 for page in next_pages if page.state == "succeeded"),
-                "pages": next_pages,
-            },
-        )
-        write_project(stored_spec, next_status)
+    job_status.start_batch(spec, total)
 
     # Warm-up message before any batch starts — DocTR's first run may pull
     # ~200 MB of weights from Hugging Face plus a GPU model load.
-    warm_status = _persist_message(
+    warm_status = job_status.set_progress(
+        spec,
         "Loading OCR engine — first run may download ~200 MB to ~/.cache/huggingface",
     )
     await status_callback(warm_status)
@@ -488,8 +453,10 @@ async def run_project(
 
         # Mark chunk pages as running
         for idx, img_path in zip(chunk_indices, chunk_images, strict=True):
-            _update_page_result_while_running(
+            job_status.update_page_result(
+                spec,
                 PageResult(page_idx=idx, page_name=img_path.name, state="running"),
+                in_batch=True,
             )
 
         try:
@@ -551,13 +518,15 @@ async def run_project(
                     sidecar_payload,
                 )
 
-                _update_page_result_while_running(
+                job_status.update_page_result(
+                    spec,
                     PageResult(
                         page_idx=idx,
                         page_name=img_path.name,
                         state="succeeded",
                         text_preview=text[:60],
                     ),
+                    in_batch=True,
                 )
                 completed += 1
 
@@ -568,57 +537,31 @@ async def run_project(
             )
             # Mark all pages in the failed chunk as failed
             for idx, img_path in zip(chunk_indices, chunk_images, strict=True):
-                _update_page_result_while_running(
+                job_status.update_page_result(
+                    spec,
                     PageResult(
                         page_idx=idx,
                         page_name=img_path.name,
                         state="failed",
                         error=str(exc),
                     ),
+                    in_batch=True,
                 )
             completed += len(chunk_indices)
 
         # Fire progress callback after each chunk
-        _ = _persist_message(f"Processed {completed}/{total} pages")
-        _, updated_status = read_project(spec.project_id)
+        updated_status = job_status.set_progress(spec, f"Processed {completed}/{total} pages")
         await status_callback(updated_status)
 
         chunk_start = chunk_end
 
     # Surface a "Writing outputs" message while we finalize the combined-txt
     # mirror. combined.txt is always written now (B-HOME-011 cleanup).
-    writing_status = _persist_message("Writing outputs")
+    writing_status = job_status.set_progress(spec, "Writing outputs")
     await status_callback(writing_status)
 
-    # Final state — clear progress_message so stale text doesn't linger in
-    # the polled GET /api/jobs/{id} response.
     _, final_status = read_project(spec.project_id)
-    pages_done = sum(1 for p in final_status.pages if p.state == "succeeded")
-    combined_status = final_status.model_copy(
-        update={
-            "page_count": total,
-            "pages_done": pages_done,
-            "progress_message": None,
-        },
-    )
-
-    # combined.txt is ALWAYS written (canonical + output mirror) before the
-    # terminal state is persisted. If final output writes fail, the job is
-    # still running so the caller can validly transition it to failed.
-    write_combined_txt(spec, combined_status)
-    write_output_combined_txt(spec, combined_status)
-
-    all_done = all(p.state == "succeeded" for p in final_status.pages)
-    terminal_event = "succeed" if all_done else "fail"
-    final_state = cast(
-        "ApiJobState", assert_job_transition(narrow_job_state(final_status.state), terminal_event)
-    )
-    terminal_status = ProjectStatus(
-        project_id=spec.project_id,
-        state=final_state,
-        page_count=total,
-        pages_done=pages_done,
-        pages=final_status.pages,
-        progress_message=None,
-    )
-    write_project(spec, terminal_status)
+    # Publish outputs while the job can still transition to failed.
+    write_combined_txt(spec, final_status)
+    write_output_combined_txt(spec, final_status)
+    job_status.finish_batch(spec, final_status, total)

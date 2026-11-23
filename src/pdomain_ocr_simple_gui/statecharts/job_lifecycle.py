@@ -107,9 +107,8 @@ _AGG_EVENT: dict[tuple[JobState, JobState], JobLifecycleEvent] = {
 def aggregate_pages_state(pages: Sequence[PageResult], current: JobState) -> JobState:
     """Aggregate per-page states into the overall job state.
 
-    Precedence for the target state — preserved exactly from the legacy
-    inline aggregation this replaces: running > failed > all-succeeded >
-    queued > keep current.
+    Running pages take precedence. A finished rerun leaves the project failed
+    if any pages still require OCR.
 
     The target is then reached by firing the machine event mapped in
     ``_AGG_EVENT`` for ``(current, target)``, so every aggregation result
@@ -127,6 +126,9 @@ def aggregate_pages_state(pages: Sequence[PageResult], current: JobState) -> Job
         target = "failed"
     elif all_states == {"succeeded"}:
         target = "succeeded"
+    elif current == "running" and not all_states.isdisjoint({"queued", "cancelled"}):
+        # A page rerun never schedules work for other pages.
+        target = "failed"
     elif "queued" in all_states:
         target = "queued"
     else:

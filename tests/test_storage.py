@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from pdomain_ocr_simple_gui.job_status import update_page_result
 from pdomain_ocr_simple_gui.models import PageResult, ProjectSpec, ProjectStatus
 from pdomain_ocr_simple_gui.storage import (
     delete_project,
@@ -14,7 +15,6 @@ from pdomain_ocr_simple_gui.storage import (
     list_projects,
     read_page_sidecar,
     read_project,
-    update_page_result,
     write_combined_txt,
     write_page_sidecar,
     write_project,
@@ -250,9 +250,7 @@ class TestUpdatePageResult:
         assert restored.pages_done == 1
 
     def test_page_rerun_of_failed_job_reaches_running(self, projects_root: Path, tmp_path: Path) -> None:
-        """Regression guard: rerun_page never gates on project state, so a
-        single-page rerun must succeed even when the stored job is "failed".
-        """
+        """A failed job can start a single-page rerun."""
         spec = _make_spec(tmp_path)
         status = ProjectStatus(
             project_id="test-proj-id-001",
