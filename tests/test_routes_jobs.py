@@ -302,13 +302,40 @@ class TestListJobs:
 
 
 class TestDeleteJob:
-    async def test_delete_removes_job(self, async_client: AsyncClient) -> None:
+    @pytest.mark.parametrize("prefs_write_fails", [False, True])
+    async def test_delete_removes_job(
+        self,
+        async_client: AsyncClient,
+        monkeypatch: pytest.MonkeyPatch,
+        prefs_write_fails: bool,
+    ) -> None:
+        from pdomain_ops.suite.types import UIPrefs
+
+        import pdomain_ocr_simple_gui.app as app_mod
+
         post_resp = await async_client.post("/api/jobs", json=JOB_PAYLOAD)
         project_id = post_resp.json()["project_id"]
+        remaining = {"project_id": "other-job", "source_path": JOB_PAYLOAD["source_path"]}
+        prefs = UIPrefs()
+        prefs.apps["pdomain-ocr-simple-gui"] = {
+            "default_engine": "tesseract",
+            "recent_projects": [{"project_id": project_id}, remaining],
+        }
+        adapter = MagicMock()
+        adapter.read.return_value = prefs
+        if prefs_write_fails:
+            adapter.write_app.side_effect = OSError("prefs unavailable")
+        monkeypatch.setattr(app_mod, "_prefs_adapter", adapter)
+
         del_resp = await async_client.delete(f"/api/jobs/{project_id}")
         assert del_resp.status_code == 200
         get_resp = await async_client.get(f"/api/jobs/{project_id}")
         assert get_resp.status_code == 404
+        adapter.write_app.assert_called_once()
+        app_id, stored = adapter.write_app.call_args.args
+        assert app_id == "pdomain-ocr-simple-gui"
+        assert stored["recent_projects"] == [remaining]
+        assert stored["default_engine"] == "tesseract"
 
     async def test_delete_missing_is_204(self, async_client: AsyncClient) -> None:
         resp = await async_client.delete("/api/jobs/does-not-exist")
@@ -1151,13 +1178,12 @@ class TestListJobsNoFiltering:
         assert real_id in ids
         assert test_id in ids
 
-    async def test_add_to_recent_projects_records_any_job(self, projects_root: Path, monkeypatch) -> None:
-        """_add_to_recent_projects writes the job to prefs regardless of its id."""
+    async def test_add_to_recent_projects_records_any_job(self) -> None:
+        """add_recent_project writes the job to prefs regardless of its id."""
         from unittest.mock import MagicMock
 
         from pdomain_ops.suite.types import UIPrefs
 
-        import pdomain_ocr_simple_gui.app as app_mod
         from pdomain_ocr_simple_gui._testjobs import TEST_JOB_PREFIX
 
         ui_prefs = UIPrefs()
@@ -1165,7 +1191,6 @@ class TestListJobsNoFiltering:
         mock_adapter = MagicMock()
         mock_adapter.read.return_value = ui_prefs
         mock_adapter.write_app.return_value = None
-        monkeypatch.setattr(app_mod, "_prefs_adapter", mock_adapter)
 
         from datetime import UTC, datetime
 
@@ -1191,9 +1216,9 @@ class TestListJobsNoFiltering:
             pages=[],
         )
 
-        from pdomain_ocr_simple_gui.routes.jobs import _add_to_recent_projects
+        from pdomain_ocr_simple_gui.recent_projects import add_recent_project
 
-        await _add_to_recent_projects(spec, status)
+        await add_recent_project(lambda: mock_adapter, spec, status)
 
         recorded_ids: list[str] = []
         for call in mock_adapter.write_app.call_args_list:

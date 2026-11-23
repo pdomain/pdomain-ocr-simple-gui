@@ -28,6 +28,7 @@ key public surface (types, functions, hooks). Derived from current source.
 | `job_creation.py` | Validate job inputs and prepare the source, output, and project spec | `CreateJobRequest`, `prepare_job()` |
 | `job_service.py` | Per-project OCR reservations, batch limits, and run scheduling | `JobService.create_job()`, `rerun_job()`, `rerun_page()` |
 | `job_status.py` | Apply the lifecycle statechart and record batch and page progress in project storage | `queued_status()`, `start_batch()`, `update_page_result()`, `finish_batch()` |
+| `recent_projects.py` | Record queued projects and remove deleted projects from app preferences | `add_recent_project()`, `remove_recent_project()` |
 | `pipeline.py` | Image collection, batch OCR, and shared page processing | `collect_images()`, `run_project()`, `process_ocr_page()`, `extract_words()`, `OCRDispatcher` (Protocol) |
 | `layout_pass.py` | PP-DocLayout-Plus-L detection on the upright page, passed to `Page.reorganize_page` (word dropping off) | `reorganize_ocr_page()`, `LayoutSession`, `load_layout_detector()`, `detect_page_layout()` |
 | `__main__.py` | CLI entry point — `pdomain-ocr-simple-gui [--port N] [--host H]`; registers with the suite through `bootstrap_spa()` before `uvicorn.run()` | `main()` |

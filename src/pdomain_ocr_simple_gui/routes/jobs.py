@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import uuid
 from functools import partial
@@ -11,10 +10,10 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import Response
 
 from pdomain_ocr_simple_gui.auth import require_token
-from pdomain_ocr_simple_gui.constants import APP_ID as _APP_ID
 from pdomain_ocr_simple_gui.job_creation import CreateJobRequest, prepare_job
-from pdomain_ocr_simple_gui.models import AppPrefs, ProjectSpec, ProjectStatus
+from pdomain_ocr_simple_gui.models import ProjectStatus
 from pdomain_ocr_simple_gui.output import artifacts
+from pdomain_ocr_simple_gui.recent_projects import add_recent_project, remove_recent_project
 from pdomain_ocr_simple_gui.routes.job_context import (
     JobServiceDependency,
     batch_stop_requested,
@@ -51,13 +50,15 @@ async def create_job(
     is controlled by the output field (OutputConfig); when absent, output_dir
     is used directly for backward compatibility.
     """
+    from pdomain_ocr_simple_gui.app import get_prefs_adapter
+
     project_id = str(uuid.uuid4())
 
     with job_http_errors():
         await jobs.create_job(
             project_id,
             prepare=partial(prepare_job, project_id, body),
-            on_queued=_add_to_recent_projects,
+            on_queued=partial(add_recent_project, get_prefs_adapter),
             schedule=background_tasks.add_task,
             stop_requested=batch_stop_requested(request),
         )
@@ -95,6 +96,7 @@ async def get_job(project_id: str) -> ProjectStatus:
 @router.delete("/{project_id}", response_class=Response, dependencies=[Depends(require_token)])
 async def delete_job(project_id: str) -> Response:
     """Delete the project, its managed output, and its job metadata."""
+    from pdomain_ocr_simple_gui.app import get_prefs_adapter
     from pdomain_ocr_simple_gui.storage import get_project_dir
 
     try:
@@ -121,8 +123,7 @@ async def delete_job(project_id: str) -> Response:
             extra={"context": f"project_id={project_id!r}"},
         )
 
-    # Remove from recent_projects in prefs (best-effort)
-    await _remove_from_recent_projects(project_id)
+    await remove_recent_project(get_prefs_adapter, project_id)
     delete_project(project_id)
     artifacts.remove_job_outputs(project_id, output_dir, output_mode)
     return Response(status_code=200, content='{"status": "deleted"}', media_type="application/json")
@@ -152,70 +153,3 @@ async def rerun_job(
             stop_requested=batch_stop_requested(request),
         )
     return {"project_id": project_id, "state": status.state}
-
-
-async def _remove_from_recent_projects(project_id: str) -> None:
-    """Remove project_id from prefs recent_projects (best-effort, no-op on error).
-
-    Uses asyncio.to_thread for the blocking filelock operations so the
-    asyncio event loop is not stalled while the prefs lock is held.
-    """
-    try:
-        from pdomain_ocr_simple_gui.app import get_prefs_adapter
-
-        adapter = get_prefs_adapter()
-        if adapter is None:
-            return
-        prefs_data = await asyncio.to_thread(adapter.read)
-        raw = prefs_data.apps.get(_APP_ID, {})
-        prefs = AppPrefs.model_validate(raw) if raw else AppPrefs()
-        prefs.recent_projects = [p for p in prefs.recent_projects if p.get("project_id") != project_id]
-        await asyncio.to_thread(adapter.write_app, _APP_ID, prefs.model_dump())
-    except Exception:  # recent-projects prefs update is best-effort
-        logger.exception(
-            "Failed to remove project from recent-projects prefs",
-            extra={"context": f"project_id={project_id!r}"},
-        )
-
-
-async def _add_to_recent_projects(spec: ProjectSpec, status: ProjectStatus) -> None:
-    """Add a created project to prefs recent_projects (best-effort, no-op on error).
-
-    Uses asyncio.to_thread for the blocking filelock operations so the
-    asyncio event loop is not stalled while the prefs lock is held.
-    """
-    try:
-        from pdomain_ocr_simple_gui.app import get_prefs_adapter
-
-        adapter = get_prefs_adapter()
-        if adapter is None:
-            return
-
-        prefs_data = await asyncio.to_thread(adapter.read)
-        raw = prefs_data.apps.get(_APP_ID, {})
-        prefs = AppPrefs.model_validate(raw) if raw else AppPrefs()
-        entry: dict[str, object] = {
-            "project_id": spec.project_id,
-            "name": spec.name,
-            "source_path": spec.source_path,
-            "output_dir": spec.output_dir,
-            "last_opened_at": spec.last_opened_at.isoformat(),
-            "page_count": status.page_count,
-            "engine": spec.engine,
-            "status": status.state,
-        }
-        prefs.recent_projects = [
-            entry,
-            *[
-                project
-                for project in prefs.recent_projects
-                if project.get("project_id") != spec.project_id
-                and project.get("source_path") != spec.source_path
-            ],
-        ][:10]
-        await asyncio.to_thread(adapter.write_app, _APP_ID, prefs.model_dump())
-    except Exception:  # recent-projects prefs update is best-effort
-        logger.exception(
-            "Failed to add project to recent-projects prefs",
-            extra={"context": f"project_id={spec.project_id!r}"},
-        )

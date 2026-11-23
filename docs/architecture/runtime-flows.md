@@ -96,7 +96,8 @@ flow:
 7. Transition `new → queued` via `assert_job_transition("new", "queue")`.
 8. Write `project.json` (spec + status) atomically via `write_project()`.
    - **On-disk:** `<projects_root>/{project_id}/project.json` created.
-9. Add the project to `prefs.recent_projects` (best-effort).
+9. Call `add_recent_project()` to record the queued project in preferences.
+   Preference write failures do not stop scheduling.
 10. Schedule the service's batch worker as a FastAPI background task.
 11. Return 202 `{"project_id": "<uuid>"}`.
 
@@ -343,8 +344,8 @@ Both still call this job-level endpoint (whole-job ZIP).
 2. Check if the project dir exists. If not, return 204.
 3. Read `spec.output_dir` from `project.json` and the mode from the output
    metadata before deletion.
-4. `_remove_from_recent_projects(project_id)` — remove from prefs
-   (best-effort).
+4. Call `remove_recent_project()` to remove the entry from preferences.
+   Preference write failures do not stop deletion.
 5. `delete_project(project_id)` — `shutil.rmtree` the canonical project
    dir. **On-disk:** `<projects_root>/{project_id}/` removed.
 6. `remove_job_outputs(project_id, output_dir, output_mode)` removes the
