@@ -103,6 +103,10 @@ key public surface (types, functions, hooks). Derived from current source.
 | `pages/ModelDownloadPage.tsx` | `/jobs/model-download` | Starts or retries model downloads and displays file progress from the app's shared query |
 | `pages/TesseractHelpPage.tsx` | `/help/tesseract` | Tesseract engine installation guide |
 
+- `pages/usePageEditorShortcuts.ts` registers screen-specific keyboard actions.
+- `lib/jobDownloads.ts` defines the ZIP options and URLs shared by the job
+  results screen, page editor toolbar, and download shortcuts.
+
 ### Components
 
 | File | Responsibility |

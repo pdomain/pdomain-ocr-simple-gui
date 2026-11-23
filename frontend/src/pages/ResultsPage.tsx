@@ -17,6 +17,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { Progress, JobStatusPip, Button } from "@pdomain/pdomain-ui/primitives";
 import { useOcrJob } from "../api/useOcrJob";
 import { apiFetch } from "../api/apiFetch";
+import { JOB_DOWNLOAD_OPTIONS, jobDownloadUrl } from "../lib/jobDownloads";
 import { APP_TEST_IDS } from "../lib/testids";
 
 const POLL_INTERVAL_MS = 1000;
@@ -225,33 +226,20 @@ export default function ResultsPage() {
         </div>
       )}
 
-      {/* Task 9: two explicit download buttons replace the checkbox fieldset.
-          Images are always included server-side; the buttons select which
-          supplementary files are added to the zip. */}
       {showDownload && (
         <div className="results-page__download">
-          <Button
-            variant="primary"
-            data-testid="download-images-text"
-            onClick={() => {
-              window.location.assign(
-                `/api/jobs/${id ?? ""}/download?include=text`,
-              );
-            }}
-          >
-            Download (images + text)
-          </Button>
-          <Button
-            variant="primary"
-            data-testid="download-images-text-json"
-            onClick={() => {
-              window.location.assign(
-                `/api/jobs/${id ?? ""}/download?include=${encodeURIComponent("text,json")}`,
-              );
-            }}
-          >
-            Download (images + text + JSON)
-          </Button>
+          {JOB_DOWNLOAD_OPTIONS.map(({ include, label, testId }) => (
+            <Button
+              key={include}
+              variant="primary"
+              data-testid={testId}
+              onClick={() => {
+                window.location.assign(jobDownloadUrl(id ?? "", include));
+              }}
+            >
+              Download ({label})
+            </Button>
+          ))}
         </div>
       )}
 

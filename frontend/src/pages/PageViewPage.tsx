@@ -1,4 +1,3 @@
-import { useEffect, useMemo, useRef } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ArtifactViewer } from "@pdomain/pdomain-ui/stages/PageWorkbench";
 import {
@@ -8,13 +7,14 @@ import {
   StageToolbar,
   KeyCap,
 } from "@pdomain/pdomain-ui/primitives";
-import { useShortcuts, formatShortcut } from "@pdomain/pdomain-ui/hooks";
-import type { ShortcutBinding } from "@pdomain/pdomain-ui/hooks";
+import { formatShortcut } from "@pdomain/pdomain-ui/hooks";
 import { usePageEditor } from "../api/usePageEditor";
+import { JOB_DOWNLOAD_OPTIONS, jobDownloadUrl } from "../lib/jobDownloads";
 import { APP_TEST_IDS } from "../lib/testids";
 import { PageViewerWithZoom } from "../components/PageViewerWithZoom";
 import { useConfig } from "../runtime/configHooks";
 import { engineIsAvailable } from "../runtime/ocrEngines";
+import { usePageEditorShortcuts } from "./usePageEditorShortcuts";
 
 /**
  * KeyButton — Button with an always-visible inline keycap pill after the
@@ -93,138 +93,18 @@ function PageEditor({ id, pageIdx }: { id: string; pageIdx: number }) {
     (jobStatus.state === "queued" || jobStatus.state === "running");
   const showJobProgressMessage = jobInFlight && !!jobStatus.progress_message;
 
-  // ── Keyboard shortcuts ────────────────────────────────────────────────────
-  // Stable bindings: the `when` guards + `handler` functions use refs to read
-  // the latest values without changing the array reference.  This prevents the
-  // ShortcutsContext infinite-loop: allBindings change → re-render → new array
-  // → second useEffect in useShortcuts fires → register again → loop.
-  const shortcutCtxRef = useRef({
+  usePageEditorShortcuts({
+    id,
     pageIdx,
     hasPrev,
     hasNext,
     loading,
     canWrite,
     tesseractAvailable,
-    id,
+    goToPage,
     save,
     rerun,
-    goToPage,
   });
-  // Keep ref current on every render (no extra re-renders caused). Refs must
-  // only be written outside of render (event handlers or effects), so this
-  // runs as an effect with no dependency array rather than inline —
-  // https://react.dev/reference/react/useRef.
-  useEffect(() => {
-    shortcutCtxRef.current = {
-      pageIdx,
-      hasPrev,
-      hasNext,
-      loading,
-      canWrite,
-      tesseractAvailable,
-      id,
-      save,
-      rerun,
-      goToPage,
-    };
-  });
-
-  const bindings = useMemo<ShortcutBinding[]>(
-    () => [
-      // Navigation
-      {
-        keys: "arrowleft",
-        label: "Previous page",
-        group: "Navigation",
-        handler: () =>
-          shortcutCtxRef.current.goToPage(shortcutCtxRef.current.pageIdx - 1),
-        when: () => shortcutCtxRef.current.hasPrev,
-      },
-      {
-        keys: "k",
-        label: "Previous page (alt)",
-        group: "Navigation",
-        handler: () =>
-          shortcutCtxRef.current.goToPage(shortcutCtxRef.current.pageIdx - 1),
-        when: () => shortcutCtxRef.current.hasPrev,
-      },
-      {
-        keys: "arrowright",
-        label: "Next page",
-        group: "Navigation",
-        handler: () =>
-          shortcutCtxRef.current.goToPage(shortcutCtxRef.current.pageIdx + 1),
-        when: () => shortcutCtxRef.current.hasNext,
-      },
-      {
-        keys: "j",
-        label: "Next page (alt)",
-        group: "Navigation",
-        handler: () =>
-          shortcutCtxRef.current.goToPage(shortcutCtxRef.current.pageIdx + 1),
-        when: () => shortcutCtxRef.current.hasNext,
-      },
-      // Editing
-      {
-        keys: "mod+s",
-        label: "Save edits",
-        group: "Editing",
-        handler: () => {
-          shortcutCtxRef.current.save();
-        },
-        when: () => shortcutCtxRef.current.canWrite,
-      },
-      // OCR
-      {
-        keys: "mod+r",
-        label: "Re-run DocTR",
-        group: "OCR",
-        handler: () => {
-          shortcutCtxRef.current.rerun("doctr");
-        },
-        when: () => shortcutCtxRef.current.canWrite,
-      },
-      {
-        keys: "mod+shift+r",
-        label: "Re-run Tesseract",
-        group: "OCR",
-        handler: () => {
-          shortcutCtxRef.current.rerun("tesseract");
-        },
-        when: () =>
-          shortcutCtxRef.current.canWrite &&
-          shortcutCtxRef.current.tesseractAvailable,
-      },
-      // Export — Task 9: two explicit downloads (text; text+JSON).
-      // JSON-only shortcut removed (no corresponding button in the UI).
-      {
-        keys: "mod+shift+t",
-        label: "Download images + text",
-        group: "Export",
-        handler: () => {
-          window.location.href = `/api/jobs/${shortcutCtxRef.current.id ?? ""}/download?include=text`;
-        },
-        when: () => !shortcutCtxRef.current.loading,
-      },
-      {
-        keys: "mod+d",
-        label: "Download images + text + JSON",
-        group: "Export",
-        handler: () => {
-          window.location.href = `/api/jobs/${shortcutCtxRef.current.id ?? ""}/download?include=${encodeURIComponent("text,json")}`;
-        },
-        when: () => !shortcutCtxRef.current.loading,
-      },
-      // Empty deps: the array is created once; handlers use shortcutCtxRef for
-      // latest values. This is intentional — DO NOT add deps here.
-    ],
-    [],
-  );
-
-  // Registers these bindings into the app-level ShortcutsProvider, so the
-  // header ? button's cheatsheet is screen-aware. The provider owns the ?
-  // key + cheatsheet rendering globally.
-  useShortcuts(bindings);
 
   const toolbarContent = (
     <>
@@ -304,33 +184,21 @@ function PageEditor({ id, pageIdx }: { id: string; pageIdx: number }) {
               Re-run Tesseract
             </KeyButton>
           ) : null}
-          {/* Task 9: two explicit download buttons mirror ResultsPage's UI.
-              Keyboard shortcut mod+shift+t fires the text-only download;
-              mod+d fires the text+JSON download. */}
-          <KeyButton
-            shortcutKeys="mod+shift+t"
-            variant="primary"
-            data-testid="download-images-text"
-            onClick={() => {
-              window.location.href = `/api/jobs/${id}/download?include=text`;
-            }}
-            disabled={loading}
-            aria-label="Download images + text"
-          >
-            ⤓ images + text
-          </KeyButton>
-          <KeyButton
-            shortcutKeys="mod+d"
-            variant="primary"
-            data-testid="download-images-text-json"
-            onClick={() => {
-              window.location.href = `/api/jobs/${id}/download?include=${encodeURIComponent("text,json")}`;
-            }}
-            disabled={loading}
-            aria-label="Download images + text + JSON"
-          >
-            ⤓ images + text + JSON
-          </KeyButton>
+          {JOB_DOWNLOAD_OPTIONS.map(({ include, label, shortcut, testId }) => (
+            <KeyButton
+              key={include}
+              shortcutKeys={shortcut}
+              variant="primary"
+              data-testid={testId}
+              onClick={() => {
+                window.location.href = jobDownloadUrl(id, include);
+              }}
+              disabled={loading}
+              aria-label={`Download ${label}`}
+            >
+              ⤓ {label}
+            </KeyButton>
+          ))}
         </>
       }
     />

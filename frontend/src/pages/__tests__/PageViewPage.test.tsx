@@ -1262,15 +1262,44 @@ describe("PageViewPage", () => {
   // Task 9: mirrored download shortcuts — download-images-text / -text-json
   // ---------------------------------------------------------------------------
 
-  it("renders download-images-text and download-images-text-json shortcut buttons", async () => {
-    // Task 9: PageViewPage mirrors ResultsPage's two explicit download buttons.
-    // Testids match the download-images-text / download-images-text-json contract.
-    renderPageView("proj-abc", 0);
-    await waitFor(() => {
-      expect(screen.getByTestId("download-images-text")).toBeInTheDocument();
-    });
-    expect(screen.getByTestId("download-images-text-json")).toBeInTheDocument();
-  });
+  it.each([
+    ["Download images + text", "mod+shift+t", "text"],
+    ["Download images + text + JSON", "mod+d", "text%2Cjson"],
+  ])(
+    "uses the same ZIP URL for %s by button and shortcut",
+    async (label, keys, include) => {
+      const navigateToDownload = vi.fn();
+      const originalLocation = window.location;
+      Object.defineProperty(window, "location", {
+        configurable: true,
+        value: {
+          ...originalLocation,
+          set href(url: string) {
+            navigateToDownload(url);
+          },
+        },
+      });
+      try {
+        renderPageView("proj-abc", 0);
+        const button = await screen.findByRole("button", { name: label });
+        await waitFor(() => expect(button).toBeEnabled());
+        await userEvent.setup().click(button);
+        const binding = shortcutBindings.current.find(
+          (entry) => entry.keys === keys,
+        );
+        if (!binding) throw new Error(`Missing shortcut ${keys}`);
+        expect(binding.when?.()).toBe(true);
+        binding.handler();
+        const url = `/api/jobs/proj-abc/download?include=${include}`;
+        expect(navigateToDownload.mock.calls).toEqual([[url], [url]]);
+      } finally {
+        Object.defineProperty(window, "location", {
+          configurable: true,
+          value: originalLocation,
+        });
+      }
+    },
+  );
 });
 
 describe("PageViewPage — word overlay wiring", () => {
