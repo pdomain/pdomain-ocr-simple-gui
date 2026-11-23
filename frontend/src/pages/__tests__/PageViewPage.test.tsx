@@ -2,10 +2,16 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import React from "react";
-import { render, screen, waitFor, act } from "@testing-library/react";
+import { screen, waitFor, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Routes, Route } from "react-router-dom";
+import { Routes, Route } from "react-router-dom";
 import { ConfigProvider } from "../../runtime/ConfigContext";
+import { renderWithProviders } from "../../test/test-utils";
+
+const initialFetch = globalThis.fetch;
+afterEach(() => {
+  globalThis.fetch = initialFetch;
+});
 
 // ---------------------------------------------------------------------------
 // Mocks shared across all cases
@@ -273,7 +279,10 @@ function makeJobStatus(pageCount = 3, state = "done") {
 function renderPageView(
   projectId = "proj-abc",
   pageIdx = 0,
-  { tesseractAvailable = true }: { tesseractAvailable?: boolean } = {},
+  {
+    tesseractAvailable = true,
+    rerun,
+  }: { tesseractAvailable?: boolean; rerun?: () => Promise<Response> } = {},
 ) {
   const mockFetch = vi
     .fn()
@@ -340,9 +349,10 @@ function renderPageView(
         url.endsWith("/rerun") &&
         opts?.method === "POST"
       ) {
+        if (rerun) return rerun();
         return Promise.resolve({
           ok: true,
-          json: async () => ({ page_idx: pageIdx, state: "done" }),
+          json: async () => ({ page_idx: pageIdx, state: "succeeded" }),
         });
       }
       return Promise.resolve({ ok: false, json: async () => ({}) });
@@ -352,15 +362,7 @@ function renderPageView(
 
   return {
     mockFetch,
-    ...render(
-      <MemoryRouter initialEntries={[`/jobs/${projectId}/pages/${pageIdx}`]}>
-        <ConfigProvider>
-          <Routes>
-            <Route path="/jobs/:id/pages/:idx" element={<PageViewPage />} />
-          </Routes>
-        </ConfigProvider>
-      </MemoryRouter>,
-    ),
+    ...renderWithRoute(projectId, pageIdx),
   };
 }
 
@@ -388,14 +390,13 @@ function stubFetchWithWords(words: unknown[] = []) {
 }
 
 function renderWithRoute(jobId: string, idx: number) {
-  return render(
-    <MemoryRouter initialEntries={[`/jobs/${jobId}/pages/${idx}`]}>
-      <ConfigProvider>
-        <Routes>
-          <Route path="/jobs/:id/pages/:idx" element={<PageViewPage />} />
-        </Routes>
-      </ConfigProvider>
-    </MemoryRouter>,
+  return renderWithProviders(
+    <ConfigProvider>
+      <Routes>
+        <Route path="/jobs/:id/pages/:idx" element={<PageViewPage />} />
+      </Routes>
+    </ConfigProvider>,
+    { route: `/jobs/${jobId}/pages/${idx}` },
   );
 }
 
@@ -673,11 +674,15 @@ describe("PageViewPage", () => {
     });
   });
 
-  it("textarea updates after rerun completes", async () => {
+  it("refreshes text and word boxes when a rerun succeeds", async () => {
     const user = userEvent.setup();
 
-    // Set up fetch to return updated page data after rerun
     let rerunCalled = false;
+    const newWord = {
+      text: "New",
+      bbox: { x: 0, y: 0, w: 0.1, h: 0.08 },
+      confidence: 0.9,
+    };
     const mockFetch = vi
       .fn()
       .mockImplementation((url: string, opts?: RequestInit) => {
@@ -695,13 +700,13 @@ describe("PageViewPage", () => {
           rerunCalled = true;
           return Promise.resolve({
             ok: true,
-            json: async () => ({ page_idx: 0, state: "done" }),
+            json: async () => ({ page_idx: 0, state: "succeeded" }),
           });
         }
         if (url.endsWith("/words")) {
           return Promise.resolve({
             ok: true,
-            json: async () => ({ words: [] }),
+            json: async () => ({ words: rerunCalled ? [newWord] : [] }),
           });
         }
         if (
@@ -735,7 +740,63 @@ describe("PageViewPage", () => {
     await waitFor(() => {
       const textarea = screen.getByRole("textbox") as HTMLTextAreaElement;
       expect(textarea.value).toBe("new rerun text");
+      expect(screen.getByTestId("page-image-canvas")).toHaveAttribute(
+        "data-word-count",
+        "1",
+      );
+      expect(mockToastSuccess).toHaveBeenCalledWith("Re-run complete");
     });
+  });
+
+  it("shows a failed page result as an OCR error and keeps the draft", async () => {
+    const user = userEvent.setup();
+    renderPageView("proj-abc", 0, {
+      rerun: async () =>
+        Response.json({ state: "failed", error: "OCR failed" }),
+    });
+
+    const text = screen.getByRole("textbox", { name: "OCR text" });
+    await waitFor(() => expect(text).toHaveValue("OCR text for page 0"));
+    await user.clear(text);
+    await user.type(text, "My draft");
+    await user.click(screen.getByRole("button", { name: "Re-run with DocTR" }));
+
+    await waitFor(() =>
+      expect(mockToastError).toHaveBeenCalledWith("Re-run failed"),
+    );
+    expect(mockToastSuccess).not.toHaveBeenCalled();
+    expect(text).toHaveValue("My draft");
+  });
+
+  it("keeps the next page's text when a previous page's rerun completes", async () => {
+    const user = userEvent.setup();
+    let completeRerun: (response: Response) => void = () => {
+      throw new Error("Rerun did not start");
+    };
+    const rerun = new Promise<Response>((resolve) => {
+      completeRerun = resolve;
+    });
+    renderPageView("proj-abc", 0, { rerun: () => rerun });
+    const doctr = screen.getByRole("button", { name: "Re-run with DocTR" });
+    await waitFor(() => expect(doctr).toBeEnabled());
+    await user.click(doctr);
+    await waitFor(() => expect(doctr).toBeDisabled());
+    await user.click(screen.getByRole("button", { name: "Next page" }));
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "OCR text" })).toHaveValue(
+        "OCR text for page 1",
+      ),
+    );
+
+    await act(async () => {
+      completeRerun(Response.json({ state: "succeeded" }));
+      await rerun;
+    });
+
+    expect(screen.getByRole("textbox", { name: "OCR text" })).toHaveValue(
+      "OCR text for page 1",
+    );
+    expect(mockToastSuccess).not.toHaveBeenCalled();
   });
 
   it("renders progress_message when job is mid-flight", async () => {
@@ -989,7 +1050,7 @@ describe("PageViewPage", () => {
             resolveRerun = () =>
               resolve({
                 ok: true,
-                json: async () => ({ page_idx: 0, state: "done" }),
+                json: async () => ({ page_idx: 0, state: "succeeded" }),
               });
           });
         }

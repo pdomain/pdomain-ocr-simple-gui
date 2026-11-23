@@ -118,6 +118,7 @@ key public surface (types, functions, hooks). Derived from current source.
 |------|---------------|-------------|
 | `api/apiFetch.ts` | Shared fetch wrapper: reads `localStorage["pdomain.apiToken"]` and attaches `Authorization: Bearer` when set | `apiFetch()` |
 | `api/useOcrJob.ts` | Polls `GET /api/jobs/:id` through pdomain-ui `useLongJob`, maps backend states to `LongJobStatus`, and keeps the raw job data | `useOcrJob()`, `OcrJobData`, `UseOcrJobResult`, `JobFetchError` |
+| `api/usePageEditor.ts` | Loads page data and word boxes by project and page. Owns the draft, save, and rerun. | `usePageEditor()` |
 | `api/config.ts` | Single fetch+parse site for `GET /api/config`, consumed by `ConfigContext` and `jobCreationMachine` | `fetchRuntimeConfig()`, `RuntimeConfig`, `OcrEngineConfig` |
 
 ### Statecharts — `statecharts/`

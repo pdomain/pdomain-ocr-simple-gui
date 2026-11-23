@@ -1,15 +1,6 @@
-// PageViewPage — M5 task #231, M6 task #232
-// Screen 4: two-panel layout — image canvas + editable text
-// Migrated to PageSplitView — issue #254
-// A8: word overlay fetch wired to ArtifactViewer with WordBbox overlays
-// feat/adopt-richer-primitives: replaced PageImageCanvas with ArtifactViewer
-// feat(viewer): keyboard shortcuts + hover tooltips + ? cheatsheet
-
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { toast } from "sonner";
 import { ArtifactViewer } from "@pdomain/pdomain-ui/stages/PageWorkbench";
-import type { WordBbox } from "@pdomain/pdomain-ui/stages/PageWorkbench";
 import {
   Button,
   Textarea,
@@ -19,59 +10,11 @@ import {
 } from "@pdomain/pdomain-ui/primitives";
 import { useShortcuts, formatShortcut } from "@pdomain/pdomain-ui/hooks";
 import type { ShortcutBinding } from "@pdomain/pdomain-ui/hooks";
-import { apiFetch } from "../api/apiFetch";
+import { usePageEditor } from "../api/usePageEditor";
 import { APP_TEST_IDS } from "../lib/testids";
-import {
-  PageViewerWithZoom,
-  type ZoomHandle,
-} from "../components/PageViewerWithZoom";
+import { PageViewerWithZoom } from "../components/PageViewerWithZoom";
 import { useConfig } from "../runtime/configHooks";
 import { engineIsAvailable } from "../runtime/ocrEngines";
-
-interface PageData {
-  page_idx: number;
-  page_name: string;
-  state: string;
-  text: string;
-  width: number;
-  height: number;
-}
-
-interface JobStatus {
-  project_id: string;
-  name: string;
-  state: string;
-  page_count: number;
-  progress_message?: string | null;
-}
-
-/** Normalized word bbox from GET /api/pages/{id}/{idx}/words. */
-interface ApiWordBbox {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-interface ApiWord {
-  text: string;
-  bbox: ApiWordBbox;
-  confidence: number;
-}
-
-/**
- * Convert a normalized-coord bbox {x,y,w,h} (0–1 page-relative) into a
- * WordBbox that ArtifactViewer's WordBboxOverlay expects.
- * bbox is [x, y, w, h] — same normalization, tuple form.
- */
-function apiWordToWordBbox(word: ApiWord, index: number): WordBbox {
-  const { x, y, w, h } = word.bbox;
-  return {
-    id: `w-${index}`,
-    bbox: [x, y, w, h],
-    confidence: word.confidence,
-  };
-}
 
 /**
  * KeyButton — Button with an always-visible inline keycap pill after the
@@ -104,169 +47,44 @@ function KeyButton({
 
 export default function PageViewPage() {
   const { id, idx } = useParams<{ id: string; idx: string }>();
+  const pageIdx = parseInt(idx ?? "0", 10);
+  return (
+    <PageEditor
+      key={`${id ?? ""}|${pageIdx}`}
+      id={id ?? ""}
+      pageIdx={pageIdx}
+    />
+  );
+}
+
+function PageEditor({ id, pageIdx }: { id: string; pageIdx: number }) {
   const navigate = useNavigate();
   const runtimeConfig = useConfig();
   const tesseractAvailable = engineIsAvailable(runtimeConfig, "tesseract");
-
-  const pageIdx = parseInt(idx ?? "0", 10);
-
-  const [pageData, setPageData] = useState<PageData | null>(null);
-  const [jobStatus, setJobStatus] = useState<JobStatus | null>(null);
-  const [text, setText] = useState<string>("");
-  const [loading, setLoading] = useState(true);
-  // Page-fetch failure: "not-found" for a 404 (page/project missing), "error"
-  // for any other non-ok status or a network reject. Drives the dedicated
-  // error blocks (mirrors ResultsPage's results-not-found / results-error).
-  const [fetchError, setFetchError] = useState<"not-found" | "error" | null>(
-    null,
-  );
-  const [saveStatus, setSaveStatus] = useState<"idle" | "saving">("idle");
-  const [rerunStatus, setRerunStatus] = useState<"idle" | "running">("idle");
-  const [wordBboxes, setWordBboxes] = useState<WordBbox[]>([]);
-  const zoomRef = useRef<ZoomHandle | null>(null);
-
-  // Load job status to know total page count
-  useEffect(() => {
-    let cancelled = false;
-    apiFetch(`/api/jobs/${id ?? ""}`)
-      .then(async (res) => {
-        if (!res.ok || cancelled) return;
-        const data = (await res.json()) as JobStatus;
-        if (!cancelled) setJobStatus(data);
-      })
-      .catch(() => {
-        // ignore — pageCount will default to 0, disabling next
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [id]);
-
-  // Reset loading/save/error state whenever the page identity (id + pageIdx)
-  // changes, adjusted during render rather than in an effect — see
-  // https://react.dev/learn/you-might-not-need-an-effect#adjusting-some-state-when-a-prop-changes.
-  // Matches the initial useState defaults, so this is a no-op on mount.
-  const pageKey = `${id ?? ""}|${pageIdx}`;
-  const [prevPageKey, setPrevPageKey] = useState(pageKey);
-  if (pageKey !== prevPageKey) {
-    setPrevPageKey(pageKey);
-    setLoading(true);
-    setSaveStatus("idle");
-    setFetchError(null);
-  }
-
-  // Load page data
-  useEffect(() => {
-    let cancelled = false;
-
-    apiFetch(`/api/pages/${id ?? ""}/${pageIdx}`)
-      .then(async (res) => {
-        if (cancelled) return;
-        if (!res.ok) {
-          // Surface a dedicated error affordance instead of leaving the screen
-          // stuck loading on a blank shell. 404 → "not found"; anything else
-          // (e.g. 400 malformed id, 5xx) → the generic error block.
-          setFetchError(res.status === 404 ? "not-found" : "error");
-          setLoading(false);
-          return;
-        }
-        const data = (await res.json()) as PageData;
-        if (!cancelled) {
-          setPageData(data);
-          setText(data.text ?? "");
-          setLoading(false);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setFetchError("error");
-          setLoading(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [id, pageIdx]);
-
-  // Load word overlays — A8
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await apiFetch(`/api/pages/${id ?? ""}/${pageIdx}/words`);
-        if (!res.ok || cancelled) return;
-        const body = (await res.json()) as { words: ApiWord[] };
-        if (!cancelled) {
-          setWordBboxes(body.words.map((w, i) => apiWordToWordBbox(w, i)));
-        }
-      } catch {
-        // words overlay is non-critical — silently degrade to empty
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [id, pageIdx]);
-
-  async function handleSave() {
-    if (!id) return;
-    setSaveStatus("saving");
-    try {
-      const res = await apiFetch(`/api/pages/${id}/${pageIdx}/text`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
-      });
-      if (res.ok) {
-        toast.success("Saved");
-      } else {
-        toast.error("Save failed");
-      }
-    } catch {
-      toast.error("Save failed");
-    } finally {
-      setSaveStatus("idle");
-    }
-  }
-
-  async function handleRerun(engine: "doctr" | "tesseract") {
-    if (!id) return;
-    setRerunStatus("running");
-    try {
-      const res = await apiFetch(`/api/pages/${id}/${pageIdx}/rerun`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ engine }),
-      });
-      if (res.ok) {
-        // Refetch page data to update textarea
-        const pageRes = await apiFetch(`/api/pages/${id}/${pageIdx}`);
-        if (pageRes.ok) {
-          const data = (await pageRes.json()) as PageData;
-          setPageData(data);
-          setText(data.text ?? "");
-        }
-        toast.success("Re-run complete");
-      } else {
-        toast.error("Re-run failed");
-      }
-    } catch {
-      toast.error("Re-run failed");
-    } finally {
-      setRerunStatus("idle");
-    }
-  }
+  const {
+    pageData,
+    jobStatus,
+    wordBboxes,
+    fetchError,
+    loading,
+    saving,
+    rerunning,
+    canWrite,
+    text,
+    setText,
+    save,
+    rerun,
+  } = usePageEditor(id, pageIdx);
 
   const totalPages = jobStatus?.page_count ?? 0;
   const hasPrev = pageIdx > 0;
   const hasNext = pageIdx < totalPages - 1;
 
   function goToPage(newIdx: number) {
-    navigate(`/jobs/${id ?? ""}/pages/${newIdx}`);
+    navigate(`/jobs/${id}/pages/${newIdx}`);
   }
 
-  const imageSrc = `/api/pages/${id ?? ""}/${pageIdx}/image`;
+  const imageSrc = `/api/pages/${id}/${pageIdx}/image`;
   const pageWidth = pageData?.width ?? 800;
   const pageHeight = pageData?.height ?? 1200;
 
@@ -285,12 +103,11 @@ export default function PageViewPage() {
     hasPrev,
     hasNext,
     loading,
-    saveStatus,
-    rerunStatus,
+    canWrite,
     tesseractAvailable,
     id,
-    handleSave,
-    handleRerun,
+    save,
+    rerun,
     goToPage,
   });
   // Keep ref current on every render (no extra re-renders caused). Refs must
@@ -303,12 +120,11 @@ export default function PageViewPage() {
       hasPrev,
       hasNext,
       loading,
-      saveStatus,
-      rerunStatus,
+      canWrite,
       tesseractAvailable,
       id,
-      handleSave,
-      handleRerun,
+      save,
+      rerun,
       goToPage,
     };
   });
@@ -354,11 +170,9 @@ export default function PageViewPage() {
         label: "Save edits",
         group: "Editing",
         handler: () => {
-          void shortcutCtxRef.current.handleSave();
+          shortcutCtxRef.current.save();
         },
-        when: () =>
-          !shortcutCtxRef.current.loading &&
-          shortcutCtxRef.current.saveStatus === "idle",
+        when: () => shortcutCtxRef.current.canWrite,
       },
       // OCR
       {
@@ -366,22 +180,19 @@ export default function PageViewPage() {
         label: "Re-run DocTR",
         group: "OCR",
         handler: () => {
-          void shortcutCtxRef.current.handleRerun("doctr");
+          shortcutCtxRef.current.rerun("doctr");
         },
-        when: () =>
-          !shortcutCtxRef.current.loading &&
-          shortcutCtxRef.current.rerunStatus === "idle",
+        when: () => shortcutCtxRef.current.canWrite,
       },
       {
         keys: "mod+shift+r",
         label: "Re-run Tesseract",
         group: "OCR",
         handler: () => {
-          void shortcutCtxRef.current.handleRerun("tesseract");
+          shortcutCtxRef.current.rerun("tesseract");
         },
         when: () =>
-          !shortcutCtxRef.current.loading &&
-          shortcutCtxRef.current.rerunStatus === "idle" &&
+          shortcutCtxRef.current.canWrite &&
           shortcutCtxRef.current.tesseractAvailable,
       },
       // Export — Task 9: two explicit downloads (text; text+JSON).
@@ -464,35 +275,29 @@ export default function PageViewPage() {
           <KeyButton
             shortcutKeys="mod+s"
             variant="primary"
-            onClick={() => {
-              void handleSave();
-            }}
-            disabled={saveStatus === "saving" || loading}
+            onClick={save}
+            disabled={!canWrite}
             aria-label="Save edits"
             data-testid={APP_TEST_IDS.pageSaveButton}
           >
-            {saveStatus === "saving" ? "Saving…" : "Save edits"}
+            {saving ? "Saving…" : "Save edits"}
           </KeyButton>
           <KeyButton
             shortcutKeys="mod+r"
             variant="primary"
-            onClick={() => {
-              void handleRerun("doctr");
-            }}
-            disabled={rerunStatus === "running" || loading}
+            onClick={() => rerun("doctr")}
+            disabled={!canWrite}
             aria-label="Re-run with DocTR"
             data-testid={APP_TEST_IDS.pageRerunDoctr}
           >
-            {rerunStatus === "running" ? "Re-running…" : "Re-run DocTR"}
+            {rerunning ? "Re-running…" : "Re-run DocTR"}
           </KeyButton>
           {tesseractAvailable ? (
             <KeyButton
               shortcutKeys="mod+shift+r"
               variant="primary"
-              onClick={() => {
-                void handleRerun("tesseract");
-              }}
-              disabled={rerunStatus === "running" || loading}
+              onClick={() => rerun("tesseract")}
+              disabled={!canWrite}
               aria-label="Re-run with Tesseract"
               data-testid={APP_TEST_IDS.pageRerunTesseract}
             >
@@ -507,7 +312,7 @@ export default function PageViewPage() {
             variant="primary"
             data-testid="download-images-text"
             onClick={() => {
-              window.location.href = `/api/jobs/${id ?? ""}/download?include=text`;
+              window.location.href = `/api/jobs/${id}/download?include=text`;
             }}
             disabled={loading}
             aria-label="Download images + text"
@@ -519,7 +324,7 @@ export default function PageViewPage() {
             variant="primary"
             data-testid="download-images-text-json"
             onClick={() => {
-              window.location.href = `/api/jobs/${id ?? ""}/download?include=${encodeURIComponent("text,json")}`;
+              window.location.href = `/api/jobs/${id}/download?include=${encodeURIComponent("text,json")}`;
             }}
             disabled={loading}
             aria-label="Download images + text + JSON"
@@ -540,11 +345,7 @@ export default function PageViewPage() {
       data-word-count={String(wordBboxes.length)}
       style={{ width: "100%", height: "100%" }}
     >
-      <PageViewerWithZoom
-        ref={zoomRef}
-        pageWidth={pageWidth}
-        pageHeight={pageHeight}
-      >
+      <PageViewerWithZoom pageWidth={pageWidth} pageHeight={pageHeight}>
         <ArtifactViewer
           imageSrc={imageSrc}
           pageWidth={pageWidth}
@@ -566,9 +367,7 @@ export default function PageViewPage() {
       {editorToolbar}
       <Textarea
         value={text}
-        onChange={(e: ChangeEvent<HTMLTextAreaElement>) =>
-          setText(e.target.value)
-        }
+        onChange={(e) => setText(e.target.value)}
         disabled={loading}
         aria-label="OCR text"
         data-testid="ocr-text"
@@ -593,10 +392,7 @@ export default function PageViewPage() {
             className="page-view-page__error"
           >
             <p>Page not found. It may have been deleted or never existed.</p>
-            <Button
-              variant="ghost"
-              onClick={() => navigate(`/jobs/${id ?? ""}`)}
-            >
+            <Button variant="ghost" onClick={() => navigate(`/jobs/${id}`)}>
               Back to job
             </Button>
           </div>
