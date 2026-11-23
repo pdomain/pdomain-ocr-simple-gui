@@ -15,10 +15,18 @@ consumer that validates `pdomain-ops`' `LocalStageDispatcher`.
 
 Contributors and coding agents must start with [AGENTS.md](AGENTS.md).
 
-The app runs as a local web server and **opens your default browser automatically**
-on launch. No native window or Qt library is required.
+The app runs a local web server. On macOS, the AppKit installer adds an application
+that opens in its own window. The terminal launcher can still open the default browser.
 
 ## Install
+
+### macOS on Apple silicon
+
+If you have the macOS installer ZIP, extract it and open **Install OCR Simple GUI**.
+Review the storage paths and choose whether to download models and check for updates.
+When setup finishes, open **OCR Simple GUI** from Applications. Setup also installs
+**Uninstall OCR Simple GUI**, which keeps data and models by default.
+See the [macOS cleanup runbook](docs/runbooks/macos-cleanup.md) for manual recovery.
 
 ### Tier 1 — curl one-liner (easiest, Linux x86\_64)
 
@@ -93,7 +101,7 @@ Set `PD_SIMPLE_GUI_INSTALL_PYTHON` to choose another supported Python version.
 CUDA detection selects the matching PyTorch build. The installer does not
 install the NVIDIA driver or CuPy. Without a driver it installs CPU PyTorch
 and prints the driver steps. Linux and Windows install windows have a
-**GPU setup guide** button. The macOS confirm dialog has **GPU guide**.
+**GPU setup guide** button. On Apple silicon, the app uses Metal when available.
 The steps are in [NVIDIA GPU setup](docs/usage/nvidia-gpu-setup.md).
 In PowerShell, `$env:CUDA_VERSION` overrides CUDA detection in that same
 window. `install.sh` and the desktop wizard only read `nvidia-smi`.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
@@ -63,6 +64,23 @@ def test_location_report_finds_launcher_beside_tool_python(
         response = client.get("/api/locations")
     assert response.status_code == 200
     assert response.json()["installation"]["desktop_launcher"] == str(target)
+
+
+def test_location_report_reads_the_mac_application_from_the_install_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _ = _installed_environment(tmp_path, monkeypatch, platform="darwin")
+    home = tmp_path / "home"
+    app = home / "Applications/OCR Simple GUI.app"
+    app.mkdir(parents=True)
+    receipt = home / ".local/share/pdomain-ocr-simple-gui/installation-manifest.json"
+    receipt.parent.mkdir(parents=True)
+    _ = receipt.write_text(json.dumps({"desktop_entries": [str(app)]}))
+    with TestClient(create_app()) as client:
+        response = client.get("/api/locations")
+
+    assert response.status_code == 200
+    assert response.json()["installation"]["desktop_application"] == str(app)
 
 
 @pytest.mark.parametrize("kind", ["missing", "nonexecutable", "directory"])

@@ -252,9 +252,9 @@ def test_installation_guard_protects_recursively_removed_macos_bundles(
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(sys, "prefix", str(tmp_path / "runtime"))
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
-    target = tmp_path / "home/Applications" / bundle
-    assert is_within_installation(target / "saved-scans")
-    assert not is_within_installation(target.parent)
+    for applications in (tmp_path / "home/Applications", Path("/Applications")):
+        assert is_within_installation(applications / bundle / "saved-scans")
+        assert not is_within_installation(applications)
 
 
 def test_new_configured_data_root_cannot_enter_the_runtime(

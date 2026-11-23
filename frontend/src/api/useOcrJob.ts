@@ -5,12 +5,8 @@
  *
  * The backend can receive the canonical pd-suite JobState enum:
  *   queued | running | succeeded | failed | cancelled
- * This app's backend statechart never sends `cancelled` — the unreachable
- * `cancel` transition was stripped (ocr-container-meta#395). The value stays
- * in the wire type only for compatibility with the shared
- * `@pdomain/pdomain-ui` `JobState` type, so this frontend can still parse a
- * `cancelled` state without a runtime error if it ever appears. That is a
- * schema-compatibility guard, not license to re-add a cancel transition.
+ * The desktop Quit dialog can stop jobs at a batch boundary, which sets
+ * the backend state to `cancelled`.
  *
  * useLongJob (from @pdomain/pdomain-ui/stores) expects its own internal
  * LongJobStatus enum:

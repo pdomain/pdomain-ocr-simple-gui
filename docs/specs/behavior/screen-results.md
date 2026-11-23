@@ -99,9 +99,8 @@ ResultsPage reads/writes across the same locations HomePage documents (see
   - **5xx / network** → swallowed: the pollFn returns a non-terminal status so
     `useLongJob` **keeps polling**; `useOcrJob` sets `transientError` (a
     non-fatal "retrying…" banner), cleared on the next successful poll.
-- There is no cancel path: the backend has no cancel endpoint, and
-  `useOcrJob` does not expose `useLongJob`'s `cancel()` (stripped with the
-  unreachable cancel transition, ocr-container-meta#395).
+- Results has no per-job cancel control. The desktop Quit dialog can stop
+  active OCR jobs between batches and save completed results.
 
 ### B-RESULTS-001 — Job page loads and shows name + status pip
 

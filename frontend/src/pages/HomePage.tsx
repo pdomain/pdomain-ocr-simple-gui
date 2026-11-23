@@ -1,5 +1,6 @@
 // HomePage renders the source-selection and job-configuration flow from the
 // jobCreationMachine runtime statechart.
+import { ModelDownload } from "./ModelDownloadPage";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMachine } from "@xstate/react";
 import { useQuery } from "@tanstack/react-query";
@@ -8,6 +9,7 @@ import { SourcePicker } from "../components/SourcePicker";
 import { RecentProjectsList } from "../components/RecentProjectsList";
 import { JobConfigInline } from "../components/JobConfigInline";
 import { apiFetch } from "../api/apiFetch";
+import type { ModelDownloadStatus } from "../api/modelDownload";
 import { APP_TEST_IDS } from "../lib/testids";
 import { jobCreationMachine } from "../statecharts/jobCreationMachine";
 import type { JobForm } from "../statecharts/jobCreationTypes";
@@ -54,7 +56,11 @@ function recentSourcePathsFromPrefs(prefs: PrefsResponse | null): string[] {
   return Array.from(new Set(paths ?? [])).slice(0, 5);
 }
 
-export function HomePage() {
+export function HomePage({
+  modelDownload,
+}: {
+  readonly modelDownload: ModelDownloadStatus;
+}) {
   const [snapshot, send] = useMachine(jobCreationMachine);
   const [sourcePickerResetToken, setSourcePickerResetToken] = useState(0);
   const navigate = useNavigate();
@@ -115,50 +121,14 @@ export function HomePage() {
     }
   }, [navigate, snapshot]);
 
-  // The model files are separate from the OCR engine import. Open the download
-  // job as soon as the cache check says they are missing, including while the
-  // engines are still starting.
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const response = await apiFetch("/api/models/cache");
-        if (!response.ok || cancelled) return;
-        const body: unknown = await response.json();
-        if (
-          typeof body === "object" &&
-          body !== null &&
-          "cached" in body &&
-          body.cached === false &&
-          !cancelled
-        ) {
-          let finished = false;
-          try {
-            const download = await apiFetch("/api/models/download");
-            if (cancelled) return;
-            if (download.ok) {
-              const job: unknown = await download.json();
-              finished =
-                typeof job === "object" &&
-                job !== null &&
-                "state" in job &&
-                job.state === "succeeded";
-            }
-          } catch {
-            finished = false;
-          }
-          if (!cancelled && !finished) {
-            navigate("/jobs/model-download", { replace: true });
-          }
-        }
-      } catch {
-        // Leave the home page in place when the cache check cannot be read.
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [navigate]);
+  const resumeAfterModels = useCallback(
+    () => send({ type: "MODELS_READY" }),
+    [send],
+  );
+  const leaveModelPreflight = useCallback(
+    () => send({ type: "CANCEL_MODEL_PREFLIGHT" }),
+    [send],
+  );
 
   // B-SHELL-013: Register a home-route keyboard shortcut so the cheatsheet
   // is not empty when the user opens it from the home page.
@@ -203,6 +173,16 @@ export function HomePage() {
   }
 
   if (profile === null || config === null) return <LoadingConfig />;
+
+  if (snapshot.matches("downloadingModels")) {
+    return (
+      <ModelDownload
+        status={modelDownload}
+        onReady={resumeAfterModels}
+        onBack={leaveModelPreflight}
+      />
+    );
+  }
 
   const mode = config.mode;
   const uploading = snapshot.matches("uploading");

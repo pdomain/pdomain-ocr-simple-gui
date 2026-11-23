@@ -39,7 +39,7 @@ of remaining work.
 - Plans: [one-click desktop implementation](plans/2026-11-15-one-click-desktop.md), [desktop updates](plans/2026-11-20-desktop-updates.md), and [draft full-book Four Men demo sequence and deferred checks](plans/2026-11-14-four-men-demo-sequence.md).
 - Decisions: [jobs location](decisions/2026-06-04-jobs-location-setting.md) and [preserved runtime boundaries](decisions/2026-07-13-preserved-runtime-boundaries.md).
 - Process: [lint deviations](process/lint-deviations.md), [local development](process/local-dev.md), and [writing style](process/writing-style.md).
-- Runbooks: [installation](runbooks/install.md), [CUDA setup](runbooks/cuda-setup.md), [release](runbooks/release.md), and [Windows acceptance](runbooks/windows-acceptance.md).
+- Runbooks: [Linux installation](runbooks/install.md), [macOS cleanup](runbooks/macos-cleanup.md), [CUDA setup](runbooks/cuda-setup.md), [release](runbooks/release.md), and [Windows acceptance](runbooks/windows-acceptance.md).
 - Designs: [one-click desktop, awaiting full platform acceptance](specs/2026-11-15-one-click-desktop.md) and [unbuilt download model](specs/2026-05-29-download-model.md).
 - Living screen contracts, read by `scripts/behavior_coverage.py`: [behavior-spec index](specs/behavior/README.md), [coverage](specs/behavior/coverage.md), [flows](specs/behavior/flows.md), [app shell](specs/behavior/screen-app-shell.md), [home](specs/behavior/screen-home.md), [page view](specs/behavior/screen-page-view.md), and [results](specs/behavior/screen-results.md).
 

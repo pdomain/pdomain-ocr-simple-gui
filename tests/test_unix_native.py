@@ -256,10 +256,15 @@ async def test_uninstall_retries_finalization_after_tool_was_removed(
         await native.uninstall(lambda _: None)
     assert manifest.exists()
     assert wrapper.exists()
+    state_path = wrapper.parent / "removal-state.json"
+    state = native.decode_object(state_path.read_text())
+    state["registry_consent"] = {"uv": "a" * 64}
+    native.save_removal_state(state_path, state)
     fail_finalize = False
     messages: list[str] = []
     await native.uninstall(messages.append)
     assert not any("private-finalization-token" in message for message in messages)
+    assert any("Registry claims and files were kept" in message for message in messages)
     assert sum("--prepare" in command for command in commands) == 1
     assert sum("uninstall" in command for command in commands) == 1
     assert all("--keep-suite" in command for command in commands if "--execute-plan" in command)
@@ -690,13 +695,117 @@ async def test_preexisting_uv_and_python_remain_even_when_selected(
     from installer.unix import native
 
     uv = tmp_path / "uv"
-    uv.touch()
+    uv.touch(mode=0o755)
+    python = tmp_path / "python"
+    python.touch()
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(native, "uv_executable", lambda: str(uv))
+
+    async def unexpected_command(command: list[str], output: Callable[[str], None] | None) -> str:
+        del output
+        pytest.fail(f"Unexpected preexisting runtime command: {command}")
+
+    monkeypatch.setattr(native, "execute", unexpected_command)
+    manifest: dict[str, native.JSONValue] = {
+        "components": {
+            key: {"path": str(path), "identity": native._file_identity(path), "installed_by_app": False}
+            for key, path in (("uv", uv), ("python", python))
+        }
+    }
     messages: list[str] = []
-    await native._remove_dependencies({}, tmp_path / "tools", frozenset({"uv", "python"}), messages.append)
+    await native._remove_dependencies(
+        manifest, tmp_path / "tools", frozenset({"uv", "python"}), messages.append
+    )
     assert uv.is_file()
+    assert python.is_file()
     assert len(messages) == 2
     assert all("could not verify ownership" in message for message in messages)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("shared", [False, True])
+async def test_native_preview_offers_only_owned_uv_and_python_when_tools_are_absent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shared: bool
+) -> None:
+    import json
+
+    from installer.unix import native
+
+    uv = tmp_path / "uv"
+    uv.touch(mode=0o755)
+    uvx = tmp_path / "uvx"
+    uvx.touch()
+    key = "cpython-3.13.14-macos-aarch64-none"
+    root = tmp_path / "python"
+    managed_python = root / key / "bin/python3"
+    managed_python.parent.mkdir(parents=True)
+    managed_python.touch()
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    if shared:
+        (tools / "pdomain-ocr-cli").mkdir()
+    cache = tmp_path / "cache"
+
+    async def query(command: list[str], output: Callable[[str], None] | None) -> str:
+        del output
+        assert command[0] == str(uv)
+        if command[1:3] == ["python", "list"]:
+            return json.dumps([{"key": key, "path": str(managed_python)}])
+        if command[1:3] == ["python", "dir"]:
+            return str(root)
+        if command[1:3] == ["cache", "dir"]:
+            return str(cache)
+        pytest.fail(f"Unexpected read command {command}")
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(native, "execute", query)
+    monkeypatch.setattr(native, "uv_executable", lambda: pytest.fail("Expected the receipt's uv"))
+    manifest: dict[str, native.JSONValue] = {
+        "components": {
+            "uv": {"path": str(uv), "identity": native._file_identity(uv), "installed_by_app": True},
+            "uvx": {"path": str(uvx), "identity": native._file_identity(uvx), "installed_by_app": False},
+            "python": {
+                "path": str(managed_python),
+                "identity": native._file_identity(managed_python),
+                "key": key,
+                "root": str(root),
+                "installed_by_app": True,
+            },
+        }
+    }
+    messages: list[str] = []
+    await native._show_dependency_removal_preview(manifest, tools, messages.append)
+    preview = "".join(messages)
+    assert f"Retained shared uv cache: {cache}" in preview
+    assert ("OCR_SETUP_REMOVE_OPTION uv" in preview) is not shared
+    assert ("OCR_SETUP_REMOVE_OPTION python" in preview) is not shared
+    if not shared:
+        assert f"Managed Python (optional): {root / key}" in preview
+        assert f"uv (optional): {uv}" in preview
+    assert "uvx (with uv)" not in preview
+
+    await native._remove_dependencies(manifest, tools, frozenset({"uv"}), messages.append)
+    assert uv.is_file() is shared
+    assert uvx.is_file()
+    assert managed_python.is_file()
+
+
+@pytest.mark.parametrize("kind", ["empty-lock", "symlink", "directory", "nonempty", "unknown"])
+def test_shared_tool_detection_ignores_only_the_empty_cli_lock(tmp_path: Path, kind: str) -> None:
+    from installer.unix import native
+
+    lock = tmp_path / ".pdomain-ocr-cli.in-use.lock"
+    if kind == "empty-lock":
+        lock.touch()
+    elif kind == "symlink":
+        lock.symlink_to(tmp_path / "missing")
+    elif kind == "directory":
+        lock.mkdir()
+    elif kind == "nonempty":
+        _ = lock.write_text("not the regular empty marker")
+    else:
+        (tmp_path / ".unknown.lock").touch()
+    assert native._other_uv_tools(tmp_path) is (kind != "empty-lock")
 
 
 def test_remove_data_preserves_unselected_model_cache_below_data_root(tmp_path: Path) -> None:
@@ -765,3 +874,282 @@ async def test_selected_managed_python_uses_exact_inventory_key(
     if clean_cache:
         expected.extend([[str(uv), "cache", "dir"], [str(uv), "cache", "clean", "--cache-dir", str(cache)]])
     assert commands[-len(expected) :] == expected
+
+
+def test_macos_appkit_bundle_records_launcher_and_retained_uninstaller(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import plistlib
+
+    command = tmp_path / "pdomain-ocr-simple-gui-desktop"
+    command.touch(mode=0o755)
+    wrapper = tmp_path / "native.py"
+    window = tmp_path / "OCRWindow"
+    setup = tmp_path / "Setup"
+    _ = window.write_bytes(b"native OCR window")
+    _ = setup.write_bytes(b"native removal window")
+    window.chmod(0o755)
+    setup.chmod(0o755)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr("installer.unix.native.retained_base_python", lambda: "/owned/base/python")
+
+    application, removal = install_entries(
+        tmp_path, command, wrapper, mac_setup_executable=setup, mac_window_executable=window
+    )
+    read_plist: Callable[..., dict[str, object]] = plistlib.load
+    with (application / "Contents/Info.plist").open("rb") as stream:
+        assert read_plist(stream)["OCRDesktopCommand"] == [str(command)]
+    with (removal / "Contents/Info.plist").open("rb") as stream:
+        assert read_plist(stream)["OCRRemovalCommand"] == ["/owned/base/python", str(wrapper)]
+    assert (application / "Contents/MacOS/launch").read_bytes() == window.read_bytes()
+    assert (removal / "Contents/MacOS/launch").read_bytes() == setup.read_bytes()
+
+
+def test_macos_window_cleanup_keeps_data_used_by_another_installation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from installer.unix.native import _mac_window_data
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    app_name = "OCR Simple GUI.app"
+    user_app = tmp_path / "Applications" / app_name
+    system_app = Path("/Applications") / app_name
+    web_store = tmp_path / "Library/WebKit/org.pdomain.ocr-simple-gui"
+    existing = {user_app, web_store}
+    monkeypatch.setattr("installer.unix.native._entry_present", existing.__contains__)
+    assert _mac_window_data({"desktop_entries": [str(user_app)]}) == ([web_store], [])
+    existing.add(system_app)
+    assert _mac_window_data({"desktop_entries": [str(user_app)]}) == ([], [web_store])
+    assert _mac_window_data({"desktop_entries": [str(user_app), str(system_app)]}) == ([web_store], [])
+
+
+def test_macos_claims_only_recorded_tools_and_releases_after_uv_success(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("pdomain_ops.suite.python_components")
+    from pdomain_ops.suite.component_files import ComponentFile
+    from pdomain_ops.suite.components import ComponentRegistry
+    from pdomain_ops.suite.python_components import ManagedPython
+
+    from installer.unix.native import APP, NativeCommandError, claim_shared_tools, release_shared_tools
+
+    monkeypatch.setenv("PD_SUITE_DATA_DIR", str(tmp_path / "suite"))
+    tool_dir = tmp_path / "tools"
+    monkeypatch.setenv("UV_TOOL_DIR", str(tool_dir))
+    registry = ComponentRegistry()
+    uv = tmp_path / "uv"
+    uv_file = ComponentFile(uv)
+    root = tmp_path / "python"
+    key = "cpython-3.13.18-macos-aarch64-none"
+    base = root / key / "bin/python3.13"
+    base.parent.mkdir(parents=True)
+    base.touch()
+    monkeypatch.setattr("installer.unix.native.retained_base_python", lambda: str(base))
+    failure = tmp_path / "fail-uv"
+    failure.touch()
+    keep_environment = tmp_path / "keep-tool"
+    environment = tool_dir / APP
+    cli = "pdomain-ocr-cli"
+    untracked_uv = tmp_path / "untracked-uv"
+    untracked_uv.touch()
+    claim_shared_tools(untracked_uv, root)
+    assert registry.list() == ()
+
+    def install_uv() -> None:
+        _ = uv.write_text(
+            f"#!/bin/sh\n"
+            f"if [ -e '{failure}' ]; then exit 1; fi\n"
+            f"if [ ! -e '{keep_environment}' ]; then rmdir '{environment}'; fi\n"
+        )
+        uv.chmod(0o755)
+
+    assert registry.acquire(
+        "uv", uv_file.identity, cli, "installer", probe=uv_file.fingerprint, install=install_uv
+    )
+    claim_shared_tools(uv, root)
+    assert [(row.kind, set(row.claims)) for row in registry.list()] == [("uv", {cli, APP})]
+
+    _ = (root / key).rename(tmp_path / "preexisting-python")
+    python = ManagedPython(root, key, base)
+
+    def install_python() -> None:
+        base.parent.mkdir(parents=True)
+        base.touch()
+
+    assert registry.acquire(
+        "python", python.identity, cli, "installer", probe=python.fingerprint, install=install_python
+    )
+    claim_shared_tools(uv, root)
+    assert all(set(row.claims) == {cli, APP} for row in registry.list())
+
+    with pytest.raises(NativeCommandError):
+        release_shared_tools(uv)
+    assert all(set(row.claims) == {cli, APP} for row in registry.list())
+
+    failure.unlink()
+    environment.mkdir(parents=True)
+    keep_environment.touch()
+    with pytest.raises(RuntimeError, match="remains after uv removal"):
+        release_shared_tools(uv)
+    assert all(set(row.claims) == {cli, APP} for row in registry.list())
+    keep_environment.unlink()
+    release_shared_tools(uv)
+    assert not environment.exists()
+    assert all(row.claims == (cli,) for row in registry.list())
+    assert uv.exists() and base.exists()
+
+
+def test_registry_cleanup_runs_after_tool_removal_and_finalizer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from installer.unix import native
+
+    tool_dir = tmp_path / "tools"
+    environment = tool_dir / native.APP
+    environment.mkdir(parents=True)
+    monkeypatch.setenv("UV_TOOL_DIR", str(tool_dir))
+    state = tmp_path / "removal-state.json"
+    native.save_removal_state(
+        state,
+        {
+            "base_python": str(tmp_path / "python"),
+            "finalize_script": str(tmp_path / "finalizer"),
+            "plan_path": str(tmp_path / "plan"),
+        },
+    )
+    events: list[str] = []
+
+    async def execute(command: list[str], _output: Callable[[str], None] | None) -> str:
+        if command[1:3] == ["tool", "uninstall"]:
+            events.append("uv")
+            environment.rmdir()
+        else:
+            assert not environment.exists()
+            events.append("finalizer")
+        return ""
+
+    class Registry:
+        def release(
+            self, app: str, *, uninstall: Callable[[], object], cleanup: Callable[[], object]
+        ) -> None:
+            assert app == native.APP
+            _ = uninstall()
+            _ = cleanup()
+            events.append("release")
+
+    class Cleanup:
+        registry = Registry()
+        scope_safe = True
+
+        def prepare(self, tokens: dict[str, str]) -> Callable[[], None]:
+            assert tokens == {"python": "accepted-token"}
+            events.append("validate")
+            return self.remove
+
+        def remove(self) -> None:
+            assert native.decode_object(state.read_text())["finalizer_completed"] is True
+            events.append("python")
+
+    monkeypatch.setattr(native, "execute", execute)
+    monkeypatch.setattr(native, "_shared_cleanup", lambda _uv: Cleanup())
+    native.release_shared_tools(tmp_path / "uv", {"python": "accepted-token"}, state)
+    assert events == ["validate", "uv", "finalizer", "python", "release"]
+
+
+@pytest.mark.asyncio
+async def test_shared_cleanup_preview_lists_exact_options_without_legacy_flags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from installer.unix import native
+
+    tool_dir = tmp_path / "tools"
+    bin_dir = tmp_path / "bin"
+    python = tool_dir / native.APP / "bin/python"
+    python.parent.mkdir(parents=True)
+    python.touch()
+    manifest = tmp_path / "installation-manifest.json"
+    native.save_removal_state(manifest, {"uv_tool_dir": str(tool_dir), "uv_tool_bin_dir": str(bin_dir)})
+    monkeypatch.setattr(native, "installation_manifest", lambda: manifest)
+    monkeypatch.setattr(native, "_installed_uv", lambda _manifest: str(bin_dir / "uv"))
+    monkeypatch.setattr(sys, "platform", "darwin")
+    token = "a" * 64
+
+    async def execute(command: list[str], _output: Callable[[str], None] | None) -> str:
+        if "--registry-paths" in command:
+            return '{"paths":[],"exact_cleanup":true}'
+        if "--registry-preview" in command:
+            assert os.environ["UV_TOOL_DIR"] == str(tool_dir)
+            assert os.environ["UV_TOOL_BIN_DIR"] == str(bin_dir)
+            return f'{{"enabled":true,"options":{{"uv":["{token}",["/user/bin/uv"]]}}}}'
+        return '{"data_paths":[],"model_paths":[],"skipped_data_paths":[]}'
+
+    monkeypatch.setattr(native, "execute", execute)
+    monkeypatch.setenv("UV_TOOL_DIR", str(tmp_path))
+    monkeypatch.setenv("UV_TOOL_BIN_DIR", str(tmp_path))
+    await native.show_removal_preview()
+    preview = capsys.readouterr().out
+    assert f"OCR_SETUP_REGISTRY_TOKEN uv {token}" in preview
+    assert "/user/bin/uv" in preview
+    assert "OCR_SETUP_REMOVE_OPTION" not in preview
+
+
+def test_failed_finalizer_keeps_registry_claims_and_consent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("pdomain_ops.suite.components")
+    from pdomain_ops.suite.components import ComponentRegistry
+
+    from installer.unix import native
+
+    registry = ComponentRegistry(tmp_path / "registry.json")
+    dependency = tmp_path / "uv"
+    assert registry.acquire(
+        "uv",
+        str(dependency),
+        native.APP,
+        "installer",
+        probe=lambda: "test-fingerprint" if dependency.exists() else None,
+        install=dependency.touch,
+    )
+    tool_dir = tmp_path / "tools"
+    environment = tool_dir / native.APP
+    environment.mkdir(parents=True)
+    monkeypatch.setenv("UV_TOOL_DIR", str(tool_dir))
+    state = tmp_path / "removal-state.json"
+    native.save_removal_state(
+        state,
+        {
+            "base_python": str(tmp_path / "python"),
+            "finalize_script": str(tmp_path / "finalizer"),
+            "plan_path": str(tmp_path / "plan"),
+        },
+    )
+    tokens = {"uv": "accepted-token"}
+
+    async def execute(command: list[str], _output: Callable[[str], None] | None) -> str:
+        if command[1:3] == ["tool", "uninstall"]:
+            environment.rmdir()
+            return ""
+        raise RuntimeError("finalizer failed")
+
+    class Cleanup:
+        scope_safe = True
+
+        def __init__(self) -> None:
+            self.registry = registry
+
+        def prepare(self, consent: dict[str, str]) -> Callable[[], None]:
+            assert consent == tokens
+            return self.remove
+
+        def remove(self) -> None:
+            pytest.fail("Dependency cleanup must wait for successful finalization")
+
+    monkeypatch.setattr(native, "execute", execute)
+    monkeypatch.setattr(native, "_shared_cleanup", lambda _uv: Cleanup())
+    with pytest.raises(RuntimeError, match="finalizer failed"):
+        native.release_shared_tools(dependency, tokens, state)
+    assert registry.list()[0].claims == (native.APP,)
+    assert native.decode_object(state.read_text())["registry_consent"] == tokens
+    assert dependency.is_file()

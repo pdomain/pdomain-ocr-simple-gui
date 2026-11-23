@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 from typing import TYPE_CHECKING
 from unittest.mock import Mock
 
@@ -170,3 +171,30 @@ def test_uninstall_marker_blocks_new_launch_until_finalization(
     with pytest.raises(RuntimeError, match="uninstall is incomplete"):
         desktop.run_desktop(state)
     server.assert_not_called()
+
+
+def test_native_window_reuses_authenticated_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    record = new_instance_record("http://127.0.0.1:8004")
+    wait = Mock(return_value=record)
+    spawn = Mock()
+    monkeypatch.setattr(desktop, "wait_for_instance", wait)
+    monkeypatch.setattr(subprocess, "Popen", spawn)
+    with InstanceStore(tmp_path).lifetime_lock:
+        assert desktop.native_window_origin(tmp_path) == record.origin
+    wait.assert_called_once()
+    spawn.assert_not_called()
+
+
+def test_native_window_starts_desktop_server_without_browser(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record = new_instance_record("http://127.0.0.1:8004")
+    wait = Mock(return_value=record)
+    spawn = Mock()
+    monkeypatch.setattr(desktop, "wait_for_instance", wait)
+    monkeypatch.setattr(subprocess, "Popen", spawn)
+    assert desktop.native_window_origin(tmp_path) == record.origin
+    wait.assert_called_once()
+    spawn.assert_called_once()
+    assert spawn.call_args.kwargs["env"]["PD_OCR_NATIVE_WINDOW_SERVER"] == "1"
+    assert spawn.call_args.kwargs["start_new_session"] is True

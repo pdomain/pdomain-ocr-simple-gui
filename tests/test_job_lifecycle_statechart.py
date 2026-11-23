@@ -41,6 +41,9 @@ def test_statecharts_package_exports_public_lifecycle_adapter_names() -> None:
         ("new", "queue", "queued"),
         ("queued", "start", "running"),
         ("queued", "fail", "failed"),
+        ("queued", "cancel", "cancelled"),
+        ("running", "cancel", "cancelled"),
+        ("cancelled", "rerun_requested", "queued"),
         ("running", "succeed", "succeeded"),
         ("running", "fail", "failed"),
         ("succeeded", "rerun_requested", "queued"),
@@ -64,7 +67,7 @@ def test_valid_job_lifecycle_transitions(
         ("queued", "succeed"),
         ("succeeded", "start"),
         ("failed", "succeed"),
-        ("running", "cancel"),
+        ("succeeded", "cancel"),
         ("cancelled", "fail"),
     ],
 )
@@ -78,28 +81,9 @@ def test_invalid_starting_state_raises_invalid_job_transition() -> None:
         _ = transition_job_state(cast("JobState", cast("object", "bogus")), "queue")
 
 
-def test_cancel_is_not_a_valid_lifecycle_event() -> None:
-    """cancel was removed (ocr-container-meta#395, strip decision): no route
-    ever fired it, and the wire-level ApiJobState/PageResult.state Literals
-    keep "cancelled" only so the frontend can still *receive* the value from
-    the shared pdomain-ui JobState type — the backend never emits it."""
-    with pytest.raises(InvalidJobTransition):
-        _ = transition_job_state("running", cast("JobLifecycleEvent", cast("object", "cancel")))
-
-
-def test_narrow_job_state_passes_through_a_legal_state() -> None:
+def test_narrow_job_state_passes_through_legal_states() -> None:
     assert narrow_job_state("running") == "running"
-
-
-def test_narrow_job_state_rejects_cancelled() -> None:
-    """narrow_job_state is the boundary between wire-level ApiJobState (which
-    keeps "cancelled" for frontend compatibility) and the narrowed local
-    JobState. A stored "cancelled" value — nothing writes one anymore, but
-    pre-strip data could hold one — must raise here rather than silently
-    mismatching the static type at the six call sites that use it
-    (pipeline.py, routes/jobs.py, storage.py)."""
-    with pytest.raises(InvalidJobTransition):
-        _ = narrow_job_state("cancelled")
+    assert narrow_job_state("cancelled") == "cancelled"
 
 
 def test_lifecycle_behavior_mapping_uses_documented_ids() -> None:

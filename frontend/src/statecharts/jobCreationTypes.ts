@@ -50,4 +50,6 @@ export type JobCreationEvent =
   | { type: "PATH_CHOSEN"; path: string }
   | { type: "CLEAR_SOURCE" }
   | { type: "JOB_FORM_CHANGED"; patch: Partial<JobForm> }
-  | { type: "SUBMIT_JOB"; jobForm?: JobForm };
+  | { type: "SUBMIT_JOB"; jobForm?: JobForm }
+  | { type: "MODELS_READY" }
+  | { type: "CANCEL_MODEL_PREFLIGHT" };

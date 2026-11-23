@@ -302,3 +302,15 @@ Kind: context
   `tests/test_download_freshness.py`, `tests/e2e/test_real_ocr_acceptance.py`.
 - **Remaining work:** Separate original and edited downloads stay deferred in
   the [download model stub](../specs/2026-05-29-download-model.md).
+
+### 2026-11-22 — Stop OCR jobs safely when quitting the desktop app
+
+- **Decision:** The desktop Quit dialog offers **Wait for jobs** and **Stop jobs and quit**.
+  The second option finishes the current OCR batch, saves completed results, and skips pending
+  batches. Both options wait for active writes and other operations before the server exits.
+- **Rationale:** The user asked for an explicit stop option when quitting. A batch boundary is
+  safe because the running OCR thread and its output writes can finish before the server exits.
+- **Scope:** This adds a cooperative stop at desktop quit. Per-job interruption of a running
+  OCR batch remains out of scope under the 2026-07-21 decision.
+- **Evidence:** [Runtime flows](../architecture/runtime-flows.md) and
+  `tests/test_desktop_lifecycle.py`, `tests/test_pipeline.py`.

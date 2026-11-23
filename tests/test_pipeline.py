@@ -368,7 +368,7 @@ class TestRunProject:
         monkeypatch,
     ) -> None:
         """run_project validates queued->running->terminal via lifecycle adapter."""
-        import pdomain_ocr_simple_gui.pipeline as pipeline_mod
+        from pdomain_ocr_simple_gui import job_status
         from pdomain_ocr_simple_gui.storage import read_project, write_project
 
         root = tmp_path / "projects"
@@ -402,7 +402,7 @@ class TestRunProject:
             raise AssertionError(f"unexpected lifecycle transition: {(current, event)!r}")
 
         monkeypatch.setattr(
-            pipeline_mod,
+            job_status,
             "assert_job_transition",
             _fake_assert_job_transition,
             raising=False,
@@ -420,8 +420,8 @@ class TestRunProject:
         monkeypatch,
     ) -> None:
         """Per-page completion must not terminalize the project before final lifecycle validation."""
-        import pdomain_ocr_simple_gui.pipeline as pipeline_mod
         import pdomain_ocr_simple_gui.storage as storage_mod
+        from pdomain_ocr_simple_gui import job_status
         from pdomain_ocr_simple_gui.storage import read_project, write_project
 
         root = tmp_path / "projects"
@@ -470,7 +470,7 @@ class TestRunProject:
 
         monkeypatch.setattr(storage_mod, "write_project", _guarded_write_project)
         monkeypatch.setattr(
-            pipeline_mod,
+            job_status,
             "assert_job_transition",
             _fake_assert_job_transition,
             raising=False,
@@ -521,6 +521,46 @@ class TestRunProject:
 
         _, persisted = storage_mod.read_project(spec.project_id)
         assert persisted.state == "running"
+
+    async def test_stop_at_batch_boundary_preserves_completed_output(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        from pdomain_ocr_simple_gui.storage import get_project_dir, read_project, write_project
+
+        monkeypatch.setenv("PD_OCR_SIMPLE_GUI_PROJECTS_ROOT", str(tmp_path / "projects"))
+        source = tmp_path / "source"
+        source.mkdir()
+        for page_name in ("page0.png", "page1.png"):
+            (source / page_name).write_bytes(b"fake png")
+        spec = _make_spec(tmp_path).model_copy(update={"batch_pages": 1})
+        write_project(
+            spec,
+            ProjectStatus(
+                project_id=spec.project_id,
+                state="queued",
+                page_count=2,
+                pages_done=0,
+                pages=[
+                    PageResult(page_name=f"page{index}.png", page_idx=index, state="queued")
+                    for index in range(2)
+                ],
+            ),
+        )
+        dispatcher = _make_single_batch_dispatcher(EMPTY_PAGE_DICT)
+        stop_requested = False
+
+        async def stop_after_first_batch(status: ProjectStatus) -> None:
+            nonlocal stop_requested
+            if status.pages_done == 1:
+                stop_requested = True
+
+        await run_project(spec, dispatcher, stop_after_first_batch, stop_requested=lambda: stop_requested)
+
+        _, result = read_project(spec.project_id)
+        assert result.state == "cancelled"
+        assert result.pages_done == 1
+        assert [page.state for page in result.pages] == ["succeeded", "cancelled"]
+        assert (get_project_dir(spec.project_id) / "combined.txt").is_file()
 
     async def test_calls_run_ocr_batch_for_images(self, tmp_path: Path, monkeypatch) -> None:
         """run_project calls dispatcher.run_ocr_batch for all image files."""
@@ -984,14 +1024,10 @@ class TestProgressMessage:
         async def _cb(status: ProjectStatus) -> None:
             messages.append(status.progress_message)
 
-        hub_cache = tmp_path / "custom HF cache"
-        monkeypatch.setenv("OCR_TEST_CACHE_ROOT", str(tmp_path))
-        monkeypatch.setenv("HF_HUB_CACHE", str(Path("$OCR_TEST_CACHE_ROOT") / hub_cache.name))
         await run_project(spec, mock_dispatcher, _cb)
 
-        loading_msg = f"Loading OCR engine — first run may download ~200 MB to {hub_cache}"
         assert messages == [
-            loading_msg,
+            "Loading OCR engine",
             "Processed 1/2 pages",
             "Processed 2/2 pages",
             "Writing outputs",

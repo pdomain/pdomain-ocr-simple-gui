@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
 
 SESSION_COOKIE_NAME = "pdomain_lifecycle_session"
+OCR_JOB_STOP_SIGNAL = "pdomain_ocr_job_stop_signal"
 
 
 @dataclass(frozen=True)
@@ -212,19 +213,27 @@ class LifecycleActivityMiddleware:
             )
             await response(scope, receive, send)
             return
+        kind = "api_request"
+        if scope.get("method") == "POST" and (
+            path == "/api/jobs" or (path.startswith("/api/jobs/") and path.endswith("/rerun"))
+        ):
+            kind = "ocr_job"
         try:
-            token = runtime.controller.begin_activity(runtime.record.instance_id, "api_request")
+            token = runtime.controller.begin_activity(runtime.record.instance_id, kind)
         except LifecycleRejectedError:
             response = PlainTextResponse("server shutdown is in progress", status_code=503)
             await response(scope, receive, send)
             return
         try:
+            if token.stop_signal is not None:
+                scope.setdefault("state", {})[OCR_JOB_STOP_SIGNAL] = token.stop_signal
             await self._app(scope, receive, send)
         finally:
             _ = runtime.controller.end_activity(token)
 
 
 __all__ = (
+    "OCR_JOB_STOP_SIGNAL",
     "SESSION_COOKIE_NAME",
     "BrowserSession",
     "DesktopRuntime",

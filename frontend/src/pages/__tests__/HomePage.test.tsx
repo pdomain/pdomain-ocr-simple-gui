@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useModelDownloadStatus } from "../../api/modelDownload";
 import { HomePage } from "../HomePage";
 import type { JobForm } from "../../statecharts/jobCreationTypes";
 
@@ -42,6 +43,15 @@ vi.mock("../../components/JobConfigInline", () => ({
       >
         Run OCR
       </button>
+      <button
+        type="button"
+        disabled={submitting}
+        onClick={() =>
+          onSubmitJob?.({ ...mockSubmitForm, engine: "tesseract" })
+        }
+      >
+        Run Tesseract
+      </button>
     </div>
   ),
 }));
@@ -58,6 +68,8 @@ function installFetch(cfg: {
   recentProjects?: Array<Record<string, unknown>>;
   uploadPromise?: Promise<unknown>;
   ocr_engines?: Array<Record<string, unknown>>;
+  modelCache?: () => boolean;
+  modelDownload?: (method?: string) => Response;
 }) {
   globalThis.fetch = vi
     .fn()
@@ -84,6 +96,17 @@ function installFetch(cfg: {
           ok: true,
           json: async () => ({ upload_id: "test-upload-123" }),
         });
+      }
+      if (url === "/api/models/cache?include_layout=true") {
+        return Promise.resolve(
+          Response.json({ cached: cfg.modelCache?.() ?? true }),
+        );
+      }
+      if (url.startsWith("/api/models/download")) {
+        return Promise.resolve(
+          cfg.modelDownload?.(opts?.method) ??
+            new Response(null, { status: 404 }),
+        );
       }
       if (url === "/api/jobs" && opts?.method === "POST") {
         return Promise.resolve({
@@ -133,13 +156,17 @@ function LocationCapture({
   return null;
 }
 
+function HomeRoute() {
+  return <HomePage modelDownload={useModelDownloadStatus(false)} />;
+}
+
 function renderTree(onLocation?: (path: string) => void) {
   const client = makeQueryClient();
   return (
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <Routes>
-          <Route path="/" element={<HomePage />} />
+          <Route path="/" element={<HomeRoute />} />
           <Route
             path="/jobs/:id"
             element={<LocationCapture onLocation={onLocation ?? (() => {})} />}
@@ -428,137 +455,166 @@ it("shows no engine alert when DocTR is available", async () => {
   expect(screen.queryByTestId("home-engine-error")).toBeNull();
 });
 
-it("opens the model download job when the model files are missing", async () => {
-  const seen: string[] = [];
-  globalThis.fetch = vi.fn().mockImplementation((url: string) => {
-    if (url === "/api/models/cache") {
-      return Promise.resolve({
-        ok: true,
-        json: async () => ({ cached: false }),
-      });
-    }
-    if (url === "/api/config") {
-      return new Promise(() => {});
-    }
-    if (url === "/api/prefs") {
-      return Promise.resolve({
-        ok: true,
-        json: async () => ({ recent_projects: [] }),
-      });
-    }
-    return Promise.resolve({ ok: false, json: async () => ({}) });
-  }) as unknown as typeof fetch;
+async function submitFixture(): Promise<void> {
+  const user = userEvent.setup();
+  const path = await screen.findByTestId("source-picker-path-input");
+  await user.type(path, "/tmp/scans");
+  await user.click(screen.getByRole("button", { name: /^open$/i }));
+  await user.click(await screen.findByRole("button", { name: /run ocr/i }));
+}
 
-  render(renderTree((path) => seen.push(path)));
+it("checks a warm DocTR cache only on submit and starts OCR immediately", async () => {
+  const locations: string[] = [];
+  installFetch({ mode: "local", is_containerized: false });
+  render(renderTree((path) => locations.push(path)));
+  await screen.findByTestId("source-picker-path-input");
+  expect(globalThis.fetch).not.toHaveBeenCalledWith(
+    "/api/models/cache?include_layout=true",
+  );
 
-  await waitFor(() => {
-    expect(seen.at(-1)).toBe("/jobs/model-download");
+  await submitFixture();
+
+  await waitFor(() => expect(locations).toContain("/jobs/job-123"));
+  expect(globalThis.fetch).toHaveBeenCalledWith(
+    "/api/models/cache?include_layout=true",
+  );
+  expect(globalThis.fetch).not.toHaveBeenCalledWith(
+    "/api/models/download?include_layout=true",
+    {
+      method: "POST",
+    },
+  );
+});
+
+it("keeps the pending OCR form while the tracked cold download runs", async () => {
+  const locations: string[] = [];
+  let downloadState = "running";
+  installFetch({
+    mode: "local",
+    is_containerized: false,
+    modelCache: () => downloadState === "succeeded",
+    modelDownload: () =>
+      Response.json({
+        id: "model-download",
+        name: "Download OCR models",
+        state: downloadState,
+        progress_message: "Downloading model weights",
+        files: [],
+      }),
   });
+  render(renderTree((path) => locations.push(path)));
+
+  await submitFixture();
+
+  expect(
+    await screen.findByText("Downloading model weights"),
+  ).toBeInTheDocument();
+  expect(globalThis.fetch).not.toHaveBeenCalledWith(
+    "/api/jobs",
+    expect.anything(),
+  );
+  downloadState = "succeeded";
+  await waitFor(() => expect(locations).toContain("/jobs/job-123"));
 });
 
-it("opens the model download job when the download status cannot be read", async () => {
-  const seen: string[] = [];
-  globalThis.fetch = vi.fn().mockImplementation((url: string) => {
-    if (url === "/api/models/cache") {
-      return Promise.resolve({
-        ok: true,
-        json: async () => ({ cached: false }),
-      });
-    }
-    if (url === "/api/models/download") {
-      return Promise.reject(new Error("offline"));
-    }
-    if (url === "/api/config") {
-      return new Promise(() => {});
-    }
-    if (url === "/api/prefs") {
-      return Promise.resolve({
-        ok: true,
-        json: async () => ({ recent_projects: [] }),
-      });
-    }
-    return Promise.resolve({ ok: false, json: async () => ({}) });
-  }) as unknown as typeof fetch;
-
-  render(renderTree((path) => seen.push(path)));
-
-  await waitFor(() => {
-    expect(seen.at(-1)).toBe("/jobs/model-download");
+it("returns to the pending OCR form when Back is selected during model download", async () => {
+  installFetch({
+    mode: "local",
+    is_containerized: false,
+    modelCache: () => false,
+    modelDownload: () =>
+      Response.json({
+        id: "model-download",
+        name: "Download OCR models",
+        state: "running",
+        progress_message: "Downloading model weights",
+        files: [],
+      }),
   });
-});
-
-it("stays on the home page when the model download already finished", async () => {
-  const seen: string[] = [];
-  globalThis.fetch = vi.fn().mockImplementation((url: string) => {
-    if (url === "/api/models/cache") {
-      return Promise.resolve({
-        ok: true,
-        json: async () => ({ cached: false }),
-      });
-    }
-    if (url === "/api/models/download") {
-      return Promise.resolve({
-        ok: true,
-        json: async () => ({ state: "succeeded" }),
-      });
-    }
-    if (url === "/api/config") {
-      return Promise.resolve({
-        ok: true,
-        json: async () => ({
-          mode: "local",
-          is_containerized: false,
-          detected_device: "cpu",
-          gpu_available: false,
-        }),
-      });
-    }
-    if (url === "/api/prefs") {
-      return Promise.resolve({
-        ok: true,
-        json: async () => ({ recent_projects: [] }),
-      });
-    }
-    return Promise.resolve({ ok: false, json: async () => ({}) });
-  }) as unknown as typeof fetch;
-
-  render(renderTree((path) => seen.push(path)));
-  expect(await screen.findByTestId("source-picker-drop")).toBeInTheDocument();
-  expect(seen).not.toContain("/jobs/model-download");
-});
-
-it("stays on the home page when the model files are already cached", async () => {
-  globalThis.fetch = vi.fn().mockImplementation((url: string) => {
-    if (url === "/api/config") {
-      return Promise.resolve({
-        ok: true,
-        json: async () => ({
-          mode: "local",
-          is_containerized: false,
-          detected_device: "cpu",
-          gpu_available: false,
-        }),
-      });
-    }
-    if (url === "/api/prefs") {
-      return Promise.resolve({
-        ok: true,
-        json: async () => ({ recent_projects: [] }),
-      });
-    }
-    if (url === "/api/models/cache") {
-      return Promise.resolve({
-        ok: true,
-        json: async () => ({ cached: true }),
-      });
-    }
-    return Promise.resolve({ ok: false, json: async () => ({}) });
-  }) as unknown as typeof fetch;
-
   render(renderTree());
-  expect(await screen.findByTestId("source-picker-drop")).toBeInTheDocument();
-  await waitFor(() => {
-    expect(globalThis.fetch).toHaveBeenCalledWith("/api/models/cache");
+
+  await submitFixture();
+
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Back to OCR setup" }),
+  );
+
+  expect(screen.getByRole("button", { name: "Run OCR" })).toBeInTheDocument();
+});
+
+it("blocks OCR after a failed model download and resumes after Retry succeeds", async () => {
+  const locations: string[] = [];
+  let attempts = 0;
+  installFetch({
+    mode: "local",
+    is_containerized: false,
+    modelCache: () => attempts > 1,
+    modelDownload: (method) => {
+      if (method === "POST") attempts += 1;
+      return Response.json({
+        id: "model-download",
+        name: "Download OCR models",
+        state: attempts > 1 ? "succeeded" : "failed",
+        error: attempts > 1 ? null : "Could not reach Hugging Face.",
+        files: [],
+      });
+    },
   });
-  expect(screen.getByTestId("source-picker-drop")).toBeInTheDocument();
+  render(renderTree((path) => locations.push(path)));
+
+  await submitFixture();
+
+  expect(
+    await screen.findByText("Could not reach Hugging Face."),
+  ).toBeInTheDocument();
+  expect(globalThis.fetch).not.toHaveBeenCalledWith(
+    "/api/jobs",
+    expect.anything(),
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(locations).toContain("/jobs/job-123"));
+  expect(globalThis.fetch).toHaveBeenCalledWith(
+    "/api/models/download?include_layout=true",
+    expect.objectContaining({ method: "POST" }),
+  );
+  expect(attempts).toBe(2);
+});
+
+it("submits Tesseract without checking or downloading DocTR models", async () => {
+  const locations: string[] = [];
+  installFetch({
+    mode: "local",
+    is_containerized: false,
+    modelCache: () => false,
+    ocr_engines: [
+      { id: "doctr", label: "DocTR", available: true, languages: ["en"] },
+      {
+        id: "tesseract",
+        label: "Tesseract",
+        available: true,
+        languages: ["eng"],
+      },
+    ],
+  });
+  render(renderTree((path) => locations.push(path)));
+  const user = userEvent.setup();
+  await user.type(
+    await screen.findByTestId("source-picker-path-input"),
+    "/tmp/scans",
+  );
+  await user.click(screen.getByRole("button", { name: /^open$/i }));
+  await user.click(
+    await screen.findByRole("button", { name: "Run Tesseract" }),
+  );
+
+  await waitFor(() => expect(locations).toContain("/jobs/job-123"));
+  expect(globalThis.fetch).not.toHaveBeenCalledWith(
+    "/api/models/cache?include_layout=true",
+  );
+  expect(globalThis.fetch).toHaveBeenCalledWith(
+    "/api/jobs",
+    expect.objectContaining({
+      body: expect.stringContaining('"engine":"tesseract"'),
+    }),
+  );
 });

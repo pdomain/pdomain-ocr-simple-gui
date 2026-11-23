@@ -82,7 +82,8 @@ from the [issues index](../issues/README.md). This map does not copy them.
 
   The record is [dep-refresh cannot auto-land](../issues/2026-08-08-dep-refresh-cannot-auto-land.md).
 
-Job cancellation, meta#395, was decided as strip. The rationale is in [decisions](decisions.md).
+The desktop Quit dialog can stop remaining OCR batches and preserve the results already saved.
+Per-job cancellation during an active batch remains out of scope. See [decisions](decisions.md).
 
 ## Legacy-unverified sweep
 

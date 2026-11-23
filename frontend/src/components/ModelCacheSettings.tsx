@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState } from "react";
-import { Button } from "@pdomain/pdomain-ui/primitives";
+import { useUtilityDock } from "@pdomain/pdomain-ui/shell";
+import { Link } from "react-router-dom";
 import { apiFetch } from "../api/apiFetch";
 
 interface ModelCacheFile {
@@ -20,9 +21,9 @@ function errorMessage(err: unknown): string {
 }
 
 export function ModelCacheSettings() {
+  const { close } = useUtilityDock();
   const [status, setStatus] = useState<ModelCacheStatus | null>(null);
   const [loading, setLoading] = useState(true);
-  const [precaching, setPrecaching] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -31,7 +32,7 @@ export function ModelCacheSettings() {
       setLoading(true);
       setError("");
       try {
-        const res = await apiFetch("/api/models/cache");
+        const res = await apiFetch("/api/models/cache?include_layout=true");
         if (!res.ok) {
           throw new Error(`GET /api/models/cache failed: ${res.status}`);
         }
@@ -47,22 +48,6 @@ export function ModelCacheSettings() {
       cancelled = true;
     };
   }, []);
-
-  async function handlePrecache() {
-    setPrecaching(true);
-    setError("");
-    try {
-      const res = await apiFetch("/api/models/precache", { method: "POST" });
-      if (!res.ok) {
-        throw new Error(`POST /api/models/precache failed: ${res.status}`);
-      }
-      setStatus((await res.json()) as ModelCacheStatus);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setPrecaching(false);
-    }
-  }
 
   return (
     <div data-testid="model-cache-settings">
@@ -111,21 +96,27 @@ export function ModelCacheSettings() {
                 <span key="status">
                   {file.cached ? "cached" : "not cached"}
                 </span>
+                {file.path && (
+                  <div key="path">
+                    <code>{file.path}</code>
+                  </div>
+                )}
               </li>
             ))}
           </ul>
         </Fragment>
       )}
 
-      <Button
-        key="precache"
-        onClick={() => void handlePrecache()}
-        disabled={precaching}
-      >
-        <span key="label">
-          {precaching ? "Precaching OCR models" : "Precache OCR models"}
-        </span>
-      </Button>
+      {status && !status.cached && (
+        <Link
+          key="download"
+          className="btn primary"
+          to="/jobs/model-download"
+          onClick={close}
+        >
+          Download missing OCR models
+        </Link>
+      )}
 
       {error && (
         <p

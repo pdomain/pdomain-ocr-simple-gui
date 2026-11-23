@@ -297,9 +297,15 @@ def create_app() -> FastAPI:
 
     from pdomain_ocr_simple_gui.activity_gate import StorageActivityMiddleware, StorageGate
     from pdomain_ocr_simple_gui.desktop_runtime import LifecycleActivityMiddleware
+    from pdomain_ocr_simple_gui.job_service import JobService, batch_capacity
 
     _app.add_middleware(LifecycleActivityMiddleware)
     _app.state.storage_gate = StorageGate()
+
+    def resolve_job_dispatcher() -> LocalStageDispatcher | None:
+        return get_dispatcher()
+
+    _app.state.job_service = JobService(resolve_job_dispatcher, batch_capacity())
     _app.add_middleware(StorageActivityMiddleware)
 
     # Register routes.

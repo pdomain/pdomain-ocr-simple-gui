@@ -5,27 +5,30 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, cast
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 
 from pdomain_ocr_simple_gui.auth import require_token
 from pdomain_ocr_simple_gui.constants import APP_ID as _APP_ID
 from pdomain_ocr_simple_gui.locations import get_locations
-from pdomain_ocr_simple_gui.models import AppPrefs, PageResult, ProjectSpec, ProjectStatus
+from pdomain_ocr_simple_gui.models import AppPrefs, ProjectSpec, ProjectStatus
 from pdomain_ocr_simple_gui.output.config import (
     OutputConfig,
     OutputConfigError,
     resolve_output_dir,
     validate_output_destination,
 )
-from pdomain_ocr_simple_gui.pipeline import NO_IMAGES_ERROR, collect_images, run_project
+from pdomain_ocr_simple_gui.routes.job_context import (
+    JobServiceDependency,
+    batch_stop_requested,
+    job_http_errors,
+)
 from pdomain_ocr_simple_gui.runtime.mode import Mode, read_mode
 from pdomain_ocr_simple_gui.runtime.ocr_engines import (
     is_engine_request_available,
@@ -34,17 +37,11 @@ from pdomain_ocr_simple_gui.runtime.ocr_engines import (
 from pdomain_ocr_simple_gui.sources import SourceError
 from pdomain_ocr_simple_gui.sources.local_path import LocalPathSource
 from pdomain_ocr_simple_gui.sources.uploaded_files import UploadedFilesSource
-from pdomain_ocr_simple_gui.statecharts.job_lifecycle import (
-    InvalidJobTransition,
-    assert_job_transition,
-    narrow_job_state,
-)
 from pdomain_ocr_simple_gui.storage import (
     delete_project,
     list_projects,
     read_project,
     validate_project_id,
-    write_project,
     write_text_atomic,
 )
 
@@ -52,32 +49,9 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
 
-# ---------------------------------------------------------------------------
-# Concurrent-jobs semaphore
-# ---------------------------------------------------------------------------
-
-_DEFAULT_MAX_CONCURRENT_JOBS = 3
-
-
-def _max_concurrent_jobs() -> int:
-    """Return the configured max concurrent jobs (PDOMAIN_MAX_CONCURRENT_JOBS, default 3)."""
-    raw = os.environ.get("PDOMAIN_MAX_CONCURRENT_JOBS", "")
-    try:
-        return int(raw) if raw else _DEFAULT_MAX_CONCURRENT_JOBS
-    except ValueError:
-        return _DEFAULT_MAX_CONCURRENT_JOBS
-
-
-# Module-level semaphore — monkeypatch target for tests.
-_job_semaphore: asyncio.Semaphore = asyncio.Semaphore(_max_concurrent_jobs())
-
-ApiJobState = Literal["queued", "running", "succeeded", "failed", "cancelled"]
-
 
 def _jobs_meta_root() -> Path:
     """Return the root for per-job sidecar metadata files (PD_OCR_SIMPLE_GUI_JOBS_META_ROOT)."""
-    from pdomain_ocr_simple_gui.locations import get_locations
-
     root = get_locations().jobs_root
     root.mkdir(parents=True, exist_ok=True)
     return root
@@ -114,8 +88,6 @@ def _read_job_meta_output_mode(job_id: str) -> str | None:
 
 def _managed_output_root() -> Path:
     """Return the server-managed output root directory (PD_OCR_SIMPLE_GUI_OUTPUT_ROOT)."""
-    from pdomain_ocr_simple_gui.locations import get_locations
-
     root = get_locations().outputs_root
     root.mkdir(parents=True, exist_ok=True)
     return root
@@ -123,8 +95,6 @@ def _managed_output_root() -> Path:
 
 def _upload_root() -> Path:
     """Return the upload staging root directory (PD_OCR_SIMPLE_GUI_UPLOAD_ROOT)."""
-    from pdomain_ocr_simple_gui.locations import get_locations
-
     root = get_locations().uploads_root
     root.mkdir(parents=True, exist_ok=True)
     return root
@@ -193,111 +163,29 @@ def _build_source_and_flags(body: CreateJobRequest, mode: Mode) -> tuple[str, bo
     return str(materialized), path.is_dir()
 
 
-async def _pipeline_run_job(spec: ProjectSpec) -> None:
-    """Background task: run OCR pipeline for the given project spec."""
-    from pdomain_ops.gpu import LocalStageDispatcher
-
-    from pdomain_ocr_simple_gui.app import get_dispatcher
-
-    dispatcher = get_dispatcher()
-    if dispatcher is None:
-        # Fallback: create a bare dispatcher if lifespan hasn't run
-        dispatcher = LocalStageDispatcher()
-
-    async def _status_callback(status: ProjectStatus) -> None:
-        _ = status
-        pass  # Status is already persisted by run_project; callback is a hook for future SSE
-
-    try:
-        # Seed initial page list from collected images
-        images = await collect_images(spec.source_path)
-        _, current_status = read_project(spec.project_id)
-        seed_state: ApiJobState = current_status.state
-        seed_error: str | None = None
-        if not images:
-            seed_state = cast(
-                "ApiJobState", assert_job_transition(narrow_job_state(current_status.state), "fail")
-            )
-            seed_error = NO_IMAGES_ERROR
-        init_pages = [
-            PageResult(page_idx=i, page_name=img.name, state="queued") for i, img in enumerate(images)
-        ]
-        init_status = ProjectStatus(
-            project_id=spec.project_id,
-            state=seed_state,
-            page_count=len(images),
-            pages_done=0,
-            pages=init_pages,
-            error=seed_error,
-        )
-        write_project(spec, init_status)
-
-        if not images:
-            # Loud failure — silently writing "succeeded" with zero pages hid real bugs
-            # (e.g., dropped JPEG 2000 input) from the user.
-            logger.warning(
-                "Job has zero supported image files; marking failed",
-                extra={"context": f"project_id={spec.project_id!r}, source={spec.source_path!r}"},
-            )
-            return
-
-        await run_project(spec, dispatcher, _status_callback)
-
-    except Exception as exc:  # background job failure must be recorded, not propagated
-        logger.exception(
-            "Background OCR job failed; attempting to record failed status",
-            extra={"context": f"project_id={spec.project_id!r}"},
-        )
-        try:
-            _, current = read_project(spec.project_id)
-            failed_state = (
-                current.state
-                if current.state == "failed"
-                else cast("ApiJobState", assert_job_transition(narrow_job_state(current.state), "fail"))
-            )
-            err_status = ProjectStatus(
-                project_id=spec.project_id,
-                state=failed_state,
-                page_count=current.page_count,
-                pages_done=current.pages_done,
-                pages=current.pages,
-                error=str(exc),
-            )
-            write_project(spec, err_status)
-        except Exception:  # best-effort failed-status write; nothing left to do if it fails
-            logger.exception(
-                "Could not write failed status after job error; project may be stuck in-progress",
-                extra={"context": f"project_id={spec.project_id!r}"},
-            )
-
-
-async def _pipeline_run_job_with_semaphore(spec: ProjectSpec) -> None:
-    """Background task wrapper: run OCR then release the concurrent-jobs semaphore."""
-    try:
-        await _pipeline_run_job(spec)
-    finally:
-        _job_semaphore.release()
-
-
-@router.post("", status_code=202, response_model=dict[str, str], dependencies=[Depends(require_token)])
-async def create_job(body: CreateJobRequest, background_tasks: BackgroundTasks) -> dict[str, str]:
+@router.post(
+    "",
+    status_code=202,
+    response_model=dict[str, str],
+    responses={429: {"description": "All batch OCR slots are busy"}},
+    dependencies=[Depends(require_token)],
+)
+async def create_job(
+    body: CreateJobRequest,
+    background_tasks: BackgroundTasks,
+    request: Request,
+    jobs: JobServiceDependency,
+) -> dict[str, str]:
     """Create a new OCR project and enqueue it.
 
     Accepts either source_path (local mode) or upload_id. Output destination
     is controlled by the output field (OutputConfig); when absent, output_dir
     is used directly for backward compatibility.
     """
-    # Check concurrent-jobs cap before doing any work.
-    # In asyncio (single-threaded), checking _value then acquiring is
-    # race-free — no other coroutine can preempt between two sync statements.
-    if _job_semaphore._value <= 0:  # asyncio.Semaphore internal; safe in single-threaded async
-        raise HTTPException(status_code=429, detail="Too many concurrent jobs; try again later")
-    _ = await _job_semaphore.acquire()
+    project_id = str(uuid.uuid4())
 
-    # Release the semaphore if any validation error prevents us from enqueuing.
-    try:
+    async def prepare() -> ProjectSpec:
         mode = read_mode()
-        project_id = str(uuid.uuid4())
         now = datetime.now(UTC)
         # The first DocTR check imports torch, which took 52 s on a cold
         # Windows start; keep it off the event loop.
@@ -337,7 +225,7 @@ async def create_job(body: CreateJobRequest, background_tasks: BackgroundTasks) 
             except OutputConfigError as exc:
                 raise HTTPException(status_code=400, detail=f"output: {exc}") from exc
 
-        spec = ProjectSpec(
+        return ProjectSpec(
             project_id=project_id,
             name=body.name,
             source_path=resolved_source_path,
@@ -352,21 +240,15 @@ async def create_job(body: CreateJobRequest, background_tasks: BackgroundTasks) 
             created_at=now,
             last_opened_at=now,
         )
-        queued_state = cast("ApiJobState", assert_job_transition("new", "queue"))
-        status = ProjectStatus(
-            project_id=project_id,
-            state=queued_state,
-            page_count=0,
-            pages_done=0,
-            pages=[],
+
+    with job_http_errors():
+        await jobs.create_job(
+            project_id,
+            prepare=prepare,
+            on_queued=_add_to_recent_projects,
+            schedule=background_tasks.add_task,
+            stop_requested=batch_stop_requested(request),
         )
-        write_project(spec, status)
-        await _add_to_recent_projects(spec, status)
-        background_tasks.add_task(_pipeline_run_job_with_semaphore, spec)
-    except Exception:
-        # Release the slot we acquired — the job will not run.
-        _job_semaphore.release()
-        raise
     return {"project_id": project_id}
 
 
@@ -494,57 +376,26 @@ async def delete_job(project_id: str) -> Response:
     "/{project_id}/rerun",
     status_code=202,
     response_model=dict[str, str],
+    responses={
+        409: {"description": "OCR is already in progress for this project"},
+        429: {"description": "All batch OCR slots are busy"},
+    },
     dependencies=[Depends(require_token)],
 )
-async def rerun_job(project_id: str, background_tasks: BackgroundTasks) -> dict[str, str]:
-    """Reset all pages to queued and re-run the full project pipeline."""
-    try:
-        validate_project_id(project_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    try:
-        spec, status = read_project(project_id)
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="Project not found") from exc
-    try:
-        reset_state = cast(
-            "ApiJobState", assert_job_transition(narrow_job_state(status.state), "rerun_requested")
+async def rerun_job(
+    project_id: str,
+    background_tasks: BackgroundTasks,
+    request: Request,
+    jobs: JobServiceDependency,
+) -> dict[str, str]:
+    """Queue a full project rerun."""
+    with job_http_errors():
+        status = jobs.rerun_job(
+            project_id,
+            background_tasks.add_task,
+            stop_requested=batch_stop_requested(request),
         )
-    except InvalidJobTransition as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    # Check concurrent-jobs cap before mutating any stored state — see
-    # create_job's comment on why the check-then-acquire is race-free here.
-    if _job_semaphore._value <= 0:  # asyncio.Semaphore internal; safe in single-threaded async
-        raise HTTPException(status_code=429, detail="Too many concurrent jobs; try again later")
-    _ = await _job_semaphore.acquire()
-
-    try:
-        # Reset all pages to queued
-        reset_pages = [
-            PageResult(
-                page_idx=page.page_idx,
-                page_name=page.page_name,
-                state="queued",
-            )
-            for page in status.pages
-        ]
-        reset_status = ProjectStatus(
-            project_id=project_id,
-            state=reset_state,
-            page_count=status.page_count,
-            pages_done=0,
-            pages=reset_pages,
-        )
-        write_project(spec, reset_status)
-
-        # Re-enqueue the pipeline
-        background_tasks.add_task(_pipeline_run_job_with_semaphore, spec)
-    except Exception:
-        # Release the slot we acquired — the job will not run.
-        _job_semaphore.release()
-        raise
-    return {"project_id": project_id, "state": reset_state}
+    return {"project_id": project_id, "state": status.state}
 
 
 async def _remove_from_recent_projects(project_id: str) -> None:

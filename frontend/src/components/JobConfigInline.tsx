@@ -75,6 +75,9 @@ export function JobConfigInline({
   onSubmitJob,
 }: JobConfigInlineProps) {
   const gpuAvailable = runtimeConfig?.gpu_available ?? false;
+  const mac =
+    runtimeConfig?.platform === "darwin" ||
+    runtimeConfig?.detected_device === "mps";
   const engineOptions = availableEngineOptions(runtimeConfig);
   const tesseractAvailable = engineOptions.some(
     (option) => option.id === "tesseract",
@@ -407,24 +410,32 @@ export function JobConfigInline({
                 }}
               >
                 <strong>Enabling GPU acceleration</strong>
-                <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
-                  <li>
-                    Confirm an NVIDIA GPU + driver: <code>nvidia-smi</code>{" "}
-                    should list a device.
-                  </li>
-                  <li>
-                    Install a CUDA-enabled PyTorch build (the CPU-only wheel
-                    won&apos;t see the GPU).
-                  </li>
-                  <li>
-                    In a container, start it with <code>--gpus all</code> (or
-                    the Compose <code>deploy.resources</code> GPU reservation).
-                  </li>
-                  <li>
-                    Restart the app after changing drivers/toolkit so detection
-                    re-runs.
-                  </li>
-                </ul>
+                {mac ? (
+                  <p>
+                    GPU OCR on a Mac requires a compatible GPU and a PyTorch
+                    build with Metal (MPS) support.
+                  </p>
+                ) : (
+                  <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+                    <li>
+                      Confirm an NVIDIA GPU + driver: <code>nvidia-smi</code>{" "}
+                      should list a device.
+                    </li>
+                    <li>
+                      Install a CUDA-enabled PyTorch build (the CPU-only wheel
+                      won&apos;t see the GPU).
+                    </li>
+                    <li>
+                      In a container, start it with <code>--gpus all</code> (or
+                      the Compose <code>deploy.resources</code> GPU
+                      reservation).
+                    </li>
+                    <li>
+                      Restart the app after changing drivers/toolkit so
+                      detection re-runs.
+                    </li>
+                  </ul>
+                )}
               </div>
             )}
           </div>

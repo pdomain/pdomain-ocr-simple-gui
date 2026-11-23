@@ -70,11 +70,11 @@ export function LifecycleSettings(): ReactElement {
           disabled={save.isPending}
           onChange={(event) => save.mutate(event.target.checked)}
         />{" "}
-        Keep app running after all tabs close
+        Keep app running after all windows and tabs close
       </label>
       <p>
-        Otherwise it stops 30 seconds after the last tab closes, once current
-        work finishes.
+        Otherwise it stops one minute after the last window or tab closes, once
+        current work finishes.
       </p>
       {save.error && <p role="alert">{save.error.message}</p>}
     </div>

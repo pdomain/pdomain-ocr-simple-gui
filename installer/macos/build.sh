@@ -5,6 +5,7 @@ SOURCE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(CDPATH='' cd -- "$SOURCE/../.." && pwd)
 OUT=${1:-"$ROOT/dist"}
 WHEEL=${2:-}
+OPS_WHEEL=${3:-}
 if [ -n "$WHEEL" ]; then
     case "$WHEEL" in
         *.whl) ;;
@@ -18,6 +19,16 @@ if [ -n "$WHEEL" ]; then
         exit 1
     fi
 fi
+if [ -n "$OPS_WHEEL" ]; then
+    case "${OPS_WHEEL##*/}" in
+        pdomain_ops-*.whl) ;;
+        *) printf '%s\n' 'Expected a pdomain_ops wheel for the local dependency override.' >&2; exit 1 ;;
+    esac
+    if [ -z "$WHEEL" ] || [ ! -f "$OPS_WHEEL" ]; then
+        printf '%s\n' 'The local dependency override requires both wheels.' >&2
+        exit 1
+    fi
+fi
 mkdir -p "$OUT"
 OUT=$(CDPATH='' cd -- "$OUT" && pwd)
 BUNDLE="$OUT/Install OCR Simple GUI.app"
@@ -27,10 +38,16 @@ touch "$OUT/.nobackup"
 PAYLOAD="$CONTENTS/Resources/payload"
 cp "$ROOT/install.sh" "$ROOT/uninstall.sh" "$SOURCE/install-native.sh" "$SOURCE/dialog.applescript" "$PAYLOAD/"
 cp "$SOURCE/../unix/native.py" "$PAYLOAD/native.py"
-rm -f "$PAYLOAD/bundled-wheel.path" "$PAYLOAD"/*.whl
+cp "$SOURCE/../unix/shared_cleanup.py" "$PAYLOAD/shared_cleanup.py"
+cp "$SOURCE/setup-worker.sh" "$PAYLOAD/"
+rm -f "$PAYLOAD/bundled-wheel.path" "$PAYLOAD/local-ops-wheel.path" "$PAYLOAD"/*.whl
 if [ -n "$WHEEL" ]; then
     cp "$WHEEL" "$PAYLOAD/"
     basename "$WHEEL" >"$PAYLOAD/bundled-wheel.path"
+fi
+if [ -n "$OPS_WHEEL" ]; then
+    cp "$OPS_WHEEL" "$PAYLOAD/"
+    basename "$OPS_WHEEL" >"$PAYLOAD/local-ops-wheel.path"
 fi
 cat >"$CONTENTS/MacOS/launch" <<'SCRIPT'
 #!/bin/sh
@@ -53,6 +70,12 @@ CONTENTS=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 exec /bin/sh "$CONTENTS/Resources/payload/install-native.sh"
 SCRIPT
 chmod +x "$CONTENTS/MacOS/launch"
+if [ "$(uname -s)" = Darwin ]; then
+    /usr/bin/xcrun --sdk macosx swiftc -swift-version 5 -target arm64-apple-macos14.0 \
+        "$SOURCE/Setup.swift" -o "$CONTENTS/MacOS/launch"
+    /usr/bin/xcrun --sdk macosx swiftc -swift-version 5 -target arm64-apple-macos14.0 \
+        "$SOURCE/OCRWindow.swift" -o "$PAYLOAD/OCRWindow"
+fi
 cat >"$CONTENTS/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

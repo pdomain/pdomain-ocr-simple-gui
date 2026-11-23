@@ -8,6 +8,7 @@ import {
 import { useDeviceInfo } from "@pdomain/pdomain-ui/stores";
 import { CudaSetupGuidance } from "./components/CudaSetupGuidance";
 import { apiFetch } from "./api/apiFetch";
+import { useConfig } from "./runtime/configHooks";
 
 const _deviceConfig = createApiDeviceConfig();
 let _computeStateWarmupStarted = false;
@@ -26,6 +27,11 @@ export function ComputeStateWarmup() {
 /** Inner component for the Compute panel — calls hooks inside the component tree. */
 export function ComputePanelContent() {
   const device = useDeviceInfo(_deviceConfig);
+  const runtime = useConfig();
+  const mac =
+    runtime?.platform === "darwin" || runtime?.detected_device === "mps";
+  const cudaPlatform =
+    runtime?.platform === "linux" || runtime?.platform === "win32";
 
   let body: ReactNode;
   if (device.loading && !device.info) {
@@ -53,7 +59,12 @@ export function ComputePanelContent() {
         info={device.info}
         onSelect={(deviceId) => void device.setDevice("app", deviceId)}
         onClear={(scope) => void device.clearDevice(scope)}
-        cudaDocsUrl="https://github.com/pdomain/pdomain-ocr-simple-gui/blob/master/docs/runbooks/cuda-setup.md"
+        {...(!mac && cudaPlatform
+          ? {
+              cudaDocsUrl:
+                "https://github.com/pdomain/pdomain-ocr-simple-gui/blob/master/docs/runbooks/cuda-setup.md",
+            }
+          : {})}
       />
     );
   }
@@ -61,7 +72,14 @@ export function ComputePanelContent() {
   return (
     <div>
       {body}
-      <CudaSetupGuidance key="cuda-guidance" />
+      {mac && (
+        <p>
+          {runtime.detected_device === "mps"
+            ? "Metal (MPS) is available for GPU OCR on this Mac."
+            : "OCR Simple GUI detected CPU only. GPU OCR needs a compatible Mac and a PyTorch build with Metal (MPS) support."}
+        </p>
+      )}
+      {!mac && cudaPlatform && <CudaSetupGuidance key="cuda-guidance" />}
     </div>
   );
 }

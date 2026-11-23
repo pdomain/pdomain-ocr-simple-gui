@@ -34,7 +34,7 @@ it("persists the server's keep-running choice", async () => {
       </QueryClientProvider>,
     );
     const checkbox = await screen.findByRole("checkbox", {
-      name: "Keep app running after all tabs close",
+      name: "Keep app running after all windows and tabs close",
     });
     expect(checkbox).not.toBeChecked();
     await userEvent.click(checkbox);

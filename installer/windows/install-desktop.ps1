@@ -129,6 +129,10 @@ function Get-DefaultDesktopModelStatus {
     foreach ($Model in @('detection/pdomain-all-detection-model-finetuned.pt', 'recognition/pdomain-all-recognition-model-finetuned.pt')) {
         if (-not (Test-Path -LiteralPath (Join-Path $Snapshot $Model) -PathType Leaf)) { return 'missing' }
     }
+    $Layout = Join-Path $Hub 'models--CT2534--PP-DocLayout_plus-L/snapshots/32d3ea36944213ce46f157e9255852620e30eeca'
+    foreach ($Model in @('config.json', 'preprocessor_config.json', 'model.safetensors')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $Layout $Model) -PathType Leaf)) { return 'missing' }
+    }
     return 'present'
 }
 
@@ -146,12 +150,12 @@ from pdomain_ocr_simple_gui.cache_configuration import apply_saved_model_cache_l
 apply_saved_model_cache_location()
 from pdomain_ocr_simple_gui.routes.model_cache import get_model_cache_status
 
-before = get_model_cache_status()
+before = get_model_cache_status(include_layout=True)
 if sys.argv[1] == 'download' and not before.cached:
     from pdomain_ocr_simple_gui.model_download import ensure_model_download, snapshot
 
     finished = Event()
-    ensure_model_download(finished.set)
+    ensure_model_download(finished.set, source='installer', include_layout=True)
     last = ''
     while not finished.wait(0.25):
         message = snapshot().progress_message or ''
@@ -161,7 +165,7 @@ if sys.argv[1] == 'download' and not before.cached:
     result = snapshot()
     if result.state != 'succeeded':
         raise SystemExit(result.error or 'OCR model download failed.')
-after = get_model_cache_status()
+after = get_model_cache_status(include_layout=True)
 print(json.dumps({
     'before': sum(file.cached for file in before.files),
     'cached': after.cached,

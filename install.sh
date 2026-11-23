@@ -68,6 +68,7 @@ REPO="pdomain/pdomain-ocr-simple-gui"
 PYTHON_VERSION="${PD_SIMPLE_GUI_INSTALL_PYTHON:-3.13}"
 ASSUME_YES="${ASSUME_YES:-0}"
 NO_APPIMAGE="${NO_APPIMAGE:-0}"
+DOWNLOAD_MODELS=0
 # Minimum uv version required by this project (matches pyproject.toml
 # [tool.uv] required-version). Update here whenever pyproject.toml changes.
 MIN_UV_VERSION="0.11.16"
@@ -79,6 +80,7 @@ for _arg in "$@"; do
     case "$_arg" in
         -y | --yes) ASSUME_YES=1 ;;
         --no-appimage) NO_APPIMAGE=1 ;;
+        --download-models) DOWNLOAD_MODELS=1; NO_APPIMAGE=1 ;;
     esac
 done
 
@@ -493,6 +495,13 @@ echo "Installing pdomain-ocr-simple-gui ${RELEASE_TAG:-} from $(basename "$WHEEL
 # Browser-only install: plain package, no extra needed. OCR uses PyTorch,
 # not CuPy, so this command never passes --with pdomain-book-tools[gpu].
 set -- --reinstall "$WHEEL_FILE" --extra-index-url "$PD_INDEX_URL"
+if [ -n "${PD_SIMPLE_GUI_LOCAL_OPS_WHEEL:-}" ]; then
+    if [ ! -f "$PD_SIMPLE_GUI_LOCAL_OPS_WHEEL" ]; then
+        printf '%s\n' 'The local pdomain-ops wheel is missing.' >&2
+        exit 1
+    fi
+    set -- "$@" --with "$PD_SIMPLE_GUI_LOCAL_OPS_WHEEL"
+fi
 if [ -n "$TORCH_BACKEND" ]; then
     set -- "$@" --torch-backend "$TORCH_BACKEND"
 fi
@@ -504,10 +513,27 @@ _UV_LOG="$TMPDIR/uv-install.log"
 _UV_STATUS="$TMPDIR/uv-install.status"
 if [ -n "${PD_OCR_NATIVE_OWNERSHIP_DIR:-}" ] &&
     [ ! -f "$PD_OCR_NATIVE_OWNERSHIP_DIR/python-before.json" ]; then
-    if uv python list --only-installed --managed-python --output-format json \
+    _inventory_uv=$(command -v uv)
+    _inventory_path=$PATH
+    # uv still probes PATH for python list, even with --managed-python.
+    if [ "$(uname -s)" = Darwin ] && [ "${_inventory_uv#/}" != "$_inventory_uv" ]; then
+        _inventory_path=/var/empty
+    fi
+    if PATH="$_inventory_path" "$_inventory_uv" python list --only-installed --managed-python --output-format json \
         >"$PD_OCR_NATIVE_OWNERSHIP_DIR/python-before.tmp" 2>/dev/null; then
         mv "$PD_OCR_NATIVE_OWNERSHIP_DIR/python-before.tmp" "$PD_OCR_NATIVE_OWNERSHIP_DIR/python-before.json"
     fi
+fi
+# Install Python before dependency resolution so uv cannot start the Apple
+# install_name_tool placeholder on Macs without developer tools.
+if [ -n "${PD_OCR_NATIVE_OWNERSHIP_DIR:-}" ] && [ "$(uname -s)" = Darwin ] &&
+    ! /usr/bin/xcode-select -p >/dev/null 2>&1 &&
+    ! uv python find --no-project --no-python-downloads -- "$PYTHON_VERSION" >/dev/null 2>&1; then
+    _managed_uv=$(command -v uv)
+    case "$_managed_uv" in
+        /*) PATH=/var/empty "$_managed_uv" python install --no-bin "$PYTHON_VERSION" ;;
+        *) printf '%s\n' 'Setup could not locate uv to install Python.' >&2; exit 1 ;;
+    esac
 fi
 {
     _rc=0
@@ -522,6 +548,29 @@ if [ "$_UV_RC" != "0" ]; then
         echo "  uv self update" >&2
     fi
     exit "$_UV_RC"
+fi
+
+if [ "$DOWNLOAD_MODELS" = 1 ]; then
+    _ocr_python="$(uv tool dir)/pdomain-ocr-simple-gui/bin/python"
+    "$_ocr_python" -I -u -c '
+from pdomain_ocr_simple_gui.cache_configuration import apply_saved_model_cache_location
+from pdomain_ocr_simple_gui.model_download import ensure_model_download, snapshot
+from threading import Event
+
+apply_saved_model_cache_location()
+finished = Event()
+ensure_model_download(finished.set, source="installer", include_layout=True)
+previous = None
+while not finished.wait(0.25):
+    message = snapshot().progress_message
+    if message and message != previous:
+        print(message, flush=True)
+        previous = message
+result = snapshot()
+if result.state != "succeeded":
+    raise SystemExit(result.error or "OCR model download failed.")
+print("DocTR OCR models and page layout files are ready.")
+'
 fi
 
 echo ""

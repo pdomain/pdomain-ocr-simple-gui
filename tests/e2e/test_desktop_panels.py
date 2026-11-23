@@ -64,6 +64,23 @@ _UPDATE_AVAILABLE: dict[str, object] = {
 }
 
 
+@pytest.mark.parametrize("width", [1320, 420, 320])
+def test_appearance_controls_fit_settings_dock(page: Page, live_server_url: str, width: int) -> None:
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(live_server_url)
+    page.get_by_test_id("settings-slot-trigger").click()
+
+    appearance = page.get_by_test_id("settings-modal-panel-appearance")
+    expect(appearance).to_be_visible()
+    assert appearance.evaluate("panel => panel.scrollWidth - panel.clientWidth") <= 1
+    dock = page.get_by_test_id("slide-over-panel")
+    assert dock.evaluate("panel => panel.getBoundingClientRect().left") >= 0
+
+    comfortable = appearance.get_by_role("radio", name="Comfortable")
+    comfortable.click()
+    expect(comfortable).to_have_attribute("aria-checked", "true")
+
+
 # H1 / H2 — app loads without broken-resource console errors
 
 

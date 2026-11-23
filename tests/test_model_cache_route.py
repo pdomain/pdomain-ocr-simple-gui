@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import sys
 import threading
 import time
+from hashlib import sha256
 from pathlib import Path
-from typing import TypedDict
+from typing import TYPE_CHECKING, TypedDict
 
+import pytest
 from fastapi.testclient import TestClient
 
 from pdomain_ocr_simple_gui import model_download
@@ -13,6 +16,9 @@ from pdomain_ocr_simple_gui.desktop_runtime import DesktopRuntime
 from pdomain_ocr_simple_gui.instance import new_instance_record
 from pdomain_ocr_simple_gui.lifecycle import ActivityToken, LifecycleController, LifecycleRejectedError
 from pdomain_ocr_simple_gui.routes import model_cache
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 class _DownloadFileBody(TypedDict):
@@ -174,13 +180,27 @@ def test_post_precache_downloads_and_returns_paths(monkeypatch, tmp_path: Path) 
     monkeypatch.delenv("PDOMAIN_API_TOKEN", raising=False)
     det = tmp_path / "det.pt"
     reco = tmp_path / "reco.pt"
-    det.write_bytes(b"det")
-    reco.write_bytes(b"reco")
     monkeypatch.setenv("HF_HOME", str(tmp_path / "hf"))
-    monkeypatch.setattr(model_cache, "resolve_ocr_models", lambda: (det, reco))
+    paths = {model_cache.DEFAULT_DET_FILENAME: det, model_cache.DEFAULT_RECO_FILENAME: reco}
 
+    def fetch(_repo: str, filename: str, _revision: str | None, *, sidecars: tuple[str, ...]) -> Path:
+        assert sidecars
+        path = paths[filename]
+        path.write_bytes(b"model")
+        return path
+
+    def cached_path(filename: str) -> Path | None:
+        path = paths[filename]
+        return path if path.is_file() else None
+
+    monkeypatch.setattr("pdomain_book_tools.hf.download.hf_download", fetch)
+    monkeypatch.setattr(model_cache, "_try_cached_path", cached_path)
+    model_download.reset_model_download_state()
     client = TestClient(create_app())
-    resp = client.post("/api/models/precache")
+    try:
+        resp = client.post("/api/models/precache")
+    finally:
+        model_download.reset_model_download_state()
 
     assert resp.status_code == 200
     data = resp.json()
@@ -271,6 +291,175 @@ def test_model_download_job_skips_when_cached(monkeypatch, tmp_path: Path) -> No
     assert body["state"] == "succeeded"
     assert body["progress_message"] == "OCR models are ready."
     assert seen == []
+
+
+def test_macos_cached_model_claims_only_registered_entries(monkeypatch, tmp_path: Path) -> None:
+    from importlib import import_module
+
+    registry_module = pytest.importorskip("pdomain_ops.suite.components")
+    model_components = import_module("pdomain_ops.suite.model_components")
+    from pdomain_ocr_simple_gui.constants import APP_ID
+
+    monkeypatch.setenv("PD_SUITE_DATA_DIR", str(tmp_path / "suite"))
+    cache = tmp_path / "hub"
+    revision = "1" * 40
+    detection = model_components.ModelCacheEntry(
+        cache, model_cache.DEFAULT_HF_REPO, revision, model_cache.DEFAULT_DET_FILENAME
+    )
+    recognition = model_components.ModelCacheEntry(
+        cache, model_cache.DEFAULT_HF_REPO, revision, model_cache.DEFAULT_RECO_FILENAME
+    )
+    registry = registry_module.ComponentRegistry()
+    detection.path.parent.mkdir(parents=True)
+    recognition.path.parent.mkdir(parents=True)
+    recognition.path.write_bytes(b"pre-existing")
+    registry.acquire(
+        "model",
+        detection.identity,
+        "pdomain-ocr-cli",
+        "installer",
+        probe=detection.fingerprint,
+        install=lambda: detection.path.write_bytes(b"tracked"),
+    )
+    paths = {
+        model_cache.DEFAULT_DET_FILENAME: detection.path,
+        model_cache.DEFAULT_RECO_FILENAME: recognition.path,
+    }
+    monkeypatch.setenv("HF_HUB_CACHE", str(cache))
+    monkeypatch.setattr(model_cache, "_try_cached_path", paths.get)
+    with monkeypatch.context() as macos:
+        macos.setattr(sys, "platform", "darwin")
+        model_download.claim_cached_models(source="installer")
+
+    (record,) = registry.list()
+    assert record.identity == detection.identity
+    assert record.claims == ("pdomain-ocr-cli", APP_ID)
+    assert record.installed_by == "pdomain-ocr-cli"
+
+
+@pytest.mark.parametrize("existing_detection", [False, True])
+def test_macos_tracks_immutable_download_without_adopting_existing_files(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, existing_detection: bool
+) -> None:
+    from importlib import import_module
+
+    registry_module = pytest.importorskip("pdomain_ops.suite.components")
+    model_components = import_module("pdomain_ops.suite.model_components")
+    from pdomain_ocr_simple_gui.constants import APP_ID
+
+    monkeypatch.setenv("PD_SUITE_DATA_DIR", str(tmp_path / "suite"))
+    cache = tmp_path / "hub"
+    monkeypatch.setenv("HF_HUB_CACHE", str(cache))
+    revision = "a" * 40
+    names = (model_cache.DEFAULT_DET_FILENAME, model_cache.DEFAULT_RECO_FILENAME)
+    entries = {
+        name: model_components.ModelCacheEntry(cache, model_cache.DEFAULT_HF_REPO, revision, name)
+        for name in names
+    }
+    paths = {name: entry.path for name, entry in entries.items()}
+    detection = paths[names[0]]
+    if existing_detection:
+        detection.parent.mkdir(parents=True)
+        detection.write_bytes(b"external detection model")
+
+    def resolve(repo: str, *, cache_dir: str, ignore_patterns: str) -> str:
+        assert repo == model_cache.DEFAULT_HF_REPO
+        assert Path(cache_dir) == cache
+        assert ignore_patterns == "*"
+        return str(detection.parents[1])
+
+    fetched: list[str] = []
+
+    def fetch(repo: str, filename: str, requested: str, *, sidecars: tuple[str, ...]) -> Path:
+        assert repo == model_cache.DEFAULT_HF_REPO
+        assert requested == revision
+        assert sidecars
+        path = paths[filename]
+        if not path.is_file():
+            digest = sha256(filename.encode()).hexdigest()
+            shared_blob = cache / "blobs" / digest[:2] / digest
+            shared_blob.parent.mkdir(parents=True, exist_ok=True)
+            shared_blob.write_bytes(b"new model")
+            alias = path.parents[3] / "blobs" / digest
+            alias.parent.mkdir(parents=True, exist_ok=True)
+            alias.symlink_to(shared_blob)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.symlink_to(Path("../../..") / "blobs" / digest)
+        fetched.append(filename)
+        return path
+
+    monkeypatch.setattr("huggingface_hub.snapshot_download", resolve)
+    monkeypatch.setattr("pdomain_book_tools.hf.download.hf_download", fetch)
+
+    def cached_path(filename: str) -> Path | None:
+        path = paths[filename]
+        return path if path.is_file() else None
+
+    monkeypatch.setattr(model_cache, "_try_cached_path", cached_path)
+    with monkeypatch.context() as macos:
+        macos.setattr(sys, "platform", "darwin")
+        model_download.reset_model_download_state()
+        try:
+            done = threading.Event()
+            _ = model_download.ensure_model_download(done.set, source="installer")
+            assert done.wait(2)
+            assert model_download.snapshot().state == "succeeded"
+        finally:
+            model_download.reset_model_download_state()
+
+    assert fetched == list(names)
+    registry = registry_module.ComponentRegistry()
+    expected = (
+        set()
+        if hasattr(model_components, "make_model_file_fetcher")
+        else {entries[name].identity for name in (names[1:] if existing_detection else names)}
+    )
+    assert {record.identity for record in registry.list() if record.kind == "model"} == expected
+    assert all(record.claims == (APP_ID,) and record.installed_by == APP_ID for record in registry.list())
+    if existing_detection:
+        assert detection.read_bytes() == b"external detection model"
+
+
+@pytest.mark.parametrize("failure", ["registry-before", "registry-after", "download"])
+def test_model_registry_failure_does_not_fail_or_repeat_download(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure: str
+) -> None:
+    calls: list[str] = []
+    finished = threading.Event()
+
+    def track(source: str, download: Callable[[], None], *, revision: str | None) -> None:
+        assert source == "installer"
+        assert revision is None
+        if failure == "registry-before":
+            raise OSError("Could not read registry")
+        download()
+        if failure == "registry-after":
+            raise OSError("Could not write registry")
+
+    def download(_repo: str, filename: str, _revision: str | None, *, sidecars: tuple[str, ...]) -> Path:
+        assert sidecars
+        calls.append(filename)
+        if failure == "download":
+            raise OSError("Could not fetch model")
+        return tmp_path / filename
+
+    monkeypatch.setattr(model_cache, "_try_cached_path", lambda _filename: None)
+    monkeypatch.setattr(model_download, "_track_model_entries", track)
+    monkeypatch.setattr("pdomain_book_tools.hf.download.hf_download", download)
+    model_download.reset_model_download_state()
+    try:
+        _ = model_download.ensure_model_download(finished.set, source="installer")
+        assert finished.wait(2)
+        status = model_download.snapshot()
+        if failure == "download":
+            assert status.state == "failed"
+            assert status.error == "Could not fetch model"
+            assert calls == [model_cache.DEFAULT_DET_FILENAME]
+        else:
+            assert status.state == "succeeded"
+            assert calls == [model_cache.DEFAULT_DET_FILENAME, model_cache.DEFAULT_RECO_FILENAME]
+    finally:
+        model_download.reset_model_download_state()
 
 
 def test_second_download_request_does_not_start_another_job(monkeypatch, tmp_path: Path) -> None:
@@ -464,3 +653,155 @@ def test_failed_download_releases_its_own_activity_after_retry_starts(monkeypatc
         release_failed_worker.set()
         release_retry_worker.set()
         model_download.reset_model_download_state()
+
+
+def test_layout_prefetch_tracks_exact_files_and_does_not_redownload_when_warm(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from importlib import import_module
+
+    from pdomain_ocr_simple_gui.constants import APP_ID
+    from pdomain_ocr_simple_gui.model_catalog import LAYOUT_MODEL_FILES, LAYOUT_REPO, LAYOUT_REVISION
+
+    registry_module = pytest.importorskip("pdomain_ops.suite.components")
+    models = import_module("pdomain_ops.suite.model_components")
+    cache = tmp_path / "hub"
+    monkeypatch.setenv("PD_SUITE_DATA_DIR", str(tmp_path / "suite"))
+    monkeypatch.setenv("HF_HUB_CACHE", str(cache))
+    entries = {
+        filename: models.ModelCacheEntry(cache, LAYOUT_REPO, LAYOUT_REVISION, filename)
+        for filename in LAYOUT_MODEL_FILES
+    }
+    existing = entries["config.json"].path
+    existing.parent.mkdir(parents=True)
+    existing.write_bytes(b"preexisting configuration")
+    fetches: list[str] = []
+
+    def cached_path(filename: str, *, repo: str = model_cache.DEFAULT_HF_REPO, revision: str | None = None):
+        if repo != LAYOUT_REPO:
+            return None
+        assert revision == LAYOUT_REVISION
+        path = entries[filename].path
+        return path if path.is_file() else None
+
+    def fetch(repo: str, filename: str, revision: str | None) -> Path:
+        assert repo == LAYOUT_REPO and revision == LAYOUT_REVISION
+        fetches.append(filename)
+        path = entries[filename].path
+        path.write_bytes(b"new layout file")
+        return path
+
+    monkeypatch.setattr(model_cache, "_try_cached_path", cached_path)
+    monkeypatch.setattr("pdomain_book_tools.hf.download.hf_download", fetch)
+    with monkeypatch.context() as macos:
+        macos.setattr(sys, "platform", "darwin")
+        model_download.ensure_layout_models()
+        model_download.ensure_layout_models()
+
+    assert fetches == ["preprocessor_config.json", "model.safetensors"]
+    records = registry_module.ComponentRegistry().list()
+    expected = (
+        set() if hasattr(models, "make_model_file_fetcher") else {entries[name].identity for name in fetches}
+    )
+    assert {record.identity for record in records} == expected
+    assert all(record.claims == (APP_ID,) for record in records)
+    assert existing.read_bytes() == b"preexisting configuration"
+
+
+@pytest.mark.parametrize("guarded", [False, True])
+def test_preflight_download_includes_page_layout_files(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, guarded: bool
+) -> None:
+    from pdomain_ocr_simple_gui.model_catalog import LAYOUT_MODEL_FILES, LAYOUT_REPO, LAYOUT_REVISION
+
+    cache = tmp_path / "hub"
+    monkeypatch.setenv("HF_HUB_CACHE", str(cache))
+    monkeypatch.setattr(model_cache, "_try_cached_path", lambda *_args, **_kwargs: None)
+    calls: list[tuple[str, str, str | None]] = []
+
+    def guarded_fetch(repo: str, filename: str, revision: str | None) -> Path:
+        calls.append((repo, filename, revision))
+        return cache / filename
+
+    def fetch(
+        repo: str,
+        filename: str,
+        revision: str | None,
+        *,
+        sidecars: tuple[str, ...] = (),
+        file_fetcher: Callable[[str, str, str | None], Path] | None = None,
+    ) -> Path:
+        assert bool(sidecars) == (repo != LAYOUT_REPO)
+        assert file_fetcher is (guarded_fetch if guarded else None)
+        return (file_fetcher or guarded_fetch)(repo, filename, revision)
+
+    monkeypatch.setattr(
+        model_download, "_guarded_fetcher", lambda _source: guarded_fetch if guarded else None
+    )
+
+    monkeypatch.setattr("pdomain_book_tools.hf.download.hf_download", fetch)
+    model_download.reset_model_download_state()
+    try:
+        done = threading.Event()
+        model_download.ensure_model_download(done.set, source="installer", include_layout=True)
+        assert done.wait(2)
+        job = model_download.snapshot()
+    finally:
+        model_download.reset_model_download_state()
+
+    assert job.state == "succeeded"
+    assert all(file.state == "cached" for file in job.files)
+    assert [(name, revision) for repo, name, revision in calls if repo == LAYOUT_REPO] == [
+        (name, LAYOUT_REVISION) for name in LAYOUT_MODEL_FILES
+    ]
+    assert len(calls) == 2 + len(LAYOUT_MODEL_FILES)
+
+
+def test_layout_uses_guarded_fetcher_before_reuse_claims(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from importlib import import_module
+
+    from pdomain_ocr_simple_gui.constants import APP_ID
+    from pdomain_ocr_simple_gui.model_catalog import LAYOUT_MODEL_FILES, LAYOUT_REPO, LAYOUT_REVISION
+
+    book_tools = import_module("pdomain_book_tools.hf")
+    ops = pytest.importorskip("pdomain_ops.suite.model_components")
+    events: list[str] = []
+
+    def guarded(repo: str, filename: str, revision: str | None) -> Path:
+        assert (repo, revision) == (LAYOUT_REPO, LAYOUT_REVISION)
+        events.append(filename)
+        return tmp_path / filename
+
+    def factory(app: str, source: str) -> Callable[[str, str, str | None], Path]:
+        assert (app, source) == (APP_ID, "runtime")
+        return guarded
+
+    def download(
+        repo: str,
+        filename: str,
+        revision: str | None,
+        *,
+        sidecars: tuple[str, ...],
+        file_fetcher: Callable[[str, str, str | None], Path],
+    ) -> Path:
+        assert not sidecars
+        return file_fetcher(repo, filename, revision)
+
+    def claim(app: str, source: str, entries: tuple[object, ...], action: Callable[[], None]) -> None:
+        assert (app, source, len(entries)) == (APP_ID, "runtime", len(LAYOUT_MODEL_FILES))
+        events.append("claim")
+        action()
+
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path))
+    monkeypatch.setattr(book_tools, "ModelFileFetcher", object(), raising=False)
+    monkeypatch.setattr(ops, "make_model_file_fetcher", factory, raising=False)
+    monkeypatch.setattr(ops, "track_model_download", claim)
+    monkeypatch.setattr("pdomain_book_tools.hf.download.hf_download", download)
+    monkeypatch.setattr(model_cache, "_try_cached_path", lambda *_args, **_kwargs: None)
+    with monkeypatch.context() as macos:
+        macos.setattr(sys, "platform", "darwin")
+        model_download.ensure_layout_models()
+
+    assert events == [*LAYOUT_MODEL_FILES, "claim"]

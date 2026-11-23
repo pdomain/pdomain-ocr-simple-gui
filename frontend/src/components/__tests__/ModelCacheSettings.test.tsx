@@ -1,7 +1,27 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ModelCacheSettings } from "../ModelCacheSettings";
+
+const { closeDock } = vi.hoisted(() => ({ closeDock: vi.fn() }));
+vi.mock("@pdomain/pdomain-ui/shell", () => ({
+  useUtilityDock: () => ({ close: closeDock }),
+}));
+
+function renderSettings() {
+  return render(
+    <MemoryRouter>
+      <Routes>
+        <Route path="/" element={<ModelCacheSettings />} />
+        <Route
+          path="/jobs/model-download"
+          element={<p>Model download job</p>}
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -40,7 +60,7 @@ describe("ModelCacheSettings", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    render(<ModelCacheSettings />);
+    renderSettings();
 
     expect(
       await screen.findByText(/OCR models are cached in/i),
@@ -59,72 +79,39 @@ describe("ModelCacheSettings", () => {
         .getByText("recognition/pdomain-all-recognition-model-finetuned.pt")
         .closest("li"),
     ).toHaveTextContent("not cached");
-    expect(fetchMock).toHaveBeenCalledWith("/api/models/cache");
+    expect(screen.getByText("/cache/det.pt")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "Download missing OCR models" }),
+    ).toBeNull();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/models/cache?include_layout=true",
+    );
   });
 
-  it("posts precache request, disables while running, and updates status", async () => {
-    let resolvePrecache: (response: Response) => void = () => undefined;
-    const precacheResponse = new Promise<Response>((resolve) => {
-      resolvePrecache = resolve;
-    });
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        jsonResponse({
-          repo: "pdomain/pdomain-ocr-models",
-          cache_root: "/cache/hf/hub",
-          cached: false,
-          files: [
-            {
-              filename: "detection/pdomain-all-detection-model-finetuned.pt",
-              cached: false,
-              path: null,
-            },
-          ],
-        }),
-      )
-      .mockReturnValueOnce(precacheResponse);
-    vi.stubGlobal("fetch", fetchMock);
-
-    render(<ModelCacheSettings />);
-
-    expect(
-      await screen.findByText(/OCR models will be cached in/i),
-    ).toBeInTheDocument();
-
-    const button = screen.getByRole("button", {
-      name: /precache ocr models/i,
-    });
-    await userEvent.click(button);
-
-    expect(fetchMock).toHaveBeenCalledWith("/api/models/precache", {
-      method: "POST",
-    });
-    expect(button).toBeDisabled();
-    expect(button).toHaveTextContent("Precaching OCR models");
-
-    resolvePrecache(
+  it("opens the shared download job for missing models", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
       jsonResponse({
         repo: "pdomain/pdomain-ocr-models",
         cache_root: "/cache/hf/hub",
-        cached: true,
-        files: [
-          {
-            filename: "detection/pdomain-all-detection-model-finetuned.pt",
-            cached: true,
-            path: "/cache/det.pt",
-          },
-        ],
+        cached: false,
+        files: [{ filename: "detection/model.pt", cached: false, path: null }],
       }),
     );
-    expect(
-      await screen.findByText(/OCR models are cached in/i),
-    ).toBeInTheDocument();
-    expect(
-      screen
-        .getByText("detection/pdomain-all-detection-model-finetuned.pt")
-        .closest("li"),
-    ).toHaveTextContent("cached");
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderSettings();
+
+    const link = await screen.findByRole("link", {
+      name: "Download missing OCR models",
+    });
+    await userEvent.click(link);
+
+    expect(screen.getByText("Model download job")).toBeInTheDocument();
+    expect(closeDock).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/models/cache?include_layout=true",
+    );
   });
 
   it("shows a role alert when GET fails", async () => {
@@ -133,35 +120,10 @@ describe("ModelCacheSettings", () => {
       vi.fn(() => Promise.resolve(jsonResponse({}, 500))),
     );
 
-    render(<ModelCacheSettings />);
+    renderSettings();
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "GET /api/models/cache failed: 500",
-    );
-  });
-
-  it("shows a role alert when POST fails", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        jsonResponse({
-          repo: "pdomain/pdomain-ocr-models",
-          cache_root: "/cache/hf/hub",
-          cached: false,
-          files: [],
-        }),
-      )
-      .mockResolvedValueOnce(jsonResponse({}, 503));
-    vi.stubGlobal("fetch", fetchMock);
-
-    render(<ModelCacheSettings />);
-
-    await userEvent.click(
-      await screen.findByRole("button", { name: /precache ocr models/i }),
-    );
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "POST /api/models/precache failed: 503",
     );
   });
 });

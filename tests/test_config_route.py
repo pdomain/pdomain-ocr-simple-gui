@@ -1,4 +1,6 @@
 # tests/test_config_route.py
+import sys
+
 from fastapi.testclient import TestClient
 
 from pdomain_ocr_simple_gui.app import create_app
@@ -32,6 +34,7 @@ def test_config_route_local_not_containerized(monkeypatch) -> None:
     assert resp.json() == {
         "mode": "local",
         "is_containerized": False,
+        "platform": sys.platform,
         "detected_device": "cpu",
         "gpu_available": False,
         "ocr_engines": [
@@ -71,6 +74,7 @@ def test_config_route_managed_containerized(monkeypatch) -> None:
     assert resp.json() == {
         "mode": "managed",
         "is_containerized": True,
+        "platform": sys.platform,
         "detected_device": "local",
         "gpu_available": True,
         "ocr_engines": [

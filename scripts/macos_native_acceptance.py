@@ -7,11 +7,10 @@ import hashlib
 import http.client
 import json
 import os
-import shlex
 import shutil
-import socket
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -112,7 +111,6 @@ class Configuration:
     work: Path
     output: Path
     home: Path = field(default_factory=Path.home)
-    chrome: Path = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 
     @property
     def application(self) -> Path:
@@ -147,21 +145,52 @@ class NativeAcceptance:
         self.checks: dict[str, JSONValue] = {}
         self.environment: dict[str, str] = {}
         self.record: InstanceRecord | None = None
-        self.browser_port = 0
+        self.screenshot_number = 0
+        self.screenshot_dir: Path
 
-    def screenshot(self, name: str) -> None:
+    def screenshot(self, name: str, *, checkpoint: str | None = None) -> None:
+        self.screenshot_number += 1
+        path = self.screenshot_dir / f"{self.screenshot_number:03d}-{name}.png"
         try:
-            _ = command(["/usr/sbin/screencapture", "-x", str(self.config.output / f"{name}.png")])
-        except (OSError, subprocess.SubprocessError) as error:
-            self.checks[f"screenshot_{name}"] = f"unavailable: {error}"
+            _ = command(["/usr/sbin/screencapture", "-x", str(path)])
+            if not path.is_file() or path.stat().st_size == 0:
+                raise AcceptanceError("screencapture produced no image")
+        except (OSError, subprocess.SubprocessError, AcceptanceError) as error:
+            self.checks[path.stem] = f"unavailable: {error}"
+        else:
+            self.checks[path.stem] = str(path.relative_to(self.config.output))
 
-    def control(self, button: str, marker: str, *, timeout: int = 30) -> None:
+        if checkpoint is not None:
+            log_key = f"{path.stem}-log"
+            prefix, _, log_text = checkpoint.partition("\n")
+            if prefix != "Checkpoint log":
+                self.checks[log_key] = "unavailable: no readable text area"
+                return
+            log_path = path.with_suffix(".txt")
+            try:
+                _ = log_path.write_text(log_text.removesuffix("\n"), encoding="utf-8")
+            except OSError as error:
+                self.checks[log_key] = f"unavailable: {error}"
+            else:
+                self.checks[log_key] = str(log_path.relative_to(self.config.output))
+
+    def control(self, button: str, marker: str, *, name: str, timeout: int = 30) -> None:
         helper = str(self.config.repo / "scripts/macos_native_controls.applescript")
-        _ = command(
+        checkpoint = command(
             ["/usr/bin/osascript", helper, "wait", button, marker, str(timeout)], timeout=timeout + 10
         )
-        self.screenshot(button.lower())
+        self.screenshot(name, checkpoint=checkpoint)
         _ = command(["/usr/bin/osascript", helper, "click", button, marker, "5"], timeout=15)
+
+    def capture_progress(self, marker: str, *, name: str, timeout: int) -> None:
+        helper = str(self.config.repo / "scripts/macos_native_controls.applescript")
+        observation = command(
+            ["/usr/bin/osascript", helper, "observe", "", marker, str(timeout)], timeout=timeout + 10
+        )
+        if observation.startswith("Checkpoint log"):
+            self.screenshot(name, checkpoint=observation)
+        else:
+            self.checks[f"screenshot_{name}"] = observation.strip()
 
     def open_bundle(self, bundle: Path) -> None:
         argv = ["/usr/bin/open", "-n"]
@@ -173,8 +202,8 @@ class NativeAcceptance:
         if sys.platform != "darwin":
             raise AcceptanceError("Native macOS acceptance must run on macOS")
         self.config.check_fresh_installation()
-        if not self.config.installer.is_dir() or not self.config.chrome.is_file():
-            raise AcceptanceError("The installer bundle and Google Chrome must both exist")
+        if not self.config.installer.is_dir():
+            raise AcceptanceError("The installer bundle must exist")
         if self.config.work.exists() and any(self.config.work.iterdir()):
             raise AcceptanceError("Native test work directory must be empty")
         verify_open_environment_support()
@@ -182,26 +211,6 @@ class NativeAcceptance:
         _ = command(["/usr/bin/osascript", helper, "preflight"], timeout=15)
         self.checks["native_gui_preflight"] = True
         self.config.work.mkdir(parents=True, exist_ok=True)
-        with socket.socket() as listener:
-            listener.bind(("127.0.0.1", 0))
-            get_address: Callable[[], tuple[str, int]] = listener.getsockname
-            self.browser_port = get_address()[1]
-        browser = self.config.work / "browser"
-        _ = browser.write_text(
-            "#!/bin/sh\nset -eu\nexec "
-            + shlex.join(
-                [
-                    str(self.config.chrome),
-                    f"--user-data-dir={self.config.work / 'chrome-profile'}",
-                    f"--remote-debugging-port={self.browser_port}",
-                    "--no-first-run",
-                    "--no-default-browser-check",
-                ]
-            )
-            + ' "$@"\n',
-            encoding="utf-8",
-        )
-        browser.chmod(0o755)
         self.environment = {
             "UV_TOOL_DIR": str(self.config.work / "tools"),
             "UV_TOOL_BIN_DIR": str(self.config.work / "bin"),
@@ -224,9 +233,9 @@ class NativeAcceptance:
             "DOCTR_CACHE_DIR": str(self.config.work / "models/doctr"),
             "HF_HOME": str(self.config.work / "models/huggingface"),
             "TORCH_HOME": str(self.config.work / "models/torch"),
-            "BROWSER": str(browser),
             "PATH": os.environ["PATH"],
             "UV_NO_MODIFY_PATH": "1",
+            "PD_OCR_NATIVE_USER_APPLICATIONS": "1",
         }
         uv = shutil.which("uv")
         if uv is None:
@@ -239,13 +248,15 @@ class NativeAcceptance:
 
     def install(self) -> None:
         self.open_bundle(self.config.installer)
-        self.control("Cancel", "Install OCR Simple GUI and required Python packages")
+        self.control("Cancel", "Install OCR Simple GUI", name="install-cancel")
         time.sleep(1)
         self.config.check_fresh_installation()
         self.checks["native_install_cancel"] = True
         self.open_bundle(self.config.installer)
-        self.control("Continue", "Install OCR Simple GUI and required Python packages")
-        self.control("OK", "Installation complete.", timeout=1800)
+        self.control("Install", "Install OCR Simple GUI", name="install-options")
+        self.capture_progress("Installing OCR Simple GUI", name="install-progress", timeout=120)
+        self.capture_progress("Downloading OCR models", name="model-download-progress", timeout=1800)
+        self.control("Close", "Installation complete.", name="install-complete", timeout=1800)
         manifest = read_object(self.config.manifest)
         if manifest.get("uv_tool_dir") != str(self.config.work / "tools"):
             raise AcceptanceError("Installer used an unexpected tool directory")
@@ -292,87 +303,69 @@ class NativeAcceptance:
         self.checks["native_cpu_selected"] = True
 
     def lifecycle(self, record: InstanceRecord) -> None:
-        from playwright.sync_api import sync_playwright
-
         def tabs(expected: int) -> None:
-            deadline = time.monotonic() + 15
+            deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
                 if request_instance(record, "status").live_tabs == expected:
                     return
                 time.sleep(0.1)
-            raise AcceptanceError(f"Expected {expected} native browser leases")
+            raise AcceptanceError(f"Expected {expected} native window leases")
 
-        with sync_playwright() as playwright:
-            browser = playwright.chromium.connect_over_cdp(f"http://127.0.0.1:{self.browser_port}")
-            context = browser.contexts[0]
-            owned = [page for page in context.pages if page.url.startswith(record.origin)]
-            if len(owned) != 1:
-                raise AcceptanceError("Expected one app page in the private native browser")
-            first = owned[0]
-            second = context.new_page()
-            _ = second.goto(record.origin)
-            tabs(2)
-            _ = second.reload()
-            tabs(2)
-            first.close()
-            tabs(1)
-            self.checks["two_tabs_refresh_close_one"] = True
-            self.open_bundle(self.config.application)
-            time.sleep(4)
-            current = load_record(self.config.record)
-            if current.pid != record.pid or current.instance_id != record.instance_id:
-                raise AcceptanceError("Second native launch created another backend")
-            self.checks["native_relaunch_same_backend"] = True
-            pages = [page for page in context.pages if page.url.startswith(record.origin)]
-            self.checks["native_relaunch_app_tab_count"] = len(pages)
-            # Focus restrictions may produce a new fallback tab. Both outcomes are valid.
-            fixture = (self.config.repo / "tests/e2e/fixtures/known_good_page.png").read_bytes()
-            boundary = "native-macos-owned-upload"
-            body = (
-                f'--{boundary}\r\nContent-Disposition: form-data; name="files"; filename="retained-page.png"\r\nContent-Type: image/png\r\n\r\n'.encode()
-                + fixture
-                + f"\r\n--{boundary}--\r\n".encode()
-            )
-            parsed = urlsplit(record.origin)
-            if parsed.hostname is None:
-                raise AcceptanceError("Missing instance host")
-            connection = http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=20)
-            try:
-                connection.putrequest("POST", "/api/uploads")
-                connection.putheader("Content-Type", f"multipart/form-data; boundary={boundary}")
-                connection.putheader("Content-Length", str(len(body)))
-                connection.endheaders()
-                split = len(body) // 2
-                connection.send(body[:split])
-                deadline = time.monotonic() + 10
-                while request_instance(record, "status").active_operations < 1:
-                    if time.monotonic() > deadline:
-                        raise AcceptanceError("Upload activity was not reserved")
-                    time.sleep(0.1)
-                for page in pages:
-                    page.close()
-                tabs(0)
-                start = time.monotonic()
-                while time.monotonic() - start < 35:
-                    state = request_instance(record, "status")
-                    if state.live_tabs or not state.active_operations:
-                        raise AcceptanceError("Last-tab shutdown did not preserve the active upload")
-                    time.sleep(1)
-                connection.send(body[split:])
-                response = connection.getresponse()
-                if response.status != 200:
-                    raise AcceptanceError("Protected upload failed to complete")
-                _ = response.read()
-            finally:
-                connection.close()
-            deadline = time.monotonic() + 40
-            while self.config.record.exists() and time.monotonic() < deadline:
+        helper = str(self.config.repo / "scripts/macos_native_controls.applescript")
+        tabs(1)
+        self.open_bundle(self.config.application)
+        tabs(2)
+        current = load_record(self.config.record)
+        if current.pid != record.pid or current.instance_id != record.instance_id:
+            raise AcceptanceError("Second native launch created another backend")
+        self.checks["native_relaunch_same_backend"] = True
+        _ = command(["/usr/bin/osascript", helper, "close-app-window"])
+        tabs(1)
+        self.checks["native_two_windows_and_close_one"] = True
+        fixture = (self.config.repo / "tests/e2e/fixtures/known_good_page.png").read_bytes()
+        boundary = "native-macos-owned-upload"
+        body = (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="files"; filename="retained-page.png"\r\nContent-Type: image/png\r\n\r\n'.encode()
+            + fixture
+            + f"\r\n--{boundary}--\r\n".encode()
+        )
+        parsed = urlsplit(record.origin)
+        if parsed.hostname is None:
+            raise AcceptanceError("Missing instance host")
+        connection = http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=20)
+        try:
+            connection.putrequest("POST", "/api/uploads")
+            connection.putheader("Content-Type", f"multipart/form-data; boundary={boundary}")
+            connection.putheader("Content-Length", str(len(body)))
+            connection.endheaders()
+            split = len(body) // 2
+            connection.send(body[:split])
+            deadline = time.monotonic() + 10
+            while request_instance(record, "status").active_operations < 1:
+                if time.monotonic() > deadline:
+                    raise AcceptanceError("Upload activity was not reserved")
                 time.sleep(0.1)
-            if self.config.record.exists():
-                raise AcceptanceError("Native backend did not exit after the protected upload finished")
-            self.checks["last_tab_upload_deferral_seconds"] = round(time.monotonic() - start, 2)
-            # The private Chrome was started solely for this test.
-            browser.close()
+            _ = command(["/usr/bin/osascript", helper, "close-app-window"])
+            tabs(0)
+            start = time.monotonic()
+            while time.monotonic() - start < 65:
+                state = request_instance(record, "status")
+                if state.live_tabs or not state.active_operations:
+                    raise AcceptanceError("Last-tab shutdown did not preserve the active upload")
+                time.sleep(1)
+            connection.send(body[split:])
+            response = connection.getresponse()
+            if response.status != 200:
+                raise AcceptanceError("Protected upload failed to complete")
+            _ = response.read()
+        finally:
+            connection.close()
+        deadline = time.monotonic() + 40
+        while self.config.record.exists() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        if self.config.record.exists():
+            raise AcceptanceError("Native backend did not exit after the protected upload finished")
+        self.checks["last_tab_upload_deferral_seconds"] = round(time.monotonic() - start, 2)
         self.record = None
 
     def wait_until_idle(self) -> None:
@@ -405,14 +398,15 @@ class NativeAcceptance:
         self.open_bundle(self.config.application)
         self.record = self.wait_for_backend()
         self.open_bundle(self.config.uninstaller)
-        self.control("Cancel", "Remove OCR Simple GUI")
+        self.control("Cancel", "Remove OCR Simple GUI", name="uninstall-cancel")
         if not self.config.tool.is_dir() or not self.config.manifest.is_file():
             raise AcceptanceError("Cancelled native removal changed the installation")
         self.checks["native_uninstall_cancel"] = True
         self.wait_until_idle()
         self.open_bundle(self.config.uninstaller)
-        self.control("Uninstall", "Remove OCR Simple GUI")
-        self.control("OK", "Operation complete.", timeout=180)
+        self.control("Uninstall", "Remove OCR Simple GUI", name="uninstall-options")
+        self.capture_progress("Removing OCR Simple GUI", name="uninstall-progress", timeout=15)
+        self.control("Close", "Removal complete.", name="uninstall-complete", timeout=180)
         verify_retained(saved)
         for path in (
             self.config.tool,
@@ -432,9 +426,9 @@ class NativeAcceptance:
             if not model.is_file() or model.stat().st_size != size:
                 raise AcceptanceError(f"Retained model cache is missing or changed size: {model}")
         self.checks["retained_model_files_same_size"] = len(model_sizes)
-        if (self.config.work / "suite/installed.toml").exists():
-            raise AcceptanceError("The known last-app suite registry remains after removal")
-        self.checks["known_last_app_suite_registry_removed"] = True
+        self.checks["default_removal_preserves_shared_suite"] = (
+            self.config.work / "suite/installed.toml"
+        ).is_file()
         self.record = None
 
     def cleanup(self) -> None:
@@ -451,6 +445,7 @@ class NativeAcceptance:
 
     def run(self) -> None:
         self.config.output.mkdir(parents=True, exist_ok=True)
+        self.screenshot_dir = Path(tempfile.mkdtemp(prefix="screenshots-", dir=self.config.output))
         passed = False
         error_message: str | None = None
         try:

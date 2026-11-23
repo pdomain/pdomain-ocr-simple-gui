@@ -12,12 +12,10 @@ inspects on-disk artifacts under ``e2e_data_root`` (save → sidecar
 ``pages/<name>.json`` ``edited_text`` + per-page ``.txt``; rerun → edited_text
 PRESERVED). Each record has a good path and at least one bad path.
 
-The fake dispatcher backs the live server, so OCR output is deterministic. NOTE
-on rerun under Tier A: the fake dispatcher has no ``run_stage`` method, so the
-single-page rerun records ``state="failed"`` internally and returns 200 (the UI
-toasts "Re-run complete" on any 2xx). The genuine real-text-regeneration +
-edit-preservation is the Tier-B slice in ``test_real_ocr_rerun.py``; here we
-assert the click-path observable AND that a rerun never clobbers a saved edit.
+The fake dispatcher makes batch OCR deterministic. It has no ``run_stage``
+method, so single-page reruns return HTTP 200 with ``state="failed"``. Tier A
+checks that the UI reports the failure and keeps the saved edit.
+``test_real_ocr_rerun.py`` covers successful real-engine reruns.
 
 Seeded sidecar/txt filenames derive from the page_name (``page-001``), so the
 canonical artifacts are ``projects/<id>/pages/page-001.json`` + ``.txt``.
@@ -566,11 +564,11 @@ def test_rerun_doctr_toasts_and_preserves_saved_edit(
     page.get_by_test_id("page-save-button").click()
     _toast_with(page, "Saved")
 
-    # 2. Re-run DocTR (observable: a "Re-run" toast appears on the 2xx).
+    # 2. Re-run DocTR and check the failed result appears as an error.
     rerun_btn = page.get_by_test_id("page-rerun-doctr")
     expect(rerun_btn).to_be_enabled(timeout=10_000)
     rerun_btn.click()
-    _toast_with(page, "Re-run", timeout_ms=10_000)
+    _toast_with(page, "Re-run failed", timeout_ms=10_000)
 
     # 3. Backend effect: the edit is preserved (GET returns it; sidecar keeps it).
     resp = httpx.get(f"{live_server_url}/api/pages/{seeded_page_rerun_job_id}/0", timeout=10.0)

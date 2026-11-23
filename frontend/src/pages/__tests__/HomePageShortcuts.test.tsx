@@ -20,6 +20,7 @@ import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ConfigProvider } from "../../runtime/ConfigContext";
+import type { ModelDownloadStatus } from "../../api/modelDownload";
 import { HomePage } from "../HomePage";
 
 // Capture useShortcuts calls
@@ -28,6 +29,8 @@ const registeredBindings: {
   label: string;
   handler: () => void;
 }[] = [];
+
+const noModelDownload: ModelDownloadStatus = { job: undefined, error: null };
 
 vi.mock("@pdomain/pdomain-ui/hooks", () => ({
   ShortcutsProvider: ({ children }: { children: React.ReactNode }) => (
@@ -64,7 +67,7 @@ function renderHomePage(mode = "local", containerized = false) {
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <ConfigProvider>
-          <HomePage />
+          <HomePage modelDownload={noModelDownload} />
         </ConfigProvider>
       </MemoryRouter>
     </QueryClientProvider>,

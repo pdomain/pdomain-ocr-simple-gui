@@ -11,11 +11,11 @@ from pdomain_book_tools.hf import (
     DEFAULT_DET_FILENAME,
     DEFAULT_HF_REPO,
     DEFAULT_RECO_FILENAME,
-    resolve_ocr_models,
 )
 from pydantic import BaseModel
 
 from pdomain_ocr_simple_gui.auth import require_token
+from pdomain_ocr_simple_gui.model_catalog import LAYOUT_MODEL_FILES, LAYOUT_REPO, LAYOUT_REVISION
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -88,25 +88,24 @@ def _expanded_path(raw: str) -> Path:
 
 def incomplete_download_bytes() -> int:
     """Return bytes currently in this app's unfinished Hugging Face downloads."""
-    folder = _hf_cache_root() / f"models--{DEFAULT_HF_REPO.replace('/', '--')}" / "blobs"
-    if not folder.is_dir():
-        return 0
+    cache = _hf_cache_root()
     total = 0
-    try:
-        names = list(folder.iterdir())
-    except OSError:
-        return 0
-    for path in names:
-        if not path.name.endswith(".incomplete"):
-            continue
+    for repo in (DEFAULT_HF_REPO, LAYOUT_REPO):
+        folder = cache / f"models--{repo.replace('/', '--')}" / "blobs"
         try:
-            total += path.stat().st_size
+            for path in folder.glob("*.incomplete"):
+                try:
+                    total += path.stat().st_size
+                except OSError:
+                    continue
         except OSError:
             continue
     return total
 
 
-def _try_cached_path(filename: str) -> Path | None:
+def _try_cached_path(
+    filename: str, *, repo: str = DEFAULT_HF_REPO, revision: str | None = None
+) -> Path | None:
     """Return a cached HF path without downloading, or None when absent."""
     try:
         from huggingface_hub import try_to_load_from_cache
@@ -115,10 +114,10 @@ def _try_cached_path(filename: str) -> Path | None:
 
     try:
         cached = try_to_load_from_cache(
-            repo_id=DEFAULT_HF_REPO,
+            repo_id=repo,
             filename=filename,
             cache_dir=_hf_cache_root(),
-            revision=None,
+            revision=revision,
         )
     except (OSError, ValueError):
         return None
@@ -137,7 +136,9 @@ def _try_cached_path(filename: str) -> Path | None:
     return None
 
 
-def _status_for_paths(det_path: Path | None, reco_path: Path | None) -> ModelCacheStatus:
+def _status_for_paths(
+    det_path: Path | None, reco_path: Path | None, *, include_layout: bool
+) -> ModelCacheStatus:
     files = [
         ModelCacheFile(
             filename=DEFAULT_DET_FILENAME,
@@ -151,6 +152,8 @@ def _status_for_paths(det_path: Path | None, reco_path: Path | None) -> ModelCac
         ),
     ]
 
+    if include_layout:
+        files.extend(get_layout_cache_files())
     return ModelCacheStatus(
         repo=DEFAULT_HF_REPO,
         cache_root=str(_hf_cache_root()),
@@ -159,20 +162,39 @@ def _status_for_paths(det_path: Path | None, reco_path: Path | None) -> ModelCac
     )
 
 
+def get_layout_cache_files() -> list[ModelCacheFile]:
+    """List required files at the exact revision the detector loads."""
+    files: list[ModelCacheFile] = []
+    for filename in LAYOUT_MODEL_FILES:
+        path = _try_cached_path(filename, repo=LAYOUT_REPO, revision=LAYOUT_REVISION)
+        files.append(
+            ModelCacheFile(filename=filename, cached=path is not None, path=str(path) if path else None)
+        )
+    return files
+
+
 @router.get("/cache", response_model=ModelCacheStatus, dependencies=[Depends(require_token)])
-def get_model_cache_status() -> ModelCacheStatus:
+def get_model_cache_status(include_layout: bool = False) -> ModelCacheStatus:
     """Return whether the default OCR checkpoints are cached."""
     return _status_for_paths(
         _try_cached_path(DEFAULT_DET_FILENAME),
         _try_cached_path(DEFAULT_RECO_FILENAME),
+        include_layout=include_layout,
     )
 
 
 @router.post("/precache", response_model=ModelCacheStatus, dependencies=[Depends(require_token)])
-def precache_models() -> ModelCacheStatus:
-    """Download/cache the default OCR checkpoints."""
-    det_path, reco_path = resolve_ocr_models()
-    return _status_for_paths(det_path, reco_path)
+def precache_models(request: Request, include_layout: bool = False) -> ModelCacheStatus:
+    """Download the default checkpoints through the tracked model job."""
+    from pdomain_ocr_simple_gui.model_download import wait_for_model_download
+
+    job = wait_for_model_download(_download_activity(request), include_layout=include_layout)
+    if job.state != "succeeded":
+        raise HTTPException(status_code=503, detail=job.error or "The OCR model download failed.")
+    status = get_model_cache_status(include_layout=include_layout)
+    if not status.cached:
+        raise HTTPException(status_code=503, detail="The downloaded OCR model files could not be located.")
+    return status
 
 
 def _download_job_status() -> ModelDownloadJobStatus:
@@ -224,9 +246,9 @@ def _download_activity(request: Request) -> Callable[[], None]:
 
 
 @router.post("/download", response_model=ModelDownloadJobStatus, dependencies=[Depends(require_token)])
-def start_model_download(request: Request) -> ModelDownloadJobStatus:
+def start_model_download(request: Request, include_layout: bool = False) -> ModelDownloadJobStatus:
     """Start the model-download job when the checkpoints are not cached."""
     from pdomain_ocr_simple_gui.model_download import ensure_model_download
 
-    _ = ensure_model_download(_download_activity(request))
+    _ = ensure_model_download(_download_activity(request), include_layout=include_layout)
     return _download_job_status()

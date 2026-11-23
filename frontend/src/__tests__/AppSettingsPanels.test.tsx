@@ -5,6 +5,7 @@
 import type { ReactNode } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { makeTestQueryClient } from "../test/test-utils";
+import { ConfigCtx } from "../runtime/configState";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, it, expect, vi } from "vitest";
@@ -141,7 +142,19 @@ describe("settingsPanels", () => {
     const { settingsPanels } = await import("../appSettings");
     const compute = settingsPanels.find((p) => p.id === "compute");
 
-    render(<>{compute?.content}</>);
+    render(
+      <ConfigCtx.Provider
+        value={{
+          mode: "local",
+          is_containerized: false,
+          platform: "linux",
+          detected_device: "cpu",
+          gpu_available: false,
+        }}
+      >
+        {compute?.content}
+      </ConfigCtx.Provider>,
+    );
 
     expect(screen.getByTestId("compute-target-panel-mock")).toHaveAttribute(
       "data-cuda-docs-url",
@@ -161,12 +174,48 @@ describe("settingsPanels", () => {
     const { settingsPanels } = await import("../appSettings");
     const compute = settingsPanels.find((p) => p.id === "compute");
 
-    render(<>{compute?.content}</>);
+    render(
+      <ConfigCtx.Provider
+        value={{
+          mode: "local",
+          is_containerized: false,
+          platform: "linux",
+          detected_device: "cpu",
+          gpu_available: false,
+        }}
+      >
+        {compute?.content}
+      </ConfigCtx.Provider>,
+    );
 
     expect(screen.getByTestId("cuda-setup-guidance-mock")).toBeInTheDocument();
   });
 
-  it("keeps CUDA setup guidance visible while compute devices are loading", async () => {
+  it("shows Metal status on macOS without NVIDIA setup guidance", async () => {
+    const { ComputePanelContent } = await import("../appSettingsPanels");
+
+    render(
+      <ConfigCtx.Provider
+        value={{
+          mode: "local",
+          is_containerized: false,
+          platform: "darwin",
+          detected_device: "mps",
+          gpu_available: true,
+        }}
+      >
+        <ComputePanelContent />
+      </ConfigCtx.Provider>,
+    );
+
+    expect(screen.getByText(/Metal \(MPS\) is available/)).toBeInTheDocument();
+    expect(screen.getByTestId("compute-target-panel-mock")).not.toHaveAttribute(
+      "data-cuda-docs-url",
+    );
+    expect(screen.queryByTestId("cuda-setup-guidance-mock")).toBeNull();
+  });
+
+  it("waits for the host platform before showing setup guidance", async () => {
     deviceInfoState = {
       ...deviceInfoState,
       info: null,
@@ -178,7 +227,7 @@ describe("settingsPanels", () => {
     render(<>{compute?.content}</>);
 
     expect(screen.getByText(/Checking compute devices/i)).toBeInTheDocument();
-    expect(screen.getByTestId("cuda-setup-guidance-mock")).toBeInTheDocument();
+    expect(screen.queryByTestId("cuda-setup-guidance-mock")).toBeNull();
   });
 
   describe("automatic update checks", () => {

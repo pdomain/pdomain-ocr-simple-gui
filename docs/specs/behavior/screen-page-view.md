@@ -337,28 +337,30 @@ against `storage.py`:
 - **Flow(s):** F-RERUN-01
 - **Trigger:** Click `data-testid="page-rerun-doctr"` ("Re-run DocTR") (or
   `mod+r`).
-- **Preconditions:** Page loaded; `rerunStatus === "idle"`; the page's source
+- **Preconditions:** Page loaded; no save or rerun in flight; the page's source
   image file exists on disk. Neither the button nor the `mod+r` binding needs
   Tesseract.
-- **Observable output:** Button label flips to `"Re-running…"` while in flight;
-  on success the textarea is refetched/updated with the new OCR text and a toast
-  `"Re-run complete"` appears; on failure a toast `"Re-run failed"`.
+- **Observable output:** The button shows `"Re-running…"` while OCR runs. When
+  the API reports success, the editor refreshes text and word boxes for that
+  page and shows `"Re-run complete"`. A failed result shows `"Re-run failed"`
+  and keeps the draft. Navigating during a rerun leaves the new page's editor
+  and notifications independent of the previous page's result.
 - **Backend / side-effects:** `POST /api/pages/{id}/{idx}/rerun` body
   `{engine:"doctr"}` → re-runs OCR **inline** through the dispatcher (fake in
   Tier A, real in Tier B), reorganizes + normalizes, then rewrites
   `pages/<name>.json` (fresh `build_sidecar_payload`) + `pages/<name>.txt`, and
   updates the per-page `state` in `project.json` (running → succeeded). Returns
-  the updated `PageResult`; the handler then `GET /api/pages/{id}/{idx}` to
-  refresh the editor. **The rerun PRESERVES the user's `edited_text`** — the
+  the updated `PageResult`. The editor refreshes the page and word queries
+  after a successful result. **The rerun preserves the user's `edited_text`** — the
   refreshed OCR lands in the sidecar `text` + `words`, but a previously-saved
   `edited_text` is carried over (so GET, where `edited_text` wins, still returns
-  the edit). Same combined.txt / output-mirror staleness limitation as the save
-  records (pending the download-model redesign; not regression-tagged here).
+  the edit). The rerun refreshes the output mirror and combined text before
+  recording success.
 - **Bad-state / error:** Missing project → 404; out-of-range idx → 404
   ("Page not found"); missing source image → 404 ("Image file not found").
   An OCR exception is caught and recorded as a per-page `state:"failed"`
-  (response still 200 with `state:"failed"`) — the UI toasts "Re-run complete"
-  on any 2xx. Engine omitted → falls back to `spec.engine`. Engine or
+  (response still 200 with `state:"failed"`). The UI shows "Re-run failed".
+  Engine omitted → falls back to `spec.engine`. Engine or
   language unavailable → 400 `engine: …` (toast "Re-run failed").
 - **Tier(s):** A and B
   > Tier B: the real engine re-OCRs the actual source image (a genuine real-OCR

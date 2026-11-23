@@ -22,6 +22,38 @@ body,
   overflow-y: auto;
 }
 
+[data-testid="slide-over-panel"]:has([data-testid="settings-panel"]) {
+  max-inline-size: 100%;
+}
+
+[data-testid="settings-panel"] [role="tabpanel"] {
+  overflow-wrap: anywhere;
+}
+
+[data-testid="settings-panel"] [role="tabpanel"] .btn {
+  block-size: auto;
+  min-block-size: 30px;
+  max-inline-size: 100%;
+  text-align: center;
+  white-space: normal;
+}
+
+/* Appearance controls must also fit inside a narrow settings dock. */
+[data-testid="settings-modal-panel-appearance"]
+  > div
+  > div:has(> [role="radiogroup"], > input[type="range"]) {
+  flex-wrap: wrap;
+}
+
+[data-testid="settings-modal-panel-appearance"] [role="radiogroup"] {
+  flex-wrap: wrap;
+  max-inline-size: 100%;
+}
+
+[data-testid="settings-modal-panel-appearance"] input[type="range"] {
+  min-inline-size: 0;
+}
+
 /* ------------------------------------------------------------------ */
 /* Density overrides                                                    */
 /* ------------------------------------------------------------------ */
@@ -716,14 +748,7 @@ form > [class*="Field"] {
   background: var(--bg-sunk);
 }
 
-.desktop-controls {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  position: relative;
-}
-
-.desktop-controls p {
+.desktop-connection-status {
   max-width: 280px;
   font-size: 12px;
   color: var(--ink-2);

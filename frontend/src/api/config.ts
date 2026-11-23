@@ -13,6 +13,7 @@ import { apiFetch } from "./apiFetch";
 export interface RuntimeConfig {
   mode: "local" | "managed";
   is_containerized: boolean;
+  platform?: string;
   detected_device: string;
   gpu_available: boolean;
   ocr_engines?: OcrEngineConfig[];

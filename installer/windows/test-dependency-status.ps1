@@ -42,6 +42,13 @@ try {
     $Missing = & $Probe -DependencyStatus | ConvertFrom-Json
     if ($Missing.models -ne 'missing') { throw "Incomplete model cache reported as $($Missing.models)." }
     New-Item -ItemType File -Path $Second | Out-Null
+    $LayoutMissing = & $Probe -DependencyStatus | ConvertFrom-Json
+    if ($LayoutMissing.models -ne 'missing') { throw 'Missing layout weights were reported as present.' }
+    $Layout = Join-Path $env:HF_HUB_CACHE 'models--CT2534--PP-DocLayout_plus-L/snapshots/32d3ea36944213ce46f157e9255852620e30eeca'
+    New-Item -ItemType Directory -Path $Layout -Force | Out-Null
+    foreach ($File in @('config.json', 'preprocessor_config.json', 'model.safetensors')) {
+        New-Item -ItemType File -Path (Join-Path $Layout $File) | Out-Null
+    }
     $Present = & $Probe -DependencyStatus | ConvertFrom-Json
     if ($Present.models -ne 'present') { throw "Complete model cache reported as $($Present.models)." }
     if ($Present.uv -notin @('present', 'required') -or

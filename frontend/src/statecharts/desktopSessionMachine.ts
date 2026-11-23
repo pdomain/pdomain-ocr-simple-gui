@@ -2,8 +2,7 @@ import { assign, fromCallback, fromPromise, setup } from "xstate";
 import { apiFetch } from "../api/apiFetch";
 
 type Bootstrap = { managed: false } | { managed: true; instance_id: string };
-type SessionEvent =
-  { type: "connected" } | { type: "disconnected" } | { type: "quit" };
+type SessionEvent = { type: "connected" } | { type: "disconnected" };
 interface SessionContext {
   pageId: string;
   instanceId: string | null;
@@ -102,9 +101,11 @@ export const desktopSessionMachine = setup({
   },
 }).createMachine({
   id: "desktopSession",
-  context: () => ({ pageId: crypto.randomUUID(), instanceId: null }),
+  context: () => ({
+    pageId: crypto.randomUUID(),
+    instanceId: null,
+  }),
   initial: "bootstrapping",
-  on: { quit: ".stopped" },
   states: {
     bootstrapping: {
       invoke: {
@@ -138,10 +139,11 @@ export const desktopSessionMachine = setup({
         connecting: { on: { connected: "live" } },
         live: {},
       },
-      on: { disconnected: "retrying" },
+      on: {
+        disconnected: "retrying",
+      },
     },
     retrying: { after: { 1000: "bootstrapping" } },
     inactive: { type: "final" },
-    stopped: { type: "final" },
   },
 });

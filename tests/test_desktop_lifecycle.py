@@ -4,15 +4,20 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+from threading import Event
 from typing import TYPE_CHECKING
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 
-from pdomain_ocr_simple_gui.desktop_runtime import DesktopRuntime, LifecycleActivityMiddleware
+from pdomain_ocr_simple_gui.desktop_runtime import (
+    OCR_JOB_STOP_SIGNAL,
+    DesktopRuntime,
+    LifecycleActivityMiddleware,
+)
 from pdomain_ocr_simple_gui.instance import InstanceRecord
 from pdomain_ocr_simple_gui.lifecycle import LifecycleController, WrongInstanceError
 from pdomain_ocr_simple_gui.routes.lifecycle import router
@@ -264,6 +269,60 @@ async def test_activity_middleware_holds_exit_until_a_regular_api_request_comple
 
     assert response.status_code == 200
     assert runtime_fixture.runtime.controller.snapshot().activity_count == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stop_jobs", [False, True])
+async def test_browser_quit_waits_for_held_ocr_job_and_reports_its_count(
+    app: FastAPI, client: AsyncClient, runtime_fixture: RuntimeFixture, stop_jobs: bool
+) -> None:
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    @app.post("/api/jobs")
+    async def held_job(request: Request) -> dict[str, bool]:
+        signal: object = request.scope.get("state", {}).get(OCR_JOB_STOP_SIGNAL)
+        assert isinstance(signal, Event)
+        started.set()
+        await release.wait()
+        return {"stop_requested": signal.is_set()}
+
+    _ = await client.post("/api/lifecycle/bootstrap", headers=_browser_headers())
+    _ = await runtime_fixture.runtime.attach_browser("1" * 32, "active-page")
+    job = asyncio.create_task(client.post("/api/jobs"))
+    await asyncio.wait_for(started.wait(), timeout=2)
+    try:
+        prepare = await client.post(
+            "/api/lifecycle/browser-quit",
+            headers=_browser_headers(),
+            json={"page_id": "active-page", "prepare_only": True},
+        )
+        assert prepare.status_code == 200
+        assert prepare.json()["active_jobs"] == 1
+        assert prepare.json()["waiting_for_work"] is False
+        scheduled = await client.post(
+            "/api/lifecycle/browser-quit",
+            headers=_browser_headers(),
+            json={
+                "page_id": "active-page",
+                "wait_for_work": not stop_jobs,
+                "stop_jobs": stop_jobs,
+                "confirm_other_tabs": True,
+            },
+        )
+        assert scheduled.status_code == 200
+        assert scheduled.json()["waiting_for_work"] is True
+        assert runtime_fixture.exits.requests == 0
+        too_late = await client.post("/api/jobs")
+        assert too_late.status_code == 503
+    finally:
+        release.set()
+        response = await job
+        assert response.status_code == 200
+        assert response.json() == {"stop_requested": stop_jobs}
+
+    assert runtime_fixture.runtime.controller.evaluate()
+    assert runtime_fixture.exits.requests == 1
 
 
 @pytest.mark.asyncio

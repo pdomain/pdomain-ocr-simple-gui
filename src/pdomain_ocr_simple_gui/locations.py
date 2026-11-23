@@ -77,9 +77,10 @@ def is_within_installation(path: Path) -> bool:
     candidate = path.expanduser().resolve()
     removed_roots = [Path(sys.prefix).resolve()] if sys.prefix != sys.base_prefix else []
     if sys.platform == "darwin":
-        applications = Path.home() / "Applications"
         removed_roots.extend(
-            (applications / name).resolve() for name in ("OCR Simple GUI.app", "Uninstall OCR Simple GUI.app")
+            (applications / name).resolve()
+            for applications in (Path.home() / "Applications", Path("/Applications"))
+            for name in ("OCR Simple GUI.app", "Uninstall OCR Simple GUI.app")
         )
     return any(candidate.is_relative_to(root) for root in removed_roots)
 

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -11,6 +13,124 @@ from PIL import Image
 from pdomain_ocr_simple_gui.app import app
 from pdomain_ocr_simple_gui.models import PageResult, ProjectSpec, ProjectStatus
 from pdomain_ocr_simple_gui.storage import get_project_dir, read_project, write_project
+
+
+@pytest.mark.parametrize(
+    ("first_scope", "second_scope"),
+    [("job", "page"), ("page", "job"), ("page", "page"), ("job", "job")],
+)
+async def test_overlapping_reruns_return_conflict_and_release_after_completion(
+    async_client: AsyncClient,
+    project_with_image: tuple[str, Path],
+    first_scope: str,
+    second_scope: str,
+) -> None:
+    project_id, _ = project_with_image
+    job_url = f"/api/jobs/{project_id}"
+    page_url = f"/api/pages/{project_id}/0/rerun"
+    urls = {"job": f"{job_url}/rerun", "page": page_url}
+    started = asyncio.Event()
+    release = asyncio.Event()
+    page = {"type": "Page", "items": []}
+
+    async def wait_for_release() -> None:
+        if not started.is_set():
+            started.set()
+            await release.wait()
+
+    async def run_page(*args: object, **kwargs: object) -> AsyncMock:
+        await wait_for_release()
+        return AsyncMock(metadata={"pages": [page]})
+
+    async def run_batch(*args: object) -> list[dict[str, object]]:
+        await wait_for_release()
+        return [page]
+
+    dispatcher = AsyncMock(
+        run_stage=AsyncMock(side_effect=run_page), run_ocr_batch=AsyncMock(side_effect=run_batch)
+    )
+    with patch("pdomain_ocr_simple_gui.app.get_dispatcher", return_value=dispatcher):
+        first = asyncio.create_task(async_client.post(urls[first_scope]))
+        try:
+            await asyncio.wait_for(started.wait(), timeout=5)
+            during = (await async_client.get(job_url)).json()
+            second = await async_client.post(urls[second_scope])
+            assert second.status_code == 409
+            assert (await async_client.get(job_url)).json() == during
+        finally:
+            release.set()
+            assert (await first).is_success
+        retry = await async_client.post(page_url)
+
+    assert retry.status_code == 200
+    assert retry.json()["state"] == "succeeded"
+
+
+async def test_page_rerun_publishes_failure_when_export_cannot_be_refreshed(
+    async_client: AsyncClient,
+    project_with_image: tuple[str, Path],
+) -> None:
+    project_id, _ = project_with_image
+    rerun_url = f"/api/pages/{project_id}/0/rerun"
+    result = AsyncMock(metadata={"pages": [{"type": "Page", "items": []}]})
+    dispatcher = AsyncMock(run_stage=AsyncMock(return_value=result))
+
+    with patch("pdomain_ocr_simple_gui.app.get_dispatcher", return_value=dispatcher):
+        with patch(
+            "pdomain_ocr_simple_gui.storage.refresh_page_outputs",
+            side_effect=OSError("cannot refresh export"),
+        ):
+            async with AsyncClient(
+                transport=ASGITransport(app=app, raise_app_exceptions=False),
+                base_url="http://test",
+            ) as error_client:
+                response = await error_client.post(rerun_url)
+
+        assert response.status_code == 500
+        status = (await async_client.get(f"/api/jobs/{project_id}")).json()
+        assert status["state"] == "failed"
+        assert status["pages"][0]["error"] == "cannot refresh export"
+
+        retry = await async_client.post(rerun_url)
+        assert retry.status_code == 200
+        assert retry.json()["state"] == "succeeded"
+
+
+@pytest.mark.parametrize(("remaining_state", "job_state"), [("queued", "failed"), ("cancelled", "cancelled")])
+async def test_single_page_retry_keeps_an_incomplete_job_eligible_for_rerun(
+    async_client: AsyncClient,
+    project_with_image: tuple[str, Path],
+    remaining_state: str,
+    job_state: str,
+) -> None:
+    project_id, _ = project_with_image
+    spec, status = read_project(project_id)
+    write_project(
+        spec,
+        status.model_copy(
+            update={
+                "state": "failed",
+                "page_count": 2,
+                "pages_done": 0,
+                "pages": [
+                    status.pages[0].model_copy(update={"state": "failed"}),
+                    PageResult.model_validate(
+                        {"page_idx": 1, "page_name": "remaining.png", "state": remaining_state},
+                    ),
+                ],
+            },
+        ),
+    )
+    result = AsyncMock(metadata={"pages": [{"type": "Page", "items": []}]})
+    dispatcher = AsyncMock(run_stage=AsyncMock(return_value=result))
+    with patch("pdomain_ocr_simple_gui.app.get_dispatcher", return_value=dispatcher):
+        response = await async_client.post(f"/api/pages/{project_id}/0/rerun")
+
+    assert response.status_code == 200
+    assert response.json()["state"] == "succeeded"
+    status_response = await async_client.get(f"/api/jobs/{project_id}")
+    assert status_response.json()["state"] == job_state
+    assert status_response.json()["pages_done"] == 1
 
 
 class TestGetPage:
@@ -621,7 +741,7 @@ class TestPostPageRerun:
         mock_dispatcher = AsyncMock()
         mock_dispatcher.run_stage = AsyncMock(return_value=fake_result)
         monkeypatch.setattr(
-            "pdomain_ocr_simple_gui.routes.pages.is_engine_request_available",
+            "pdomain_ocr_simple_gui.job_service.is_engine_request_available",
             lambda engine, language: (True, None),
         )
 
@@ -680,7 +800,7 @@ class TestPostPageRerun:
     ) -> None:
         project_id, _ = project_with_image
         monkeypatch.setattr(
-            "pdomain_ocr_simple_gui.routes.pages.is_engine_request_available",
+            "pdomain_ocr_simple_gui.job_service.is_engine_request_available",
             lambda engine, language: (
                 False,
                 "Tesseract is installed but language 'en' is unavailable.",

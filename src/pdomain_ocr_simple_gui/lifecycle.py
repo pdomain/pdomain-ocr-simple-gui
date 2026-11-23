@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 from enum import StrEnum
-from threading import RLock
+from threading import Event, RLock
 from typing import TYPE_CHECKING, final
 from uuid import uuid4
 
@@ -53,6 +53,7 @@ class ActivityToken:
     instance_id: str
     token_id: str
     kind: str
+    stop_signal: Event | None = None
 
 
 @dataclass(frozen=True)
@@ -61,6 +62,7 @@ class QuitPreparation:
 
     other_tab_count: int
     active_activity_count: int
+    active_job_count: int
     can_quit: bool
 
 
@@ -71,6 +73,8 @@ class QuitRequestResult:
     accepted: bool
     other_tab_count: int
     active_activity_count: int
+    active_job_count: int
+    waiting_for_work: bool = False
 
 
 @dataclass(frozen=True)
@@ -100,7 +104,7 @@ class LifecycleController:
         clock: Callable[[], float] = time.monotonic,
         request_exit: Callable[[], None],
         initial_grace_seconds: float = 120.0,
-        last_tab_grace_seconds: float = 30.0,
+        last_tab_grace_seconds: float = 60.0,
         persistent: bool = False,
         keep_running: bool = False,
     ) -> None:
@@ -123,6 +127,7 @@ class LifecycleController:
         self._next_generation: dict[str, int] = {}
         self._activities: dict[str, ActivityToken] = {}
         self._has_seen_connection = False
+        self._quit_when_idle = False
         self._shutdown_state = ShutdownState.RUNNING
         self._shutdown_reason: ExitReason | None = None
         self._shutdown_deadline = self._automatic_deadline_after(self._clock())
@@ -168,7 +173,11 @@ class LifecycleController:
         with self._lock:
             self._require_current_instance(instance_id)
             self._require_running()
-            token = ActivityToken(self._instance_id, uuid4().hex, kind)
+            if self._quit_when_idle and kind == "ocr_job":
+                raise LifecycleRejectedError("The server will quit when active work finishes")
+            token = ActivityToken(
+                self._instance_id, uuid4().hex, kind, Event() if kind == "ocr_job" else None
+            )
             self._activities[token.token_id] = token
             return token
 
@@ -200,31 +209,40 @@ class LifecycleController:
             return self._quit_preparation(caller_page_id)
 
     def request_quit(
-        self, *, confirm_other_tabs: bool, caller_page_id: str | None = None
+        self,
+        *,
+        confirm_other_tabs: bool,
+        caller_page_id: str | None = None,
+        wait_for_work: bool = False,
+        stop_jobs: bool = False,
     ) -> QuitRequestResult:
-        """Request graceful exit after the caller confirms other live tabs."""
+        """Request graceful exit as soon as the confirmed app is idle."""
         with self._lock:
             preparation = self._quit_preparation(caller_page_id)
-            if preparation.active_activity_count or (preparation.other_tab_count and not confirm_other_tabs):
-                return QuitRequestResult(
-                    accepted=False,
-                    other_tab_count=preparation.other_tab_count,
-                    active_activity_count=preparation.active_activity_count,
-                )
-            if self._shutdown_state is ShutdownState.EXIT_REQUESTED:
-                return QuitRequestResult(
-                    accepted=False,
-                    other_tab_count=preparation.other_tab_count,
-                    active_activity_count=preparation.active_activity_count,
-                )
-            self._select_exit(ExitReason.USER_QUIT)
+            exit_now = False
+            if self._shutdown_state is ShutdownState.RUNNING and (
+                confirm_other_tabs or not preparation.other_tab_count
+            ):
+                if preparation.active_activity_count:
+                    self._quit_when_idle = self._quit_when_idle or wait_for_work or stop_jobs
+                    if stop_jobs:
+                        for activity in self._activities.values():
+                            if activity.stop_signal is not None:
+                                activity.stop_signal.set()
+                else:
+                    self._select_exit(ExitReason.USER_QUIT)
+                    exit_now = True
+            result = QuitRequestResult(
+                accepted=exit_now,
+                other_tab_count=preparation.other_tab_count,
+                active_activity_count=preparation.active_activity_count,
+                active_job_count=preparation.active_job_count,
+                waiting_for_work=self._quit_when_idle,
+            )
 
-        self._request_exit()
-        return QuitRequestResult(
-            accepted=True,
-            other_tab_count=preparation.other_tab_count,
-            active_activity_count=preparation.active_activity_count,
-        )
+        if exit_now:
+            self._request_exit()
+        return result
 
     def request_update_exit(self, token: ActivityToken, handoff: Callable[[], None]) -> bool:
         """Commit the updater handoff only when no other work holds a lease."""
@@ -286,6 +304,7 @@ class LifecycleController:
         return QuitPreparation(
             other_tab_count=other_tab_count,
             active_activity_count=activity_count,
+            active_job_count=sum(token.kind == "ocr_job" for token in self._activities.values()),
             can_quit=(
                 self._shutdown_state is ShutdownState.RUNNING and activity_count == 0 and other_tab_count == 0
             ),
@@ -294,7 +313,11 @@ class LifecycleController:
     def _automatic_exit_reason(self) -> ExitReason | None:
         if self._shutdown_state is ShutdownState.EXIT_REQUESTED:
             return None
-        if self._automatic_shutdown_disabled() or self._leases or self._activities:
+        if self._activities:
+            return None
+        if self._quit_when_idle:
+            return ExitReason.USER_QUIT
+        if self._automatic_shutdown_disabled() or self._leases:
             return None
         if self._shutdown_deadline is None or self._clock() < self._shutdown_deadline:
             return None
@@ -321,6 +344,7 @@ class LifecycleController:
     def _select_exit(self, reason: ExitReason) -> None:
         self._shutdown_state = ShutdownState.EXIT_REQUESTED
         self._shutdown_reason = reason
+        self._quit_when_idle = False
         self._shutdown_deadline = None
 
 

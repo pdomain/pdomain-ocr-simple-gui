@@ -84,9 +84,9 @@ def test_connections_get_distinct_leases_and_last_tab_grace_cancels_on_reconnect
     assert controller.detach(first) is True
     assert controller.snapshot().shutdown_deadline is None
     assert controller.detach(second) is True
-    assert controller.snapshot().shutdown_deadline == 30.0
+    assert controller.snapshot().shutdown_deadline == 60.0
 
-    clock.advance(29.0)
+    clock.advance(59.0)
     replacement = controller.attach("instance-1", "page-c")
     assert replacement.page_id == "page-c"
     assert controller.snapshot().shutdown_deadline is None
@@ -132,7 +132,7 @@ def test_activity_defers_expired_last_tab_shutdown_until_every_operation_finishe
     first = controller.begin_activity("instance-1", "ocr")
     second = controller.begin_activity("instance-1", "save")
 
-    clock.advance(30.0)
+    clock.advance(60.0)
     assert controller.evaluate() is False
     assert controller.snapshot().activity_kinds == ("ocr", "save")
 
@@ -183,6 +183,30 @@ def test_quit_requires_confirmation_for_other_tabs_and_rejects_active_work() -> 
     assert controller.snapshot().shutdown_reason is ExitReason.USER_QUIT
 
 
+@pytest.mark.parametrize("stop_jobs", [False, True])
+def test_confirmed_quit_can_wait_for_active_work_with_a_window_still_open(stop_jobs: bool) -> None:
+    controller, _, recorder = _controller()
+    _ = controller.attach("instance-1", "page-a")
+    activity = controller.begin_activity("instance-1", "ocr_job")
+
+    result = controller.request_quit(
+        confirm_other_tabs=True, caller_page_id="page-a", wait_for_work=True, stop_jobs=stop_jobs
+    )
+    assert not result.accepted
+    assert result.waiting_for_work
+    assert result.active_job_count == 1
+    assert activity.stop_signal is not None
+    assert activity.stop_signal.is_set() is stop_jobs
+    with pytest.raises(LifecycleRejectedError, match="quit"):
+        _ = controller.begin_activity("instance-1", "ocr_job")
+    assert not controller.evaluate()
+
+    assert controller.end_activity(activity)
+    assert controller.evaluate()
+    assert recorder.requests == 1
+    assert controller.snapshot().shutdown_reason is ExitReason.USER_QUIT
+
+
 def test_native_or_unidentified_quit_counts_every_live_tab_as_other() -> None:
     controller, _, recorder = _controller()
     _ = controller.attach("instance-1", "active-page")
@@ -216,7 +240,7 @@ def test_concurrent_activity_completion_and_evaluation_requests_one_exit() -> No
     lease = controller.attach("instance-1", "page-a")
     assert controller.detach(lease) is True
     activities = [controller.begin_activity("instance-1", "ocr") for _ in range(16)]
-    clock.advance(30.0)
+    clock.advance(60.0)
 
     with ThreadPoolExecutor(max_workers=16) as executor:
         list(executor.map(controller.end_activity, activities))

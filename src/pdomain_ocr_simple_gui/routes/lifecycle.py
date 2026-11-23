@@ -44,6 +44,9 @@ class _BrowserQuitCommand(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
 
     confirm_other_tabs: bool = False
+    prepare_only: bool = False
+    wait_for_work: bool = False
+    stop_jobs: bool = False
     page_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 
@@ -53,6 +56,8 @@ class _BrowserQuitReply(BaseModel):
     accepted: bool
     live_tabs: int = Field(ge=0)
     active_operations: int = Field(ge=0)
+    active_jobs: int = Field(ge=0)
+    waiting_for_work: bool = False
     message: str
 
 
@@ -184,18 +189,30 @@ async def browser_quit(request: Request, command: _BrowserQuitCommand | None = N
     _require_browser_session(request, runtime)
     if command is None or command.page_id is None:
         raise HTTPException(status_code=409, detail="Reconnect this page before quitting")
-    confirm_other_tabs = command.confirm_other_tabs
     try:
+        if command.prepare_only:
+            preparation = runtime.controller.prepare_quit(caller_page_id=command.page_id)
+            return _BrowserQuitReply(
+                accepted=False,
+                live_tabs=preparation.other_tab_count + 1,
+                active_operations=preparation.active_activity_count,
+                active_jobs=preparation.active_job_count,
+                message=_quit_message(preparation.other_tab_count, preparation.active_activity_count),
+            )
         result = runtime.controller.request_quit(
-            confirm_other_tabs=confirm_other_tabs, caller_page_id=command.page_id
+            confirm_other_tabs=command.confirm_other_tabs,
+            caller_page_id=command.page_id,
+            wait_for_work=command.wait_for_work,
+            stop_jobs=command.stop_jobs,
         )
     except LifecycleRejectedError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    snapshot = runtime.controller.snapshot()
     return _BrowserQuitReply(
         accepted=result.accepted,
-        live_tabs=len(snapshot.active_leases),
+        live_tabs=result.other_tab_count + 1,
         active_operations=result.active_activity_count,
+        active_jobs=result.active_job_count,
+        waiting_for_work=result.waiting_for_work,
         message=_quit_message(result.other_tab_count, result.active_activity_count),
     )
 

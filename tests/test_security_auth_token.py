@@ -19,7 +19,6 @@ Semaphore behaviour:
 
 from __future__ import annotations
 
-import asyncio
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -386,27 +385,15 @@ class TestMaxConcurrentJobs:
         monkeypatch: pytest.MonkeyPatch,
         mock_prefs_adapter: MagicMock,
     ) -> None:
-        """When the semaphore is exhausted, POST /api/jobs returns 429.
-
-        Strategy: monkeypatch PDOMAIN_MAX_CONCURRENT_JOBS=1 and replace the
-        semaphore with one that is already acquired, so the next POST
-        immediately sees it as exhausted.
-        """
+        """POST /api/jobs returns 429 when all slots are reserved."""
         root = tmp_path / "projects"
         root.mkdir()
         monkeypatch.setenv("PD_OCR_SIMPLE_GUI_PROJECTS_ROOT", str(root))
         monkeypatch.delenv("PDOMAIN_API_TOKEN", raising=False)
-        monkeypatch.setenv("PDOMAIN_MAX_CONCURRENT_JOBS", "1")
+        monkeypatch.setenv("PDOMAIN_MAX_CONCURRENT_JOBS", "0")
+        from pdomain_ocr_simple_gui.app import create_app
 
-        import pdomain_ocr_simple_gui.routes.jobs as jobs_mod
-
-        # Patch the semaphore with one that's already fully acquired
-        sem = asyncio.Semaphore(0)  # value=0 → can't acquire at all
-        monkeypatch.setattr(jobs_mod, "_job_semaphore", sem)
-
-        from pdomain_ocr_simple_gui.app import app
-
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        async with AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://test") as ac:
             resp = await ac.post("/api/jobs", json=_JOB_PAYLOAD)
 
         assert resp.status_code == 429
@@ -418,17 +405,12 @@ class TestMaxConcurrentJobs:
         tmp_path: Path,
         use_fake_dispatcher: FakeStageDispatcher,
     ) -> None:
-        """Rerun is blocked by the same concurrency cap as create_job (429).
-
-        Strategy: run a job to completion via the fake dispatcher, then
-        exhaust the semaphore and confirm POST .../rerun also sees the cap
-        instead of bypassing it.
-        """
+        """Full reruns use the same capacity limit as job creation."""
         project_id = await _create_succeeded_project(open_app_client, tmp_path)
 
-        import pdomain_ocr_simple_gui.routes.jobs as jobs_mod
+        monkeypatch.setenv("PDOMAIN_MAX_CONCURRENT_JOBS", "0")
+        from pdomain_ocr_simple_gui.app import create_app
 
-        monkeypatch.setattr(jobs_mod, "_job_semaphore", asyncio.Semaphore(0))
-
-        resp = await open_app_client.post(f"/api/jobs/{project_id}/rerun")
+        async with AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://test") as ac:
+            resp = await ac.post(f"/api/jobs/{project_id}/rerun")
         assert resp.status_code == 429

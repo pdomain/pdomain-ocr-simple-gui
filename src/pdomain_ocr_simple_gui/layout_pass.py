@@ -19,6 +19,8 @@ import numpy as np
 from numpy import ndarray
 from pdomain_book_tools.ocr.rotation import rotate_image
 
+from pdomain_ocr_simple_gui.model_catalog import LAYOUT_MODEL
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -26,7 +28,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_LAYOUT_MODEL = "pp-doclayout-plus-l"
 _LAYOUT_CONFIDENCE = 0.5
 _QUARTER_TURNS = (0, 90, 180, 270)
 # get_detector memoises one model. Two jobs must not call detect together.
@@ -46,9 +47,10 @@ def load_layout_detector(device: str) -> _LayoutDetector:
     return cast(
         "_LayoutDetector",
         get_detector(
-            _LAYOUT_MODEL,
+            LAYOUT_MODEL,
             device=device,
             confidence=_LAYOUT_CONFIDENCE,
+            local_files_only=True,
         ),
     )
 

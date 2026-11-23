@@ -60,10 +60,29 @@ async function defaultUploadFiles(input: {
   return { uploadId: body.upload_id };
 }
 
+class DocTRModelsMissing extends Error {}
+
+async function checkDocTRCache(): Promise<void> {
+  const response = await apiFetch("/api/models/cache?include_layout=true");
+  if (!response.ok)
+    throw new Error("Could not check the DocTR model cache. Try again.");
+  const cache: unknown = await response.json();
+  if (
+    typeof cache !== "object" ||
+    cache === null ||
+    !("cached" in cache) ||
+    typeof cache.cached !== "boolean"
+  ) {
+    throw new Error("Could not read the DocTR model cache status. Try again.");
+  }
+  if (!cache.cached) throw new DocTRModelsMissing();
+}
+
 async function defaultCreateJob(input: {
   source: ChosenSource;
   jobForm: JobForm;
 }): Promise<{ projectId: string }> {
+  if (input.jobForm.engine === "doctr") await checkDocTRCache();
   const body: Record<string, unknown> = { ...input.jobForm };
   if (input.source.kind === "upload") body.upload_id = input.source.uploadId;
   if (input.source.kind === "path") body.source_path = input.source.path;
@@ -300,13 +319,25 @@ export const jobCreationMachine = setup({
               ),
           }),
         },
-        onError: {
-          target: "configuringJob",
-          actions: assign({
-            submitError: ({ event }) =>
-              errorMessage(event.error, "Job creation failed."),
-          }),
-        },
+        onError: [
+          {
+            guard: ({ event }) => event.error instanceof DocTRModelsMissing,
+            target: "downloadingModels",
+          },
+          {
+            target: "configuringJob",
+            actions: assign({
+              submitError: ({ event }) =>
+                errorMessage(event.error, "Job creation failed."),
+            }),
+          },
+        ],
+      },
+    },
+    downloadingModels: {
+      on: {
+        MODELS_READY: { target: "submittingJob" },
+        CANCEL_MODEL_PREFLIGHT: { target: "configuringJob" },
       },
     },
     submitted: {

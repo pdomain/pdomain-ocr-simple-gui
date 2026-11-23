@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pdomain_ops.suite.prefs import PrefsLockTimeout
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from pdomain_ocr_simple_gui.activity_gate import StorageBusyError, StorageGate
 from pdomain_ocr_simple_gui.auth import require_token
@@ -95,6 +95,21 @@ def _installed_executable(command: str, fallback: Path) -> str:
     return ""
 
 
+class _NativeInstallationReceipt(BaseModel):
+    desktop_entries: list[str]
+
+
+def _mac_desktop_application() -> str:
+    data_home = Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share")))
+    receipt = data_home / "pdomain-ocr-simple-gui/installation-manifest.json"
+    try:
+        entries = _NativeInstallationReceipt.model_validate_json(receipt.read_bytes()).desktop_entries
+    except (OSError, ValidationError):
+        return ""
+    allowed = {Path("/Applications/OCR Simple GUI.app"), Path.home() / "Applications/OCR Simple GUI.app"}
+    return next((entry for entry in entries if Path(entry) in allowed and Path(entry).is_dir()), "")
+
+
 def _installation_paths() -> dict[str, str]:
     """Find native entry points even when launched with a minimal PATH."""
     suffix = ".exe" if sys.platform == "win32" else ""
@@ -115,13 +130,16 @@ def _installation_paths() -> dict[str, str]:
             "pdomain-ocr-simple-gui-desktop",
             Path(sys.executable).with_name("pdomain-ocr-simple-gui-desktop" + suffix),
         )
-    return {
+    paths = {
         "app_environment": sys.prefix,
         "python": sys.executable,
         "python_runtime": sys.base_prefix,
         "desktop_launcher": launcher,
         "uv": _installed_executable("uv", Path(destination) / ("uv" + suffix)),
     }
+    if sys.platform == "darwin":
+        paths["desktop_application"] = _mac_desktop_application()
+    return paths
 
 
 @router.get("", response_model=LocationReport)

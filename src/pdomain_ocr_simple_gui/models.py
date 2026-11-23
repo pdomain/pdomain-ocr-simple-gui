@@ -12,6 +12,8 @@ from pdomain_ops.suite.types import (
 )
 from pydantic import BaseModel
 
+ApiJobState = Literal["queued", "running", "succeeded", "failed", "cancelled"]
+
 
 class ProjectSpec(BaseModel):
     """Specification for an OCR project."""
@@ -41,7 +43,7 @@ class PageResult(BaseModel):
 
     page_idx: int
     page_name: str
-    state: Literal["queued", "running", "succeeded", "failed", "cancelled"]
+    state: ApiJobState
     text_preview: str = ""
     error: str | None = None
 
@@ -53,7 +55,7 @@ class ProjectStatus(BaseModel):
     name: str = ""
     output_dir: str = ""
     output_mode: str | None = None
-    state: Literal["queued", "running", "succeeded", "failed", "cancelled"]
+    state: ApiJobState
     page_count: int
     pages_done: int
     pages: list[PageResult]
@@ -66,7 +68,7 @@ class PageResponse(BaseModel):
 
     page_idx: int
     page_name: str
-    state: Literal["queued", "running", "succeeded", "failed", "cancelled"]
+    state: ApiJobState
     text: str = ""
     width: int = 800
     height: int = 1200

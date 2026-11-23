@@ -148,9 +148,13 @@ Operators set, view, and clear the token from **Settings > API Token** in `front
 
 Setting the same `pdomain.apiToken` key from the browser console remains a documented headless fallback for setups with no browser session. See `docs/runbooks/install.md`.
 
-`POST /api/jobs` and `POST /api/jobs/{id}/rerun` share an in-process `asyncio.Semaphore`. `PDOMAIN_MAX_CONCURRENT_JOBS` sizes it. The default is 3. Those routes return **429** when the semaphore is full.
+`JobService` gives each project one OCR run at a time in the app process.
+Full-job and single-page rerun requests return **409** when the project already
+has a reserved run. Both accept succeeded, failed, or cancelled jobs.
 
-Single-page page rerun does not take this semaphore.
+`PDOMAIN_MAX_CONCURRENT_JOBS` limits full-job runs and defaults to 3.
+`POST /api/jobs` and full-job reruns return **429** when all batch slots are
+busy. Single-page reruns use only the project reservation.
 
 ---
 

@@ -1,6 +1,8 @@
 # src/pdomain_ocr_simple_gui/routes/config.py
 from __future__ import annotations
 
+import sys
+
 from fastapi import APIRouter
 from pydantic import BaseModel
 
@@ -17,6 +19,7 @@ class ConfigResponse(BaseModel):
 
     mode: str
     is_containerized: bool
+    platform: str
     detected_device: str
     gpu_available: bool
     ocr_engines: list[dict[str, object]]
@@ -45,6 +48,7 @@ def get_config() -> ConfigResponse:
     return ConfigResponse(
         mode=read_mode().value,
         is_containerized=detect_containerized(),
+        platform=sys.platform,
         detected_device=device,
         gpu_available=device != "cpu",
         ocr_engines=detect_ocr_engines(),

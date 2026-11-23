@@ -92,8 +92,9 @@ def serve_new_instance(store: InstanceStore) -> None:
     startup = StartupPageProcess()
     opened_startup = False
     update_boot = os.environ.get("PD_OCR_UPDATE_BOOT") == "1"
+    open_browser = not update_boot and os.environ.get("PD_OCR_NATIVE_WINDOW_SERVER") != "1"
     try:
-        if not update_boot:
+        if open_browser:
             try:
                 origin = startup.start()
                 opened_startup = webbrowser.open(origin)
@@ -153,7 +154,7 @@ def serve_new_instance(store: InstanceStore) -> None:
                     target=_redirect_startup_when_ready, args=(startup, record), daemon=True
                 )
                 redirect_thread.start()
-            elif not update_boot:
+            elif open_browser:
                 browser_thread = threading.Thread(target=_open_when_ready, args=(record,), daemon=True)
                 browser_thread.start()
             server.run(sockets=[sock])
@@ -177,7 +178,8 @@ def run_desktop(state_root: Path) -> None:
         try:
             _ = store.lifetime_lock.acquire(timeout=0)
         except Timeout:
-            show_existing(wait_for_instance(store))
+            if os.environ.get("PD_OCR_NATIVE_WINDOW_SERVER") != "1":
+                show_existing(wait_for_instance(store))
             return
         try:
             updater_lock = state_root / "updates" / "run.lock"
@@ -192,6 +194,33 @@ def run_desktop(state_root: Path) -> None:
             serve_new_instance(store)
         finally:
             store.lifetime_lock.release()
+
+
+def native_window_origin(state_root: Path) -> str:
+    """Find the authenticated local backend or start one for the Mac window."""
+    state_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    store = InstanceStore(state_root)
+    with store.startup_lock.acquire(timeout=30):
+        marker = state_root / "uninstall-in-progress.json"
+        if marker.exists() or marker.is_symlink():
+            raise RuntimeError("An uninstall is incomplete. Use Uninstall to retry.")
+        try:
+            _ = store.lifetime_lock.acquire(timeout=0)
+        except Timeout:
+            pass
+        else:
+            store.lifetime_lock.release()
+            # The native window may close while jobs run. The instance owns
+            # its own lifetime and exits through the normal browser leases.
+            _ = subprocess.Popen(
+                [sys.executable, "-I", "-m", "pdomain_ocr_simple_gui.desktop"],
+                env={**os.environ, "PD_OCR_NATIVE_WINDOW_SERVER": "1"},
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+    return wait_for_instance(store, timeout=90).origin
 
 
 def show_launch_error(message: str) -> None:
@@ -270,6 +299,9 @@ def main() -> None:
 
     try:
         locations = get_locations()
+        if sys.argv[1:] == ["--native-window-origin"]:
+            _ = sys.stdout.write(native_window_origin(locations.state_root) + "\n")
+            return
         locations.state_root.mkdir(mode=0o700, parents=True, exist_ok=True)
         python = _activated_python(locations.state_root)
         if python is not None:
@@ -291,7 +323,12 @@ def main() -> None:
                 logger.exception("Desktop launch failed")
                 raise
     except Exception as exc:
-        show_launch_error(str(exc))
+        if sys.argv[1:] == ["--native-window-origin"]:
+            _ = sys.stderr.write(str(exc) + "\n")
+        elif os.environ.get("PD_OCR_NATIVE_WINDOW_SERVER") == "1":
+            logger.exception("The native window server could not start")
+        else:
+            show_launch_error(str(exc))
         raise SystemExit(1) from exc
 
 

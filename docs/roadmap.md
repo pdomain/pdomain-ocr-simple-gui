@@ -92,10 +92,9 @@ These already have a home:
   [ocr-container-meta#397](https://github.com/ConcaveTrillion/ocr-container-meta/issues/397).
   Do not patch that cache in this app.
 
-  Job cancel was stripped on 2026-07-21. That decision's remaining work is
-  none. Bringing cancel back would need a new decision, and that decision
-  would need this executor fix first. Cancel is not open work on this
-  roadmap. The strip decision is in [decisions](context/decisions.md).
+  The desktop Quit dialog can stop OCR jobs between batches. Interrupting a
+  batch already running would still require an executor change and a product
+  decision. See [decisions](context/decisions.md).
 - A richer job catalogue belongs in `@pdomain/pdomain-ui` if the shared jobs
   dock is not enough. The dock already lists, opens, and deletes jobs. This
   app records recent projects when a job is created. Page count, engine, and

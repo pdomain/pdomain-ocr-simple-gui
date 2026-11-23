@@ -86,16 +86,42 @@ if ! command -v uv >/dev/null 2>&1; then
 	exit 0
 fi
 
+mac_terminal_install=0
+if [ "$(uname -s)" = Darwin ]; then
+	mac_terminal_install=1
+	receipt_root="${XDG_DATA_HOME:-$HOME/.local/share}/pdomain-ocr-simple-gui"
+	wrapper="$receipt_root/native/native.py"
+	if [ -f "$receipt_root/installation-manifest.json" ]; then
+		tool_root=$(uv tool dir)
+		tool_python="$tool_root/pdomain-ocr-simple-gui/bin/python"
+		if [ ! -f "$wrapper" ]; then
+			printf '%s\n' 'The Mac uninstall receipt exists, but its removal helper is missing. See the macOS cleanup runbook.' >&2
+			exit 1
+		fi
+		if [ -x "$tool_python" ]; then
+			retained_python=$("$tool_python" -I -c 'import sys; print(sys._base_executable)')
+		elif [ -f "$receipt_root/native/removal-state.json" ]; then
+			retained_python=$(uv python find --no-project --no-python-downloads '>=3.11')
+		else
+			printf '%s\n' 'The Mac tool environment is missing and no removal was prepared. See the macOS cleanup runbook.' >&2
+			exit 1
+		fi
+		exec "$retained_python" "$wrapper" --remove-only
+	fi
+fi
+
 # The app command owns its shortcut and suite registration.  Run those cleanup
 # operations only after confirmation, and stop if either native operation fails.
 if command -v pdomain-ocr-simple-gui >/dev/null 2>&1; then
-	printf '%s\n' 'Removing desktop shortcut...'
-	if pdomain-ocr-simple-gui --remove-desktop-shortcut; then
-		:
-	else
-		status=$?
-		printf '%s\n' 'Could not remove the desktop shortcut; the app was not uninstalled.' >&2
-		exit "$status"
+	if [ "$mac_terminal_install" = 0 ]; then
+		printf '%s\n' 'Removing desktop shortcut...'
+		if pdomain-ocr-simple-gui --remove-desktop-shortcut; then
+			:
+		else
+			status=$?
+			printf '%s\n' 'Could not remove the desktop shortcut; the app was not uninstalled.' >&2
+			exit "$status"
+		fi
 	fi
 
 	printf '%s\n' 'Unregistering from the suite registry...'

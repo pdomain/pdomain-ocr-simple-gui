@@ -92,7 +92,7 @@ internal sealed class SetupForm : Form
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 45, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(5) };
         buttons.Controls.Add(close); buttons.Controls.Add(action);
         if (!uninstall) buttons.Controls.Add(guide);
-        var options = new Panel { Dock = DockStyle.Top, Height = uninstall ? 198 : 126 };
+        var options = new Panel { Dock = DockStyle.Top, Height = uninstall ? 198 : 182 };
         if (uninstall)
         {
             options.Controls.AddRange(new Control[] { removeData, removeModels, removeSuite, removeCache, removeVcRuntime, removeUv, removePython, removeUvCache });
@@ -100,7 +100,13 @@ internal sealed class SetupForm : Form
         }
         else
         {
-            options.Controls.AddRange(new Control[] { installUv, installPython, installVcRuntime, installModels, automaticUpdateChecks });
+            var modelExplanation = new Label {
+                AutoSize = false, Location = new Point(12, 78), Size = new Size(560, 48),
+                Text = "DocTR is the included, default OCR engine. Its models find and read text and are tuned for older book scans. Separate machine-learning layout files identify page regions and reading order."
+            };
+            installModels.Location = new Point(12, 128);
+            automaticUpdateChecks.Location = new Point(12, 154);
+            options.Controls.AddRange(new Control[] { installUv, installPython, installVcRuntime, modelExplanation, installModels, automaticUpdateChecks });
             automaticUpdateChecks.Enabled = false;
             automaticUpdateChecks.CheckedChanged += delegate { automaticUpdateChoiceKnown = true; };
             ShowInstallDependencies(null);
@@ -310,7 +316,7 @@ internal sealed class SetupForm : Form
         ShowInstallDependency(installUv, "uv", results, "uv", false);
         ShowInstallDependency(installPython, "Python for OCR Simple GUI (uv downloads it if needed)", results, "python", false);
         ShowInstallDependency(installVcRuntime, "Microsoft Visual C++ Redistributable (x64)", results, "vc_runtime", false);
-        ShowInstallDependency(installModels, "Download OCR models during setup", results, "models", true);
+        ShowInstallDependency(installModels, "Download DocTR OCR model files and page layout files during setup", results, "models", true);
     }
     private async Task ProbeInstallDependencies()
     {
@@ -493,7 +499,7 @@ internal sealed class SetupForm : Form
         if (code == 3010)
         {
             status.Text = "OCR Simple GUI is installed. The Microsoft runtime requires a Windows restart before OCR can run. Restart when convenient, then use the Start menu icon." +
-                (installModels.Checked ? " The app will check and download missing OCR models when it opens." : "");
+                (installModels.Checked ? " The app will check and download missing model files before OCR." : "");
             action.Visible = false;
         }
         if (uninstall)

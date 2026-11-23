@@ -598,9 +598,8 @@ def _model_deletion_paths(
     return [repo]
 
 
-def _prepared_result(
-    plan: CleanupPlan, base_python: Path, locations: _Locations, plan_path: Path
-) -> dict[str, object]:
+def removal_locations(locations: _Locations) -> dict[str, object]:
+    """Preview the same safe paths used by uninstall preparation."""
     home = Path.home()
     broad = _broad_profile_keys(home)
     shared = _shared_model_cache_keys()
@@ -616,12 +615,20 @@ def _prepared_result(
     ]
     data_paths, skipped_data_paths = _data_deletion_paths(locations, home=home, broad=broad, shared=shared)
     return {
-        "prepared": True,
         "retained_paths": retained,
         "data_paths": data_paths,
         "skipped_data_paths": skipped_data_paths,
         "model_paths": _model_deletion_paths(locations, home=home, broad=broad, shared=shared),
         "effective_env_overrides": dict(locations.overrides),
+    }
+
+
+def _prepared_result(
+    plan: CleanupPlan, base_python: Path, locations: _Locations, plan_path: Path
+) -> dict[str, object]:
+    return {
+        **removal_locations(locations),
+        "prepared": True,
         "suite_cleanup": plan.to_json(),
         "base_python": str(base_python),
         "finalize_script": plan.finalize_script,

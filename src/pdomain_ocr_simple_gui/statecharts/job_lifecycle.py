@@ -10,16 +10,17 @@ if TYPE_CHECKING:
 
     from pdomain_ocr_simple_gui.models import PageResult
 
-JobState = Literal["new", "queued", "running", "succeeded", "failed"]
+JobState = Literal["new", "queued", "running", "succeeded", "failed", "cancelled"]
 JobLifecycleEvent = Literal[
     "queue",
     "start",
     "succeed",
     "fail",
+    "cancel",
     "rerun_requested",
     "page_rerun",
 ]
-JOB_STATES: tuple[JobState, ...] = ("new", "queued", "running", "succeeded", "failed")
+JOB_STATES: tuple[JobState, ...] = ("new", "queued", "running", "succeeded", "failed", "cancelled")
 
 
 class InvalidJobTransition(ValueError):  # noqa: N818
@@ -35,16 +36,16 @@ class JobLifecycleMachine(StateMachine):
     running = State("running")
     succeeded = State("succeeded")
     failed = State("failed")
+    cancelled = State("cancelled")
 
     queue = new.to(queued)
     start = queued.to(running)
     succeed = running.to(succeeded)
     fail = queued.to(failed) | running.to(failed)
-    rerun_requested = succeeded.to(queued) | failed.to(queued)
-    # Models in-place single-page rerun: a page can be rerun from a
-    # succeeded or failed job without first cycling the whole job back
-    # through "queued" (see aggregate_pages_state / routes/pages.py rerun_page).
-    page_rerun = succeeded.to(running) | failed.to(running)
+    cancel = queued.to(cancelled) | running.to(cancelled)
+    rerun_requested = succeeded.to(queued) | failed.to(queued) | cancelled.to(queued)
+    # Single-page reruns keep the rest of the project intact.
+    page_rerun = succeeded.to(running) | failed.to(running) | cancelled.to(running)
 
 
 JOB_LIFECYCLE_BEHAVIOR: dict[tuple[str, str, str], tuple[str, ...]] = {
@@ -53,18 +54,7 @@ JOB_LIFECYCLE_BEHAVIOR: dict[tuple[str, str, str], tuple[str, ...]] = {
 
 
 def narrow_job_state(state: str) -> JobState:
-    """Validate a wire-level state string and narrow it to the live JobState.
-
-    The wire-level Literals (``ApiJobState`` / ``ProjectStatus.state`` /
-    ``PageResult.state``) keep ``"cancelled"`` as a legal value for
-    backward-compat with the shared frontend JobState type, even though the
-    backend statechart no longer models it (ocr-container-meta#395: the
-    ``cancel`` transition was unreachable and was stripped). A caller holding
-    a wire-typed state must run it through this check before treating it as
-    a machine ``JobState`` — a stored ``"cancelled"`` value, which nothing in
-    this codebase writes anymore, raises ``InvalidJobTransition`` here
-    instead of silently mismatching the static type.
-    """
+    """Validate a wire-level state string before applying a job transition."""
     if state not in JOB_STATES:
         raise InvalidJobTransition(f"not a valid job state: {state!r}")
     return state
@@ -96,20 +86,23 @@ _AGG_EVENT: dict[tuple[JobState, JobState], JobLifecycleEvent] = {
     ("queued", "running"): "start",
     ("running", "succeeded"): "succeed",
     ("running", "failed"): "fail",
+    ("running", "cancelled"): "cancel",
     ("queued", "failed"): "fail",
     ("succeeded", "running"): "page_rerun",
     ("failed", "running"): "page_rerun",
+    ("cancelled", "running"): "page_rerun",
     ("succeeded", "queued"): "rerun_requested",
     ("failed", "queued"): "rerun_requested",
+    ("cancelled", "queued"): "rerun_requested",
 }
 
 
 def aggregate_pages_state(pages: Sequence[PageResult], current: JobState) -> JobState:
     """Aggregate per-page states into the overall job state.
 
-    Precedence for the target state — preserved exactly from the legacy
-    inline aggregation this replaces: running > failed > all-succeeded >
-    queued > keep current.
+    Running pages take precedence. A completed page rerun cannot leave an
+    unscheduled job queued. Previously cancelled pages keep the job cancelled
+    until they succeed or a page fails.
 
     The target is then reached by firing the machine event mapped in
     ``_AGG_EVENT`` for ``(current, target)``, so every aggregation result
@@ -127,8 +120,13 @@ def aggregate_pages_state(pages: Sequence[PageResult], current: JobState) -> Job
         target = "failed"
     elif all_states == {"succeeded"}:
         target = "succeeded"
+    elif current == "running" and "queued" in all_states:
+        # A page rerun never schedules work for other pages.
+        target = "failed"
     elif "queued" in all_states:
         target = "queued"
+    elif "cancelled" in all_states:
+        target = "cancelled"
     else:
         target = current
     if target == current:

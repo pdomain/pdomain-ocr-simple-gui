@@ -2,13 +2,13 @@
 Status: active
 Owner: CT
 Created: 2026-06-14
-Last verified: 2026-11-13
+Last verified: 2026-11-22
 Kind: architecture
 ---
 
 # pdomain-ocr-simple-gui — Runtime Flows
 
-**Last updated:** 2026-11-12
+**Last updated:** 2026-11-22
 
 Step-by-step reference for the major request flows. Each flow shows the
 actors involved, the state transitions from `job_lifecycle.py`, and the
@@ -27,6 +27,7 @@ on-disk side effects.
 | `running` | Pipeline is processing pages |
 | `succeeded` | All pages processed successfully |
 | `failed` | At least one page failed, or the whole job errored |
+| `cancelled` | Desktop quit stopped the job before it finished |
 
 | Event | Transition |
 |-------|-----------|
@@ -34,21 +35,18 @@ on-disk side effects.
 | `start` | `queued → running` |
 | `succeed` | `running → succeeded` |
 | `fail` | `queued → failed` or `running → failed` |
-| `rerun_requested` | `succeeded/failed → queued` |
-| `page_rerun` | `succeeded/failed → running` (single-page rerun, via `aggregate_pages_state`) |
+| `cancel` | `queued/running → cancelled` |
+| `rerun_requested` | `succeeded/failed/cancelled → queued` |
+| `page_rerun` | `succeeded/failed/cancelled → running` (single-page rerun, via `aggregate_pages_state`) |
 
-**No `cancel` event or `cancelled` state.** These were modeled but
-unreachable — no route ever fired `cancel` — and were stripped
-([ocr-container-meta#395](https://github.com/ConcaveTrillion/ocr-container-meta/issues/395)).
-The wire-level Literals (`ApiJobState`, `ProjectStatus.state`,
-`PageResult.state` in `models.py`/`storage.py`/`pipeline.py`/`routes/jobs.py`)
-still list `"cancelled"` as a legal value, and `job_lifecycle.py` exports a
-`narrow_job_state()` helper that validates a wire-level state against the
-live machine states before it's used in a transition. This is intentional
-compatibility with the frontend's shared `@pdomain/pdomain-ui` `JobState`
-type, not an oversight — do not "helpfully" narrow those wire Literals to
-match the machine; the backend must still be able to *receive* a stored
-`"cancelled"` value even though it will never emit one again.
+**Stop jobs and quit** requests a stop for active OCR jobs. The pipeline
+finishes its current batch, saves completed results, and marks unstarted
+pages `cancelled`. A cancelled job or page can be rerun. The server waits
+for active writes and other operations before it exits.
+
+With the default desktop settings, the server also exits one minute after
+the last window or tab disconnects, once active work finishes. Reconnecting
+within that minute cancels the automatic exit.
 
 ---
 
@@ -80,9 +78,8 @@ flow:
 
 ### Backend: `POST /api/jobs`
 
-1. Check the concurrent-jobs semaphore (`_job_semaphore`). If it has no
-   capacity, return 429.
-2. Acquire the semaphore slot.
+1. Ask `JobService` for a batch slot. If all slots are busy, return 429.
+2. Reserve the new project's slot before validating or writing files.
 3. Detect `Mode` (local vs managed). Validate the engine + language combo.
 4. Resolve the source:
    - `upload_id` path: `UploadedFilesSource` materializes the staged upload
@@ -99,8 +96,7 @@ flow:
 8. Write `project.json` (spec + status) atomically via `write_project()`.
    - **On-disk:** `<projects_root>/{project_id}/project.json` created.
 9. Add the project to `prefs.recent_projects` (best-effort).
-10. Enqueue `_pipeline_run_job_with_semaphore(spec)` as a FastAPI
-    `BackgroundTask`.
+10. Schedule the service's batch worker as a FastAPI background task.
 11. Return 202 `{"project_id": "<uuid>"}`.
 
 ### Source-ingestion trust boundary
@@ -123,11 +119,10 @@ upload max), returns **413** when over the cap, and runs extraction in
 identifiers reject traversal characters, and extracted data stays under the
 upload root.
 
-In-process concurrent OCR work is capped by `PDOMAIN_MAX_CONCURRENT_JOBS`
-(default **3**). `POST /api/jobs` and full-job `POST /api/jobs/{id}/rerun` return
-**429** when no semaphore slot is free; the slot is released in
-`_pipeline_run_job_with_semaphore`'s `finally`. Single-page rerun does not take
-this semaphore.
+`PDOMAIN_MAX_CONCURRENT_JOBS` caps full-project runs in the app process
+(default **3**). Creation and full-job rerun return **429** when all slots are
+busy. The service releases the slot when the worker exits or when setup fails.
+Single-page reruns use only the per-project reservation.
 
 These controls preserve the local-first convenience without treating browser
 input as filesystem authority. Current evidence is in
@@ -139,7 +134,7 @@ input as filesystem authority. Current evidence is in
 
 ## 2. OCR pipeline execution
 
-**Actors:** `_pipeline_run_job` (background), `pipeline.run_project`,
+**Actors:** `JobService` (background), `pipeline.run_project`, `job_status`,
 `pdomain-ops LocalStageDispatcher`, `pdomain-book-tools`.
 
 This flow runs in the background after job creation returns 202.
@@ -196,7 +191,7 @@ This flow runs in the background after job creation returns 202.
         7. Mark page `succeeded`. Write `project.json`.
       - On chunk exception: mark all chunk pages `failed`. Write
         `project.json`. Continue to next chunk.
-      - Fire `_status_callback` after each chunk.
+      - Fire the progress callback after each chunk.
 
 4. After all chunks:
    - Write progress message: "Writing outputs".
@@ -209,7 +204,7 @@ This flow runs in the background after job creation returns 202.
    - Transition `running → succeeded` or `running → failed`. Write final
      `project.json`. **On-disk:** `project.json` updated with terminal state.
 
-5. `_pipeline_run_job_with_semaphore` releases the semaphore slot in `finally`.
+5. The service releases the project reservation and batch slot.
 
 ### Layout pass
 
@@ -248,48 +243,31 @@ Evidence:
 
 ## 3. Single-page rerun
 
-**Actors:** `POST /api/pages/{id}/{idx}/rerun`, `routes/pages.py`,
-`LocalStageDispatcher`.
+**Actors:** `POST /api/pages/{id}/{idx}/rerun`, `JobService`, `job_status`,
+and `LocalStageDispatcher`.
 
-Unlike a full-project rerun, this flow runs **inline** in the request handler
-(it does not use `BackgroundTasks` and **must not** call `run_project`, which
-would reprocess the whole job and historically corrupted page indices). Full-job
-`POST /api/jobs/{id}/rerun` still resets all pages and re-enters background
-`run_project` under the concurrent-jobs semaphore.
+A single-page rerun runs inline. A full-job rerun resets all pages and
+schedules the batch pipeline. Both routes accept succeeded, failed, or
+cancelled jobs. Both return **409** while the project has a live OCR reservation.
+A stored queued or running project without a live reservation returns **400**.
 
-1. Validate `project_id` allowlist + containment.
-2. Read `project.json` — resolve `spec`, `status`, and the page entry for
-   `page_idx`.
-3. Resolve the source image path: `spec.source_path / page_entry.page_name`
-   (or `spec.source_path` directly when it is a file).
-4. Validate the engine + language combo.
-5. Mark the page `running` via `update_page_result(spec, running_page)`.
-   **On-disk:** `project.json` updated (page state = `running`).
-6. Call `dispatcher.run_stage("ocr", page_id, image_path=..., engine=..., language=..., device=...)`.
-   This is a single-page call (not a batch request), bounded by
+1. Validate the project ID. Load the project and find the page and source
+   image. The source can be an image file or a directory.
+2. Reserve the project before checking the engine and language. Mark the
+   page running in `project.json` after validation succeeds.
+3. Call `dispatcher.run_stage("ocr", ...)` for the page. The wait uses
    `PDOMAIN_OCR_BATCH_TIMEOUT_S`.
-7. `first_page_dict(stage_result.metadata)` — extract the page dict from
-   the stage result.
-8. Same reorganize + normalize pipeline as the batch flow (steps d.1–d.2),
-   with a fresh `LayoutSession` for the one page.
-9. `build_sidecar_payload(page_dict, text)` — add `text`, `width`,
-   `height`, `words`.
-10. Carry over `edited_text` from the prior sidecar if it exists — a rerun
-    must not silently discard hand-edits.
-11. `write_page_sidecar(spec, idx, sidecar_data)`.
-    **On-disk:** `<project_dir>/pages/<page_name>.json` updated.
-12. `write_txt(spec, idx, ...)` — writes edited_text if preserved, else
-    fresh OCR text.
-    **On-disk:** `<project_dir>/pages/<page_name>.txt` updated.
-13. On exception: `done_page.state = "failed"`.
-14. `update_page_result(spec, done_page)`. **On-disk:** `project.json`
-    updated. Project-level state is recalculated from the full page set.
-15. On success, `refresh_page_outputs(spec, idx)` copies the page's
-    canonical `.txt` and sidecar into the output mirror and rewrites both
-    combined texts. **On-disk:** `<output_dir>/<stem>.txt`,
-    `<output_dir>/<stem>.json`, `<output_dir>/<name>.txt`, and
-    `<project_dir>/combined.txt` updated.
-16. Return `PageResult`.
+4. Use `process_ocr_page()` to build OCR text and a sidecar with dimensions
+   and word boxes. Keep any `edited_text` from the prior sidecar, including
+   an intentionally empty edit.
+5. Write the page JSON and text under `<project_dir>/pages/`. The saved edit
+   takes precedence in the text file. Refresh the mirrored page JSON and text
+   and both combined text files.
+6. Record success after the outputs are written. Return a failed `PageResult`
+   if OCR or a page write fails. If refreshing the export fails, record the
+   failure and return HTTP 500. Recalculate the project state and release the
+   reservation. Other queued pages keep the project failed. Other cancelled
+   pages keep the project cancelled unless a page has failed.
 
 ---
 
