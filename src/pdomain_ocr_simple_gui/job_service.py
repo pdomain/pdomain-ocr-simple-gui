@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, final
 
@@ -267,14 +266,7 @@ class JobService:
                 spec=spec,
                 layout_session=LayoutSession(spec.device),
             )
-            effective_text = text
-            with suppress(FileNotFoundError):
-                edit = storage.read_page_sidecar(spec, page_idx).get("edited_text")
-                if isinstance(edit, str):
-                    sidecar["edited_text"] = edit
-                    effective_text = edit
-            storage.write_page_sidecar(spec, page_idx, sidecar)
-            storage.write_txt(spec, page_idx, effective_text)
+            storage.write_page_artifacts(spec, page_idx, sidecar, text, preserve_edit=True)
         except asyncio.CancelledError:
             job_status.update_page_result(
                 spec,

@@ -93,6 +93,24 @@ def test_download_missing_job(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     assert resp.status_code == 404
 
 
+def test_download_finds_legacy_job_in_configured_data_root(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "relocated"
+    monkeypatch.setenv("PD_OCR_SIMPLE_GUI_DATA_ROOT", str(root))
+    monkeypatch.delenv("PD_OCR_SIMPLE_GUI_OUTPUT_ROOT")
+    output = root / "outputs" / "legacy-job"
+    output.mkdir(parents=True)
+    _ = (output / "page.txt").write_text("relocated OCR")
+
+    response = TestClient(create_app()).get("/api/jobs/legacy-job/download")
+
+    assert response.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        assert archive.read("page.txt") == b"relocated OCR"
+
+
 def test_download_include_text_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """?include=text returns only .txt files (plus images, if any)."""
     _make_job(

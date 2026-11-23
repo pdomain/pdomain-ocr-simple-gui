@@ -514,7 +514,7 @@ class TestRunProject:
         def _raise_combined_write(spec: ProjectSpec, status: ProjectStatus) -> None:
             raise RuntimeError("combined write failed")
 
-        monkeypatch.setattr(storage_mod, "write_combined_txt", _raise_combined_write)
+        monkeypatch.setattr(storage_mod, "write_combined_outputs", _raise_combined_write)
 
         with pytest.raises(RuntimeError, match="combined write failed"):
             await run_project(spec, _make_single_batch_dispatcher(EMPTY_PAGE_DICT), AsyncMock())

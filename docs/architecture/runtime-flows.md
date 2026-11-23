@@ -181,24 +181,22 @@ This flow runs in the background after job creation returns 202.
         3. `build_sidecar_payload(page_dict, text)` — augments the page
            dict with top-level `text`, `width`, `height`, and flat
            `words` array.
-        4. `write_page_sidecar(spec, idx, payload)` — atomic write.
-           **On-disk:** `<project_dir>/pages/<page_name>.json`.
-        5. `write_txt(spec, idx, text)`.
-           **On-disk:** `<project_dir>/pages/<page_name>.txt`.
-        6. `write_output_page_files(spec, idx, ...)` — mirrors `.txt`
+        4. `write_page_artifacts(spec, idx, payload, text)` writes the
+           page JSON atomically and writes its text. Both are under
+           `<project_dir>/pages/`.
+        5. `write_output_page_files(spec, idx, ...)` — mirrors `.txt`
            and `.json` into `spec.output_dir`.
            **On-disk:** `<output_dir>/<stem>.txt`, `<output_dir>/<stem>.json`.
-        7. Mark page `succeeded`. Write `project.json`.
+        6. Mark page `succeeded`. Write `project.json`.
       - On chunk exception: mark all chunk pages `failed`. Write
         `project.json`. Continue to next chunk.
       - Fire the progress callback after each chunk.
 
 4. After all chunks:
    - Write progress message: "Writing outputs".
-   - `write_combined_txt(spec, status)` — concatenates all per-page `.txt`
-     files. **On-disk:** `<project_dir>/combined.txt`.
-   - `write_output_combined_txt(spec, status)` — mirrors to `spec.output_dir`.
-     **On-disk:** `<output_dir>/<name>.txt`.
+   - `write_combined_outputs(spec, status)` reads each page's text once and
+     writes the same combined text to `<project_dir>/combined.txt` and the
+     export mirror at `<output_dir>/<name>.txt`.
    - Compute terminal event: `succeed` if all pages succeeded, `fail`
      otherwise.
    - Transition `running → succeeded` or `running → failed`. Write final
@@ -281,15 +279,13 @@ A stored queued or running project without a live reservation returns **400**.
 3. Read the page sidecar (best-effort). If absent, seed it with
    `{"page_idx": <idx>}`.
 4. Set `sidecar["edited_text"] = body.text`.
-5. `write_page_sidecar(spec, idx, sidecar)` — atomic write.
-   **On-disk:** `<project_dir>/pages/<page_name>.json` updated.
-6. `write_txt(spec, idx, body.text)`.
-   **On-disk:** `<project_dir>/pages/<page_name>.txt` updated.
-7. `refresh_page_outputs(spec, idx)` copies the page's canonical `.txt`
+5. `write_page_artifacts(spec, idx, sidecar, body.text)` writes the page
+   JSON atomically and writes its text under `<project_dir>/pages/`.
+6. `refresh_page_outputs(spec, idx)` copies the page's canonical `.txt`
    and sidecar into the output mirror and rewrites both combined texts.
    **On-disk:** `<output_dir>/<stem>.txt`, `<output_dir>/<stem>.json`,
    `<output_dir>/<name>.txt`, and `<project_dir>/combined.txt` updated.
-8. Return `{"status": "saved"}`.
+7. Return `{"status": "saved"}`.
 
 Save and single-page rerun keep the output mirror in step with the
 canonical pages tree, so the ZIP carries the current text. The mirrored
@@ -312,8 +308,8 @@ Page view download buttons.
    - Validate `job_id`.
    - Read `spec.output_dir` from `project.json`.
    - Return `Path(spec.output_dir)` when it is an existing directory.
-   - Fall back to `<output_root>/{job_id}` for jobs created before
-     `output_dir` was always set.
+   - Fall back to `get_locations().outputs_root / job_id` for older jobs
+     without an available stored output directory.
    - Return None if nothing found → 404.
 3. Build a zip in memory from the **output mirror**. Save and rerun
    refresh the mirror, so it matches the canonical pages tree:
@@ -366,12 +362,12 @@ download endpoint returns 404 for the deleted job, because neither
 | Path | Written by |
 |------|-----------|
 | `<projects_root>/{id}/project.json` | `write_project()` — every state change |
-| `<projects_root>/{id}/pages/<name>.json` | `write_page_sidecar()` — per-page OCR + edits |
-| `<projects_root>/{id}/pages/<name>.txt` | `write_txt()` — per-page text |
-| `<projects_root>/{id}/combined.txt` | `write_combined_txt()` — end of run |
+| `<projects_root>/{id}/pages/<name>.json` | `write_page_artifacts()` — per-page OCR and edits |
+| `<projects_root>/{id}/pages/<name>.txt` | `write_page_artifacts()` — per-page text |
+| `<projects_root>/{id}/combined.txt` | `write_combined_outputs()` — canonical combined text |
 | `<output_dir>/<stem>.txt` | `write_output_page_files()` — per-page mirror |
 | `<output_dir>/<stem>.json` | `write_output_page_files()` — per-page mirror |
-| `<output_dir>/<name>.txt` | `write_output_combined_txt()` — combined mirror |
+| `<output_dir>/<name>.txt` | `write_combined_outputs()` — combined mirror |
 | `<jobs_meta_root>/{id}/output_mode.json` | `_write_job_meta()` — job creation |
 | `<projects_root>/{id}/<name>.viewer.webp` | `_transcode_for_browser()` when the request accepts `image/webp` |
 | `<projects_root>/{id}/<name>.viewer.png` | `_transcode_for_browser()` when the request does not accept WebP |

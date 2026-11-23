@@ -5,20 +5,16 @@ from __future__ import annotations
 import io
 import json
 import zipfile
+from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from httpx import ASGITransport, AsyncClient
 from PIL import Image
 
 from pdomain_ocr_simple_gui.app import app
 from pdomain_ocr_simple_gui.testing.fake_dispatcher import FakeStageDispatcher
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
-    import pytest
 
 
 def _write_png(path: Path) -> None:
@@ -68,6 +64,37 @@ async def _rerun_dispatcher(text: str) -> AsyncMock:
 
 
 class TestDownloadAfterEdit:
+    async def test_combined_outputs_use_one_read_of_each_page(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        use_fake_dispatcher: FakeStageDispatcher,
+    ) -> None:
+        _ = use_fake_dispatcher
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            project_id = await _run_two_page_job(ac, tmp_path, monkeypatch)
+            project = tmp_path / "projects" / project_id
+            other_page = project / "pages" / "page002.png.txt"
+            read_text = Path.read_text
+            reads = 0
+
+            def read_page(path: Path, encoding: str | None = None, errors: str | None = None) -> str:
+                nonlocal reads
+                if path == other_page:
+                    reads += 1
+                    return "original second page" if reads == 1 else "changed during publication"
+                return read_text(path, encoding=encoding, errors=errors)
+
+            with patch.object(Path, "read_text", read_page):
+                save = await ac.put(f"/api/pages/{project_id}/0/text", json={"text": "corrected first page"})
+            assert save.status_code == 200
+            archive = await _download(ac, project_id, include="text")
+
+        combined = (project / "combined.txt").read_text()
+        assert combined == "corrected first page\n\noriginal second page"
+        assert archive["Fresh_Export.txt"] == combined
+        assert reads == 1
+
     async def test_saved_edit_appears_in_page_and_combined_text(
         self,
         tmp_path: Path,
@@ -155,22 +182,24 @@ class TestDownloadAfterRerun:
         assert json.loads(after["page001.json"])["text"] == rerun_text
         assert after["Fresh_Export.txt"] == f"{rerun_text}\n\n{before['page002.txt']}"
 
+    @pytest.mark.parametrize("edit", ["hand edit", ""])
     async def test_rerun_keeps_saved_edit_in_exported_text(
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         use_fake_dispatcher: FakeStageDispatcher,
+        edit: str,
     ) -> None:
         _ = use_fake_dispatcher
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
             project_id = await _run_two_page_job(ac, tmp_path, monkeypatch)
-            _ = await ac.put(f"/api/pages/{project_id}/0/text", json={"text": "hand edit"})
+            _ = await ac.put(f"/api/pages/{project_id}/0/text", json={"text": edit})
             dispatcher = await _rerun_dispatcher("rerun engine text")
             with patch("pdomain_ocr_simple_gui.app.get_dispatcher", return_value=dispatcher):
                 _ = await ac.post(f"/api/pages/{project_id}/0/rerun")
             after = await _download(ac, project_id)
 
-        assert after["page001.txt"] == "hand edit"
+        assert after["page001.txt"] == edit
         sidecar = json.loads(after["page001.json"])
         assert sidecar["text"].strip() == "rerun engine text"
-        assert sidecar["edited_text"] == "hand edit"
+        assert sidecar["edited_text"] == edit

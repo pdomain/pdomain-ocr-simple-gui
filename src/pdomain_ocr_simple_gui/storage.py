@@ -224,16 +224,47 @@ def write_txt(spec: ProjectSpec, idx: int, text: str) -> None:
     _ = (pages_dir / f"{page_name}.txt").write_text(text)
 
 
-def write_combined_txt(spec: ProjectSpec, status: ProjectStatus) -> None:
-    """Concatenate all per-page .txt files into combined.txt."""
+def write_page_artifacts(
+    spec: ProjectSpec,
+    idx: int,
+    sidecar: JSONObject,
+    text: str,
+    *,
+    preserve_edit: bool = False,
+) -> None:
+    """Write the canonical JSON and text for one page."""
+    _, status = read_project(spec.project_id)
+    page_name = _page_name_for_idx(spec, status, idx)
+    pages_dir = _pages_dir(spec)
+    sidecar_path = pages_dir / f"{page_name}.json"
+    if preserve_edit:
+        with contextlib.suppress(FileNotFoundError):
+            edit = _read_json_object(sidecar_path).get("edited_text")
+            if isinstance(edit, str):
+                sidecar = {**sidecar, "edited_text": edit}
+                text = edit
+    pages_dir.mkdir(parents=True, exist_ok=True)
+    write_text_atomic(sidecar_path, json.dumps(sidecar, indent=2))
+    _ = (pages_dir / f"{page_name}.txt").write_text(text)
+
+
+def _combined_page_text(spec: ProjectSpec, status: ProjectStatus) -> str:
     pages_dir = _pages_dir(spec)
     parts: list[str] = []
     for page in sorted(status.pages, key=lambda p: p.page_idx):
         txt_path = pages_dir / f"{page.page_name}.txt"
         if txt_path.exists():
             parts.append(txt_path.read_text())
-    combined = "\n\n".join(parts)
-    _ = (get_project_dir(spec.project_id) / "combined.txt").write_text(combined)
+    return "\n\n".join(parts)
+
+
+def write_combined_txt(spec: ProjectSpec, status: ProjectStatus) -> None:
+    """Write the canonical combined text."""
+    _write_project_combined_text(spec, _combined_page_text(spec, status))
+
+
+def _write_project_combined_text(spec: ProjectSpec, text: str) -> None:
+    _ = (get_project_dir(spec.project_id) / "combined.txt").write_text(text)
 
 
 # Match anything that looks like a filesystem-unsafe character; collapsed to "_".
@@ -283,26 +314,16 @@ def write_output_page_files(
         write_text_atomic(out / f"{stem}.json", json.dumps(sidecar_payload, indent=2))
 
 
-def write_output_combined_txt(spec: ProjectSpec, status: ProjectStatus) -> None:
-    """Write the combined per-project ``.txt`` into ``spec.output_dir``.
-
-    Filename is derived from ``spec.name`` (filesystem-sanitised); falls back
-    to ``combined.txt`` when the spec name is empty or sanitises to empty.
-    No-op when ``spec.output_dir`` is empty.
-    """
+def write_combined_outputs(spec: ProjectSpec, status: ProjectStatus) -> None:
+    """Publish both combined files from one read of the page text."""
+    text = _combined_page_text(spec, status)
+    _write_project_combined_text(spec, text)
     out = _output_dir(spec)
     if out is None:
         return
     out.mkdir(parents=True, exist_ok=True)
-    pages_dir = _pages_dir(spec)
-    parts: list[str] = []
-    for page in sorted(status.pages, key=lambda p: p.page_idx):
-        txt_path = pages_dir / f"{page.page_name}.txt"
-        if txt_path.exists():
-            parts.append(txt_path.read_text())
-    combined = "\n\n".join(parts)
     stem = _safe_filename_stem(spec.name, "combined")
-    write_text_atomic(out / f"{stem}.txt", combined)
+    write_text_atomic(out / f"{stem}.txt", text)
 
 
 def refresh_page_outputs(spec: ProjectSpec, idx: int) -> None:
@@ -318,8 +339,7 @@ def refresh_page_outputs(spec: ProjectSpec, idx: int) -> None:
     sidecar_path = pages_dir / f"{page_name}.json"
     sidecar = _read_json_object(sidecar_path) if sidecar_path.exists() else None
     write_output_page_files(spec, idx, page_name, text, sidecar)
-    write_combined_txt(spec, status)
-    write_output_combined_txt(spec, status)
+    write_combined_outputs(spec, status)
 
 
 def list_projects() -> list[tuple[ProjectSpec, ProjectStatus]]:

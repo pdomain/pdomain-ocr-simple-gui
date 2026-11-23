@@ -419,11 +419,9 @@ async def run_project(
     from pdomain_ocr_simple_gui.models import PageResult
     from pdomain_ocr_simple_gui.storage import (
         read_project,
-        write_combined_txt,
-        write_output_combined_txt,
+        write_combined_outputs,
         write_output_page_files,
-        write_page_sidecar,
-        write_txt,
+        write_page_artifacts,
     )
 
     images = await collect_images(spec.source_path)
@@ -507,8 +505,7 @@ async def run_project(
                     spec=spec,
                     layout_session=layout_session,
                 )
-                write_page_sidecar(spec, idx, sidecar_payload)
-                write_txt(spec, idx, text)
+                write_page_artifacts(spec, idx, sidecar_payload, text)
 
                 # Mirror per-page artifacts into spec.output_dir for download.
                 # The sidecar .json is ALWAYS mirrored (no save_json knob) —
@@ -565,6 +562,5 @@ async def run_project(
 
     _, final_status = read_project(spec.project_id)
     # Publish outputs while the job can still transition to failed.
-    write_combined_txt(spec, final_status)
-    write_output_combined_txt(spec, final_status)
+    write_combined_outputs(spec, final_status)
     job_status.finish_batch(spec, final_status, total, stopped=stopped)

@@ -13,24 +13,17 @@ download time — see ``CreateJobRequest`` for the deprecated flags.
 from __future__ import annotations
 
 import io
-import os
 import zipfile
+from contextlib import suppress
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
+from pdomain_ocr_simple_gui.locations import get_locations
 from pdomain_ocr_simple_gui.storage import read_project, validate_project_id
 
 router = APIRouter()
-
-
-def _output_root() -> Path:
-    """Return the managed output root, defaulting to ~/.local/share/pdomain-ocr-simple-gui/outputs."""
-    raw = os.environ.get("PD_OCR_SIMPLE_GUI_OUTPUT_ROOT")
-    if raw:
-        return Path(raw)
-    return Path.home() / ".local/share/pdomain-ocr-simple-gui/outputs"
 
 
 _VALID_INCLUDE_TOKENS = frozenset({"text", "json"})
@@ -74,16 +67,11 @@ def _resolve_job_output_dir(job_id: str) -> Path | None:
         validate_project_id(job_id)
     except ValueError:
         return None
-    try:
+    with suppress(FileNotFoundError):
         spec, _ = read_project(job_id)
-    except FileNotFoundError:
-        # Legacy fallback: maybe output exists in the managed root only.
-        legacy = _output_root() / job_id
-        return legacy if legacy.is_dir() else None
-    candidate = Path(spec.output_dir) if spec.output_dir else None
-    if candidate is not None and candidate.is_dir():
-        return candidate
-    legacy = _output_root() / job_id
+        if spec.output_dir and (candidate := Path(spec.output_dir)).is_dir():
+            return candidate
+    legacy = get_locations().outputs_root / job_id
     return legacy if legacy.is_dir() else None
 
 

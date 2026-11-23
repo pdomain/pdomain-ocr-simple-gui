@@ -24,7 +24,7 @@ key public surface (types, functions, hooks). Derived from current source.
 | `app.py` | FastAPI app factory (route registration, suite route mount, auth middleware, static mount) and lifespan (prefs, dispatcher) | `create_app()` |
 | `auth.py` | Token auth for mutating endpoints; suite middleware | `require_token` (Depends), `suite_token_middleware` |
 | `models.py` | Pydantic data models | `ProjectSpec`, `ProjectStatus`, `PageResult`, `AppPrefs` |
-| `storage.py` | Sidecar read/write; project directory management; atomic JSON publication and direct TXT writes | `get_projects_root()`, `read_project()`, `write_project()`, `read_page_sidecar()`, `write_page_sidecar()`, `write_txt()`, `write_combined_txt()`, `write_output_page_files()`, `list_projects()`, `validate_project_id()` |
+| `storage.py` | Project storage, canonical page artifacts, and text and JSON exports | `get_projects_root()`, `read_project()`, `write_project()`, `read_page_sidecar()`, `write_page_artifacts()`, `write_combined_outputs()`, `refresh_page_outputs()`, `list_projects()`, `validate_project_id()` |
 | `job_service.py` | Per-project OCR reservations, batch limits, and run scheduling | `JobService.create_job()`, `rerun_job()`, `rerun_page()` |
 | `job_status.py` | Apply the lifecycle statechart and record batch and page progress in project storage | `queued_status()`, `start_batch()`, `update_page_result()`, `finish_batch()` |
 | `pipeline.py` | Image collection, batch OCR, and shared page processing | `collect_images()`, `run_project()`, `process_ocr_page()`, `extract_words()`, `OCRDispatcher` (Protocol) |
