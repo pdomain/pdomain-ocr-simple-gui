@@ -25,6 +25,7 @@ key public surface (types, functions, hooks). Derived from current source.
 | `auth.py` | Token auth for mutating endpoints; suite middleware | `require_token` (Depends), `suite_token_middleware` |
 | `models.py` | Pydantic data models | `ProjectSpec`, `ProjectStatus`, `PageResult`, `AppPrefs` |
 | `storage.py` | Project storage, canonical page artifacts, and text and JSON exports | `get_projects_root()`, `read_project()`, `write_project()`, `read_page_sidecar()`, `write_page_artifacts()`, `write_combined_outputs()`, `refresh_page_outputs()`, `list_projects()`, `validate_project_id()` |
+| `job_creation.py` | Validate job inputs and prepare the source, output, and project spec | `CreateJobRequest`, `prepare_job()` |
 | `job_service.py` | Per-project OCR reservations, batch limits, and run scheduling | `JobService.create_job()`, `rerun_job()`, `rerun_page()` |
 | `job_status.py` | Apply the lifecycle statechart and record batch and page progress in project storage | `queued_status()`, `start_batch()`, `update_page_result()`, `finish_batch()` |
 | `pipeline.py` | Image collection, batch OCR, and shared page processing | `collect_images()`, `run_project()`, `process_ocr_page()`, `extract_words()`, `OCRDispatcher` (Protocol) |
@@ -50,7 +51,7 @@ key public surface (types, functions, hooks). Derived from current source.
 | Module | Responsibility | Key public surface |
 |--------|---------------|-------------------|
 | `local_path.py` | Validate and resolve a local filesystem path source against `SOURCE_ROOT_ALLOWLIST`; ZIP size/traversal checks | `LocalPathSource`, `get_allowlist()` |
-| `uploaded_files.py` | Manage an uploaded-file-backed source directory | `UploadedFilesSource` |
+| `uploaded_files.py` | Resolve the upload staging root and staged file sources | `get_upload_root()`, `UploadedFilesSource` |
 
 ### `output/`
 

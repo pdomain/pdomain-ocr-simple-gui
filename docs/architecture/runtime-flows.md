@@ -53,7 +53,7 @@ within that minute cancels the automatic exit.
 ## 1. Job creation
 
 **Actors:** frontend `jobCreationMachine`, `POST /api/jobs`, `routes/jobs.py`,
-`sources/`, `storage.py`.
+`job_service.py`, `job_creation.py`, `sources/`, `storage.py`.
 
 ### Frontend state machine
 
@@ -78,9 +78,9 @@ flow:
 
 ### Backend: `POST /api/jobs`
 
-1. Ask `JobService` for a batch slot. If all slots are busy, return 429.
-2. Reserve the new project's slot before validating or writing files.
-3. Detect `Mode` (local vs managed). Validate the engine + language combo.
+1. `JobService` reserves a batch slot. If all slots are busy, return 429.
+2. Call `prepare_job()` after reserving the slot.
+3. Detect `Mode` and validate the engine and language.
 4. Resolve the source:
    - `upload_id` path: `UploadedFilesSource` materializes the staged upload
      directory. `source_is_folder = False`.
@@ -89,7 +89,8 @@ flow:
 5. Resolve the output directory via `OutputConfig` / `resolve_output_dir()`.
    Write `output_mode.json` sidecar in the jobs-meta dir.
    Steps 4 and 5 run only when the request carries an `output` field. Without
-   it, the legacy path uses `source_path` and `output_dir` as given.
+   it, the legacy path uses `source_path` as given and checks that any
+   `output_dir` is outside the installed application.
 6. Build a `ProjectSpec` (UUID project_id, engine, language, source_path,
    output_dir, normalizations, timestamps).
 7. Transition `new → queued` via `assert_job_transition("new", "queue")`.

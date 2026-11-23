@@ -7,10 +7,18 @@ from typing import TYPE_CHECKING
 
 from typing_extensions import override
 
+from pdomain_ocr_simple_gui.locations import get_locations
 from pdomain_ocr_simple_gui.sources import Source, SourceNotFound
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+
+def get_upload_root() -> Path:
+    """Create and return the configured upload staging root."""
+    root = get_locations().uploads_root
+    root.mkdir(parents=True, exist_ok=True)
+    return root
 
 
 class UploadedFilesSource(Source):

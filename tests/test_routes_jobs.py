@@ -103,7 +103,7 @@ class TestPostJob:
         self, async_client: AsyncClient, monkeypatch
     ) -> None:
         monkeypatch.setattr(
-            "pdomain_ocr_simple_gui.routes.jobs.is_engine_request_available",
+            "pdomain_ocr_simple_gui.job_creation.is_engine_request_available",
             lambda engine, language: (
                 False,
                 "Tesseract is installed but language 'en' is unavailable.",

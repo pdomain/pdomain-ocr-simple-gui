@@ -18,6 +18,7 @@ from pydantic import BaseModel
 
 from pdomain_ocr_simple_gui.auth import require_token
 from pdomain_ocr_simple_gui.pathsafety import is_strictly_within
+from pdomain_ocr_simple_gui.sources.uploaded_files import get_upload_root
 
 logger = logging.getLogger(__name__)
 
@@ -48,15 +49,6 @@ def _open_staged(path: Path) -> tuple[int, Path]:
             return os.open(staged, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666), staged
         except FileExistsError:  # pragma: no cover - needs a uuid4 collision
             continue
-
-
-def _upload_root() -> Path:
-    """Return (and create) the staging root directory for uploads."""
-    from pdomain_ocr_simple_gui.locations import get_locations
-
-    root = get_locations().uploads_root
-    root.mkdir(parents=True, exist_ok=True)
-    return root
 
 
 def upload_max_bytes() -> int:
@@ -102,7 +94,7 @@ async def post_upload(files: list[UploadFile]) -> UploadResponse:
         raise HTTPException(status_code=413, detail="too many files")
 
     upload_id = uuid.uuid4().hex
-    staging = _upload_root() / upload_id
+    staging = get_upload_root() / upload_id
     staging.mkdir(parents=True)
     total = 0
     max_total = upload_max_bytes()
@@ -148,7 +140,7 @@ async def delete_upload(upload_id: str) -> Response:
     if not _UPLOAD_ID_RE.fullmatch(upload_id):
         raise HTTPException(status_code=400, detail="invalid upload_id")
 
-    root = _upload_root()
+    root = get_upload_root()
     removed = False
     for candidate in (root / upload_id, root / f"upload-{upload_id}"):
         # Containment guard: the resolved path must stay under the root.
