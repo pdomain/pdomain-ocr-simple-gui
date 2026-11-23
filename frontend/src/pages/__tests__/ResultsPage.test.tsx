@@ -315,9 +315,9 @@ describe("ResultsPage", () => {
     });
   });
 
-  it("re-run all button re-fetches job status on success", async () => {
+  it("restarts polling the same project after a successful rerun", async () => {
     const user = userEvent.setup();
-    let fetchCount = 0;
+    const statusUrls: string[] = [];
     const mockFetch = vi
       .fn()
       .mockImplementation(async (url: string, opts?: RequestInit) => {
@@ -327,7 +327,7 @@ describe("ResultsPage", () => {
             json: async () => ({ project_id: "proj-abc", state: "queued" }),
           };
         }
-        fetchCount++;
+        statusUrls.push(url);
         return {
           ok: true,
           json: async () => fixtures.jobStatus("succeeded"),
@@ -349,13 +349,12 @@ describe("ResultsPage", () => {
       ).toBeInTheDocument();
     });
 
-    const countBeforeRerun = fetchCount;
+    expect(statusUrls).toEqual(["/api/jobs/proj-abc"]);
 
     await user.click(screen.getByRole("button", { name: /re.run all/i }));
 
-    // After re-run POST, fetchStatus should be called again
     await waitFor(() => {
-      expect(fetchCount).toBeGreaterThan(countBeforeRerun);
+      expect(statusUrls).toEqual(["/api/jobs/proj-abc", "/api/jobs/proj-abc"]);
     });
   });
 

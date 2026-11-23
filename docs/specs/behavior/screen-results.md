@@ -318,11 +318,10 @@ ResultsPage reads/writes across the same locations HomePage documents (see
 - **Preconditions:** `state === "succeeded"` AND `output_dir` non-empty (actions
   block visible).
 - **Observable output:** Button disables and shows `"Re-running…"` while the
-  POST is in flight, then re-enables. On a successful POST the page bumps an
-  internal `rerunKey` → `effectiveJobId` changes → `useOcrJob`/`useLongJob`
-  restarts polling, so the pips cycle back through `queued`/`running` to
-  `succeeded` (existing test: `test_rerun_all_button_on_results_page` asserts
-  the POST fires).
+  POST is in flight, then re-enables. When the server accepts the rerun,
+  `useOcrJob` restarts polling the same job. The status indicators show the
+  new run's progress (existing test: `test_rerun_all_button_on_results_page`
+  asserts the POST fires).
 - **Backend / side-effects:** `POST /api/jobs/{id}/rerun` (202) → resets ALL
   `status.pages` to `state="queued"`, `pages_done=0`, `state="queued"`, writes
   `project.json`, and re-enqueues `_pipeline_run_job_with_semaphore` as a

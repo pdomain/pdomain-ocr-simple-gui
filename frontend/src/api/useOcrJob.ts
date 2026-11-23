@@ -1,28 +1,3 @@
-/**
- * useOcrJob — thin adapter wrapping useLongJob for simple-gui's backend.
- *
- * Strategy A: frontend adapter only (no backend changes).
- *
- * The backend can receive the canonical pd-suite JobState enum:
- *   queued | running | succeeded | failed | cancelled
- * The desktop Quit dialog can stop jobs at a batch boundary, which sets
- * the backend state to `cancelled`.
- *
- * useLongJob (from @pdomain/pdomain-ui/stores) expects its own internal
- * LongJobStatus enum:
- *   idle | pending | running | done | error | cancelled
- *
- * This adapter:
- *   1. Wraps apiFetch('/api/jobs/:id') in a pollFn passed to useLongJob.
- *   2. Maps backend JobState → LongJobStatus inside the pollFn.
- *   3. Stores the raw backend response in React state so callers can
- *      access extra fields (pages, output_dir, output_mode, name, page_count).
- *   4. Derives the progress fraction from pages_done / page_count.
- *
- * The hook returns a flat object combining useLongJob's state with the raw
- * backend data. Callers never touch useLongJob directly.
- */
-
 import * as React from "react";
 import { useLongJob } from "@pdomain/pdomain-ui/stores";
 import type { LongJobStatus } from "@pdomain/pdomain-ui/stores";
@@ -111,6 +86,9 @@ export interface UseOcrJobResult {
    * poll (B-RESULTS-012).
    */
   transientError: boolean;
+  rerunPending: boolean;
+  rerunError: string | null;
+  rerun: () => Promise<void>;
 }
 
 /** Map backend JobState → useLongJob's LongJobStatus. */
@@ -129,30 +107,16 @@ function toHookStatus(state: JobState): LongJobStatus {
   }
 }
 
-/**
- * Strip an optional ":N" rerun-key suffix that callers append to force a
- * poll restart when useLongJob has already reached a terminal state.
- * e.g. "proj-abc:1" → "proj-abc".
- */
-function stripRerunKey(jobId: string): string {
-  const colonIdx = jobId.lastIndexOf(":");
-  if (colonIdx === -1) return jobId;
-  const suffix = jobId.slice(colonIdx + 1);
-  // Only strip if the suffix is a numeric rerun key (not a UUID segment)
-  return /^\d+$/.test(suffix) ? jobId.slice(0, colonIdx) : jobId;
-}
-
 async function defaultFetchFn(jobId: string): Promise<OcrJobData> {
-  const rawId = stripRerunKey(jobId);
   // A network-level failure (server down, DNS, CORS) rejects apiFetch() before
   // a Response exists — surface it as a JobFetchError with status 0 so the
   // hook treats it as transient (retryable), not as a terminal 404.
   let res: Response;
   try {
-    res = await apiFetch(`/api/jobs/${rawId}`);
+    res = await apiFetch(`/api/jobs/${jobId}`);
   } catch (err) {
     throw new JobFetchError(
-      `GET /api/jobs/${rawId} failed: ${err instanceof Error ? err.message : String(err)}`,
+      `GET /api/jobs/${jobId} failed: ${err instanceof Error ? err.message : String(err)}`,
       0,
     );
   }
@@ -160,7 +124,7 @@ async function defaultFetchFn(jobId: string): Promise<OcrJobData> {
     // Carry the status code so the hook can distinguish 404 (terminal) from
     // 5xx (transient) — see JobFetchError.
     throw new JobFetchError(
-      `GET /api/jobs/${rawId} returned ${res.status}`,
+      `GET /api/jobs/${jobId} returned ${res.status}`,
       res.status,
     );
   }
@@ -176,6 +140,37 @@ export function useOcrJob(
   const [jobData, setJobData] = React.useState<OcrJobData | null>(null);
   const [notFound, setNotFound] = React.useState(false);
   const [transientError, setTransientError] = React.useState(false);
+  const [rerunPending, setRerunPending] = React.useState(false);
+  const [rerunError, setRerunError] = React.useState<string | null>(null);
+  const [pollRevision, setPollRevision] = React.useState(0);
+
+  // useLongJob stops at a terminal state. Give each accepted rerun a new
+  // polling identity while keeping the actual ID in the transport calls.
+  const pollKey = jobId ? `${jobId}:${pollRevision}` : null;
+
+  async function rerun() {
+    if (!jobId) return;
+    setRerunPending(true);
+    setRerunError(null);
+    try {
+      const response = await apiFetch(`/api/jobs/${jobId}/rerun`, {
+        method: "POST",
+      });
+      if (response.ok) {
+        setPollRevision((revision) => revision + 1);
+      } else {
+        setRerunError(
+          `Re-run failed (HTTP ${response.status}). Please try again.`,
+        );
+      }
+    } catch (err) {
+      setRerunError(
+        `Re-run failed: ${err instanceof Error ? err.message : "network error"}.`,
+      );
+    } finally {
+      setRerunPending(false);
+    }
+  }
 
   // Stable pollFn reference — captures the state setters and the injectable
   // fetchFn. The error handling here is the heart of the 404-vs-transient
@@ -187,47 +182,45 @@ export function useOcrJob(
   //   * 5xx / network      → set transientError, swallow the throw and return
   //                          a NON-terminal status so useLongJob re-arms the
   //                          next poll (keep polling — the server may recover).
-  const pollFn = React.useCallback(
-    async (id: string) => {
-      try {
-        const data = await fetchFn(stripRerunKey(id));
-        setJobData(data);
-        setTransientError(false);
-        return {
-          status: toHookStatus(data.state),
-          progress:
-            data.page_count > 0 ? data.pages_done / data.page_count : null,
-        };
-      } catch (err) {
-        const status = err instanceof JobFetchError ? err.status : 0;
-        if (status === 404) {
-          // Terminal: the job does not exist. Re-throw so useLongJob stops.
-          setNotFound(true);
-          throw err;
-        }
-        // Transient (5xx / network): keep polling. Returning "pending" (a
-        // non-terminal LongJobStatus) makes useLongJob re-arm the next poll.
-        setTransientError(true);
-        return { status: "pending" as LongJobStatus, progress: null };
+  const pollFn = React.useCallback(async () => {
+    if (!jobId) return { status: "idle" as const };
+    try {
+      const data = await fetchFn(jobId);
+      setJobData(data);
+      setTransientError(false);
+      return {
+        status: toHookStatus(data.state),
+        progress:
+          data.page_count > 0 ? data.pages_done / data.page_count : null,
+      };
+    } catch (err) {
+      const status = err instanceof JobFetchError ? err.status : 0;
+      if (status === 404) {
+        // Terminal: the job does not exist. Re-throw so useLongJob stops.
+        setNotFound(true);
+        throw err;
       }
-    },
-    [fetchFn],
-  );
+      // Transient (5xx / network): keep polling. Returning "pending" (a
+      // non-terminal LongJobStatus) makes useLongJob re-arm the next poll.
+      setTransientError(true);
+      return { status: "pending" as LongJobStatus, progress: null };
+    }
+  }, [fetchFn, jobId]);
 
-  // Reset all derived state when jobId changes (mirrors useLongJob's own reset
+  // Reset all derived state when the polling identity changes (mirrors useLongJob's own reset
   // on id change). A new job must not inherit a stale notFound/transient flag.
   // Adjusted during render (comparing against the previously seen jobId)
   // rather than in an effect, per
   // https://react.dev/learn/you-might-not-need-an-effect#adjusting-some-state-when-a-prop-changes.
-  const [prevJobId, setPrevJobId] = React.useState(jobId);
-  if (jobId !== prevJobId) {
-    setPrevJobId(jobId);
+  const [previousPollKey, setPreviousPollKey] = React.useState(pollKey);
+  if (pollKey !== previousPollKey) {
+    setPreviousPollKey(pollKey);
     setJobData(null);
     setNotFound(false);
     setTransientError(false);
   }
 
-  const { status, progress } = useLongJob(jobId, {
+  const { status, progress } = useLongJob(pollKey, {
     pollFn,
     pollIntervalMs,
   });
@@ -238,5 +231,8 @@ export function useOcrJob(
     jobData,
     notFound,
     transientError,
+    rerunPending,
+    rerunError,
+    rerun,
   };
 }
