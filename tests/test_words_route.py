@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from fastapi.testclient import TestClient
 
 from pdomain_ocr_simple_gui.app import create_app
+
+if TYPE_CHECKING:
+    from pdomain_ocr_simple_gui.storage import JSONObject, JSONValue
 
 
 def _seed_project_with_words(projects_root: Path, project_id: str = "words-test-001") -> str:
@@ -85,6 +89,44 @@ def test_words_missing_returns_404(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     client = TestClient(create_app())
     resp = client.get("/api/pages/does-not-exist/0/words")
     assert resp.status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("flat_words", "expected"),
+    [
+        (None, ["legacy"]),
+        ([{"text": "malformed"}], ["legacy"]),
+        ([], []),
+        ([{"text": "flat", "bbox": {"x": 0.25, "y": 0.25, "w": 0.5, "h": 0.25}}], ["flat"]),
+    ],
+)
+def test_words_route_selects_sidecar_format(
+    projects_root: Path,
+    flat_words: JSONValue,
+    expected: list[str],
+) -> None:
+    from pdomain_ocr_simple_gui.storage import read_project, write_page_sidecar
+
+    project_id = _seed_project_with_words(projects_root)
+    spec, _ = read_project(project_id)
+    legacy_word: JSONObject = {
+        "value": "legacy",
+        "geometry": [[0.25, 0.25], [0.75, 0.5]],
+        "confidence": 0.75,
+    }
+    write_page_sidecar(
+        spec,
+        0,
+        {"words": flat_words, "blocks": [{"lines": [{"words": [legacy_word]}]}]},
+    )
+
+    response = TestClient(create_app()).get(f"/api/pages/{project_id}/0/words")
+    assert response.status_code == 200
+    words = response.json()["words"]
+    assert [word["text"] for word in words] == expected
+    if words:
+        assert words[0]["bbox"] == {"x": 0.25, "y": 0.25, "w": 0.5, "h": 0.25}
+        assert words[0]["confidence"] == (0.75 if expected == ["legacy"] else 0.0)
 
 
 def test_words_rejects_traversal_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
