@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -333,6 +334,37 @@ class TestGetPageImage:
         img_path.unlink()
         resp = await async_client.get(f"/api/pages/{project_id}/0/image")
         assert resp.status_code == 404
+
+    async def test_reuses_viewer_cache_until_scan_changes(
+        self,
+        async_client: AsyncClient,
+        project_with_image: tuple[str, Path],
+    ) -> None:
+        project_id, png = project_with_image
+        source = png.with_suffix(".jpg")
+        spec, status = read_project(project_id)
+        status.pages[0].page_name = source.name
+        write_project(spec, status)
+        with Image.new("RGB", (10, 10), "red") as image:
+            image.save(source)
+
+        url = f"/api/pages/{project_id}/0/image"
+        first = await async_client.get(url)
+        assert first.status_code == 200
+        cache = get_project_dir(project_id) / f"{source.name}.viewer.png"
+        mtime = cache.stat().st_mtime_ns
+        second = await async_client.get(url)
+        assert second.status_code == 200
+        assert second.content == first.content
+        assert cache.stat().st_mtime_ns == mtime
+
+        with Image.new("RGB", (10, 10), "blue") as image:
+            image.save(source)
+        os.utime(cache, ns=(mtime, source.stat().st_mtime_ns - 2_000_000_000))
+        third = await async_client.get(url)
+        assert third.status_code == 200
+        assert third.content != first.content
+        assert cache.read_bytes() == third.content
 
 
 class TestPutPageText:

@@ -370,8 +370,8 @@ and its managed mirror, the download endpoint returns 404.
 | `<output_dir>/<stem>.json` | `write_output_page_files()` — per-page mirror |
 | `<output_dir>/<name>.txt` | `write_combined_outputs()` — combined mirror |
 | `<jobs_meta_root>/{id}/output_mode.json` | `write_job_output_mode()` — job creation |
-| `<projects_root>/{id}/<name>.viewer.webp` | `_transcode_for_browser()` when the request accepts `image/webp` |
-| `<projects_root>/{id}/<name>.viewer.png` | `_transcode_for_browser()` when the request does not accept WebP |
+| `<projects_root>/{id}/<name>.viewer.webp` | `prepare_viewer_image()` when the viewer needs a WebP transcode |
+| `<projects_root>/{id}/<name>.viewer.png` | `prepare_viewer_image()` when the viewer needs a PNG transcode |
 
 `<projects_root>` defaults to `~/.local/share/pdomain-suite/simple-gui/projects/`.
 Override with `PD_OCR_SIMPLE_GUI_PROJECTS_ROOT` or the `jobs_location` pref.

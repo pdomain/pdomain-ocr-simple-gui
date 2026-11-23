@@ -73,7 +73,7 @@ Evidence:
 - Tests: `tests/`, `frontend/src/**/__tests__/`, `tests/e2e/`
 - Artifacts: the Vite build is packaged under `src/pdomain_ocr_simple_gui/frontend/`
 - Verified: 2026-11-07 with source inspection
-- Verified: 2026-11-12. `_transcode_for_browser` writes
+- `viewer_images.prepare_viewer_image()` writes
   `<project_dir>/<name>.viewer.webp` or `<project_dir>/<name>.viewer.png`.
   `collect_images` skips an old `<name>.viewer.png` left beside a scan.
   `_IMAGE_SUFFIXES` includes `.png` and omits `.webp`.
