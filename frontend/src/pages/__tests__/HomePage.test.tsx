@@ -499,7 +499,12 @@ it("stays on the home page when the model download already finished", async () =
     if (url === "/api/models/download") {
       return Promise.resolve({
         ok: true,
-        json: async () => ({ state: "succeeded" }),
+        json: async () => ({
+          id: "model-download",
+          name: "Download OCR models",
+          state: "succeeded",
+          files: [],
+        }),
       });
     }
     if (url === "/api/config") {

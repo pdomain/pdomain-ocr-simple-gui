@@ -2,12 +2,13 @@
 // jobCreationMachine runtime statechart.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMachine } from "@xstate/react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { SourcePicker } from "../components/SourcePicker";
 import { RecentProjectsList } from "../components/RecentProjectsList";
 import { JobConfigInline } from "../components/JobConfigInline";
 import { apiFetch } from "../api/apiFetch";
+import { modelDownloadQuery } from "../api/modelDownload";
 import { APP_TEST_IDS } from "../lib/testids";
 import { jobCreationMachine } from "../statecharts/jobCreationMachine";
 import type { JobForm } from "../statecharts/jobCreationTypes";
@@ -58,6 +59,7 @@ export function HomePage() {
   const [snapshot, send] = useMachine(jobCreationMachine);
   const [sourcePickerResetToken, setSourcePickerResetToken] = useState(0);
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { config, profile, source, uploadError, submitError } =
     snapshot.context;
   const { data: prefs } = useQuery<PrefsResponse | null>({
@@ -134,16 +136,8 @@ export function HomePage() {
         ) {
           let finished = false;
           try {
-            const download = await apiFetch("/api/models/download");
-            if (cancelled) return;
-            if (download.ok) {
-              const job: unknown = await download.json();
-              finished =
-                typeof job === "object" &&
-                job !== null &&
-                "state" in job &&
-                job.state === "succeeded";
-            }
+            const job = await queryClient.fetchQuery(modelDownloadQuery);
+            finished = job.state === "succeeded";
           } catch {
             finished = false;
           }
@@ -158,7 +152,7 @@ export function HomePage() {
     return () => {
       cancelled = true;
     };
-  }, [navigate]);
+  }, [navigate, queryClient]);
 
   // B-SHELL-013: Register a home-route keyboard shortcut so the cheatsheet
   // is not empty when the user opens it from the home page.

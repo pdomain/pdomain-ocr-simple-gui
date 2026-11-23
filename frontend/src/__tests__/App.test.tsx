@@ -340,6 +340,42 @@ describe("App", () => {
     expect(screen.queryAllByTestId("job-row")).toHaveLength(0);
   });
 
+  it("shares the start response with the progress page and jobs dock", async () => {
+    window.history.replaceState({}, "", "/jobs/model-download");
+    const readStatus = vi.fn(() => new Promise<Response>(() => {}));
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, options) => {
+      if (input === "/api/models/download") {
+        if (options?.method !== "POST") return readStatus();
+        return Response.json({
+          id: "model-download",
+          name: "Download OCR models",
+          state: "running",
+          progress_message: "Downloading model files",
+          files: [{ filename: "detection.pt", state: "downloading" }],
+        });
+      }
+      if (input === "/api/jobs") return Response.json([]);
+      return Response.json({}, { status: 404 });
+    });
+
+    try {
+      renderApp();
+      expect(await screen.findByText("detection.pt")).toBeInTheDocument();
+      expect(screen.getByTestId("model-download-status")).toHaveTextContent(
+        "Downloading model files",
+      );
+      const dock = within(screen.getByTestId("jobs-dock-surface"));
+      expect(dock.getByTestId("job-row")).toHaveAttribute(
+        "data-job-id",
+        "model-download",
+      );
+      expect(dock.getByTestId("job-row-status")).toHaveTextContent("running");
+      expect(readStatus).toHaveBeenCalledTimes(1);
+    } finally {
+      window.history.replaceState({}, "", "/");
+    }
+  });
+
   // -------------------------------------------------------------------------
   // Bad-case tests (M4 strengthening)
   // -------------------------------------------------------------------------

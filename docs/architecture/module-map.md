@@ -93,6 +93,7 @@ key public surface (types, functions, hooks). Derived from current source.
 | `pages/HomePage.tsx` | `/`, `/new-job` | Source picker + inline job config + recent projects |
 | `pages/ResultsPage.tsx` | `/jobs/:id` | Live-polling job status; per-page rows with state |
 | `pages/PageViewPage.tsx` | `/jobs/:id/pages/:idx` | Zoomable page image + editable OCR text + save/rerun |
+| `pages/ModelDownloadPage.tsx` | `/jobs/model-download` | Starts or retries model downloads and displays file progress from the app's shared query |
 | `pages/TesseractHelpPage.tsx` | `/help/tesseract` | Tesseract engine installation guide |
 
 ### Components
@@ -116,6 +117,7 @@ key public surface (types, functions, hooks). Derived from current source.
 |------|---------------|-------------|
 | `api/apiFetch.ts` | Shared fetch wrapper: reads `localStorage["pdomain.apiToken"]` and attaches `Authorization: Bearer` when set | `apiFetch()` |
 | `api/useOcrJob.ts` | Polls `GET /api/jobs/:id` through pdomain-ui `useLongJob`, maps backend states to `LongJobStatus`, and keeps the raw job data | `useOcrJob()`, `OcrJobData`, `UseOcrJobResult`, `JobFetchError` |
+| `api/modelDownload.ts` | Shares model status across the app shell, home, and progress screen. Publishes the start response before polling resumes. | `modelDownloadQuery`, `useModelDownloadStatus()`, `useStartModelDownload()` |
 | `api/config.ts` | Single fetch+parse site for `GET /api/config`, consumed by `ConfigContext` and `jobCreationMachine` | `fetchRuntimeConfig()`, `RuntimeConfig`, `OcrEngineConfig` |
 
 ### Statecharts — `statecharts/`
