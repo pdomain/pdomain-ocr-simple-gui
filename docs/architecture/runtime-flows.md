@@ -336,24 +336,23 @@ Both still call this job-level endpoint (whole-job ZIP).
 
 ## 6. Job deletion
 
-**Actors:** `DELETE /api/jobs/{id}`, `routes/jobs.py`, `storage.py`.
+**Actors:** `DELETE /api/jobs/{id}`, `routes/jobs.py`, `storage.py`, `output/artifacts.py`.
 
 1. Validate `project_id`.
 2. Check if the project dir exists. If not, return 204.
-3. Read `spec.output_dir` from `project.json` before deletion.
+3. Read `spec.output_dir` from `project.json` and the mode from the output
+   metadata before deletion.
 4. `_remove_from_recent_projects(project_id)` — remove from prefs
    (best-effort).
 5. `delete_project(project_id)` — `shutil.rmtree` the canonical project
    dir. **On-disk:** `<projects_root>/{project_id}/` removed.
-6. `_delete_output_mirror(spec.output_dir)` — `shutil.rmtree` the user-
-   visible output mirror. **On-disk:** `<output_dir>/` removed.
-7. `_delete_job_meta(project_id)` — `shutil.rmtree` the jobs-meta sidecar
-   dir. **On-disk:** `<jobs_meta_root>/{project_id}/` removed.
-8. Return 200 `{"status": "deleted"}`.
+6. `remove_job_outputs(project_id, output_dir, output_mode)` removes the
+   mirror only when it matches the verified managed directory for that job.
+   It then removes `<jobs_meta_root>/{project_id}/`.
+7. Return 200 `{"status": "deleted"}`.
 
-All three removals are best-effort (`ignore_errors=True`). After step 6 the
-download endpoint returns 404 for the deleted job, because neither
-`project.json` nor the output mirror remains.
+Directory removal is best-effort. After successful removal of the project
+and its managed mirror, the download endpoint returns 404.
 
 ---
 
@@ -368,7 +367,7 @@ download endpoint returns 404 for the deleted job, because neither
 | `<output_dir>/<stem>.txt` | `write_output_page_files()` — per-page mirror |
 | `<output_dir>/<stem>.json` | `write_output_page_files()` — per-page mirror |
 | `<output_dir>/<name>.txt` | `write_combined_outputs()` — combined mirror |
-| `<jobs_meta_root>/{id}/output_mode.json` | `_write_job_meta()` — job creation |
+| `<jobs_meta_root>/{id}/output_mode.json` | `write_job_output_mode()` — job creation |
 | `<projects_root>/{id}/<name>.viewer.webp` | `_transcode_for_browser()` when the request accepts `image/webp` |
 | `<projects_root>/{id}/<name>.viewer.png` | `_transcode_for_browser()` when the request does not accept WebP |
 

@@ -199,7 +199,8 @@ def test_malformed_app_preferences_are_not_ignored_for_location_resolution(
 
 def test_existing_root_helpers_follow_data_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     from pdomain_ocr_simple_gui import storage
-    from pdomain_ocr_simple_gui.routes import jobs, uploads
+    from pdomain_ocr_simple_gui.output import artifacts
+    from pdomain_ocr_simple_gui.routes import uploads
 
     _clear_location_overrides(monkeypatch)
     data_root = tmp_path / "app-data"
@@ -207,8 +208,8 @@ def test_existing_root_helpers_follow_data_root(monkeypatch: pytest.MonkeyPatch,
 
     assert storage._projects_root() == data_root / "projects"
     assert uploads._upload_root() == data_root / "uploads"
-    assert jobs._managed_output_root() == data_root / "outputs"
-    assert jobs._jobs_meta_root() == data_root / "jobs"
+    assert artifacts._managed_output_root() == data_root / "outputs"
+    assert artifacts._jobs_meta_root() == data_root / "jobs"
 
 
 @pytest.mark.parametrize("suffix", ["", "data", "one/../data"])

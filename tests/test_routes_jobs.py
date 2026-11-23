@@ -1211,7 +1211,7 @@ class TestJobMetaAtomicWrite:
     ) -> None:
         import os as os_mod
 
-        from pdomain_ocr_simple_gui.routes.jobs import _write_job_meta
+        from pdomain_ocr_simple_gui.output.artifacts import write_job_output_mode
 
         meta_root = tmp_path / "jobs-meta"
         monkeypatch.setenv("PD_OCR_SIMPLE_GUI_JOBS_META_ROOT", str(meta_root))
@@ -1224,7 +1224,7 @@ class TestJobMetaAtomicWrite:
             real_replace(src, dst)
 
         monkeypatch.setattr("pdomain_ocr_simple_gui.storage.os.replace", recording_replace)
-        _write_job_meta("job-atomic-1", "managed")
+        write_job_output_mode("job-atomic-1", "managed")
 
         meta_file = meta_root / "job-atomic-1" / "output_mode.json"
         matches = [content for dst, content in observed if dst == str(meta_file)]
@@ -1238,7 +1238,7 @@ async def test_create_refuses_outputs_in_the_removable_runtime_before_persistenc
 ) -> None:
     import sys
 
-    from pdomain_ocr_simple_gui.routes import jobs
+    from pdomain_ocr_simple_gui.output import artifacts
 
     runtime = tmp_path / "runtime"
     runtime.mkdir()
@@ -1254,7 +1254,7 @@ async def test_create_refuses_outputs_in_the_removable_runtime_before_persistenc
     metadata = MagicMock()
     enqueue = MagicMock()
     monkeypatch.setattr("pdomain_ocr_simple_gui.storage.write_project", persist)
-    monkeypatch.setattr(jobs, "_write_job_meta", metadata)
+    monkeypatch.setattr(artifacts, "write_job_output_mode", metadata)
     monkeypatch.setattr("pdomain_ocr_simple_gui.job_service.JobService._schedule_batch", enqueue)
     body: dict[str, object] = {**JOB_PAYLOAD, "source_path": str(source), "output_dir": str(unsafe)}
     if output_mode != "legacy":
@@ -1296,7 +1296,7 @@ async def test_legacy_output_alias_into_runtime_is_rejected(
 async def test_malformed_output_choice_returns_400_before_persistence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, async_client: AsyncClient, legacy: bool
 ) -> None:
-    from pdomain_ocr_simple_gui.routes import jobs
+    from pdomain_ocr_simple_gui.output import artifacts
 
     source = tmp_path / "source"
     source.mkdir()
@@ -1304,7 +1304,7 @@ async def test_malformed_output_choice_returns_400_before_persistence(
     metadata = MagicMock()
     enqueue = MagicMock()
     monkeypatch.setattr("pdomain_ocr_simple_gui.storage.write_project", persist)
-    monkeypatch.setattr(jobs, "_write_job_meta", metadata)
+    monkeypatch.setattr(artifacts, "write_job_output_mode", metadata)
     monkeypatch.setattr("pdomain_ocr_simple_gui.job_service.JobService._schedule_batch", enqueue)
     body: dict[str, object] = {**JOB_PAYLOAD, "source_path": str(source)}
     bad = str(tmp_path / "bad\0output")

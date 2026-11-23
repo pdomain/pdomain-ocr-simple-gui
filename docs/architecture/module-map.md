@@ -57,6 +57,7 @@ key public surface (types, functions, hooks). Derived from current source.
 | Module | Responsibility | Key public surface |
 |--------|---------------|-------------------|
 | `config.py` | Resolve and validate output directory; output format config | `OutputConfig`, `resolve_output_dir()`, `OutputConfigError` |
+| `artifacts.py` | Store each job's output mode and remove verified managed output | `write_job_output_mode()`, `read_job_output_mode()`, `remove_job_outputs()` |
 
 ### `statecharts/`
 
