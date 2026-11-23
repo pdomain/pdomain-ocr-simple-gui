@@ -110,6 +110,30 @@ class TestDownloadAfterEdit:
 
 
 class TestDownloadAfterRerun:
+    async def test_batch_and_rerun_apply_the_same_layout_and_normalization(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        use_fake_dispatcher: FakeStageDispatcher,
+    ) -> None:
+        _ = use_fake_dispatcher
+        with patch(
+            "pdomain_ocr_simple_gui.pipeline.reorganize_ocr_page",
+            return_value=({}, "\u201cLayout text\u201d"),
+        ):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+                project_id = await _run_two_page_job(ac, tmp_path, monkeypatch)
+                before = await _download(ac, project_id)
+                dispatcher = await _rerun_dispatcher("raw rerun text")
+                with patch("pdomain_ocr_simple_gui.app.get_dispatcher", return_value=dispatcher):
+                    rerun = await ac.post(f"/api/pages/{project_id}/0/rerun")
+                assert rerun.json()["state"] == "succeeded"
+                after = await _download(ac, project_id)
+
+        assert before["page001.txt"] == '"Layout text"'
+        assert after["page001.txt"] == before["page001.txt"]
+        assert after["page001.json"] == before["page001.json"]
+
     async def test_rerun_output_replaces_stale_page_text_and_json(
         self,
         tmp_path: Path,

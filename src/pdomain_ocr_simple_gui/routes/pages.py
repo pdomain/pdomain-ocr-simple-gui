@@ -13,14 +13,13 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from pdomain_ocr_simple_gui.auth import require_token
-from pdomain_ocr_simple_gui.layout_pass import LayoutSession, reorganize_ocr_page
+from pdomain_ocr_simple_gui.layout_pass import LayoutSession
 from pdomain_ocr_simple_gui.models import PageResponse, PageResult, ProjectSpec
 from pdomain_ocr_simple_gui.pipeline import (
     JsonObject,
     batch_timeout_s,
-    build_sidecar_payload,
-    extract_text,
     first_page_dict,
+    process_ocr_page,
     resolve_device,
 )
 from pdomain_ocr_simple_gui.runtime.ocr_engines import (
@@ -346,48 +345,12 @@ async def rerun_page(
                 extra={"context": f"project_id={spec.project_id!r}, page_idx={page_idx}"},
             )
             raise
-        page_dict = first_page_dict(stage_result.metadata)
-
-        # Mirror run_project's reorganize + text-normalize pipeline so the
-        # rerun output matches the initial OCR run.
-        raw_text = extract_text(page_dict)
-        reorganized_dict: JsonObject = page_dict
-        reorganized_text = ""
-        try:
-            reorganized_raw, reorganized_text = await asyncio.to_thread(
-                reorganize_ocr_page,
-                cast("dict[str, object]", page_dict),
-                image_path,
-                emit_illustration_placeholders=spec.emit_illustration_placeholders,
-                session=LayoutSession(spec.device),
-            )
-            reorganized_dict = cast("JsonObject", reorganized_raw)
-        except Exception:
-            logger.exception(
-                "reorganize_page() failed on rerun; falling back to raw dict",
-                extra={"context": f"page_idx={page_idx}, image={image_path.name!r}"},
-            )
-        if reorganized_text.strip():
-            page_dict = reorganized_dict
-            text = reorganized_text
-        else:
-            text = raw_text
-        try:
-            from pdomain_book_tools.ocr import apply_text_normalizations
-
-            text = apply_text_normalizations(
-                text,
-                straight_quotes=spec.straight_quotes,
-                em_dash_to_double_hyphen=spec.em_dash_to_double_hyphen,
-            )
-        except ImportError:
-            logger.debug(
-                "apply_text_normalizations unavailable; skipping rerun cleanup",
-            )
-
-        # Augment the sidecar with text + normalized words list so GET
-        # /api/pages and /words can surface them without re-walking the tree.
-        sidecar_data: JsonObject = build_sidecar_payload(page_dict, text)
+        text, sidecar_data = await process_ocr_page(
+            first_page_dict(stage_result.metadata),
+            image_path,
+            spec=spec,
+            layout_session=LayoutSession(spec.device),
+        )
         # Preserve the user's saved edit across a rerun. build_sidecar_payload
         # produces a fresh dict from the OCR tree (no edited_text), so a rerun
         # used to silently discard hand-edits. Carry over edited_text from the

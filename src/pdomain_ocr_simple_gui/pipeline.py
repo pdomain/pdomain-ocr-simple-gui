@@ -341,6 +341,48 @@ def extract_text(page_dict: JsonObject) -> str:
     return "\n".join(parts)
 
 
+async def process_ocr_page(
+    raw_page: JsonObject,
+    image_path: Path,
+    *,
+    spec: ProjectSpec,
+    layout_session: LayoutSession,
+) -> tuple[str, JsonObject]:
+    """Return normalized OCR text and its sidecar payload."""
+    page = raw_page
+    text = extract_text(raw_page)
+    try:
+        reorganized_page, reorganized_text = await asyncio.to_thread(
+            reorganize_ocr_page,
+            cast("dict[str, object]", raw_page),
+            image_path,
+            emit_illustration_placeholders=spec.emit_illustration_placeholders,
+            session=layout_session,
+        )
+    except Exception:
+        logger.exception(
+            "reorganize_page() failed; falling back to raw OCR",
+            extra={"context": f"project_id={spec.project_id!r}, image={image_path.name!r}"},
+        )
+    else:
+        if reorganized_text.strip():
+            page = cast("JsonObject", reorganized_page)
+            text = reorganized_text
+
+    try:
+        from pdomain_book_tools.ocr import apply_text_normalizations
+
+        text = apply_text_normalizations(
+            text,
+            straight_quotes=spec.straight_quotes,
+            em_dash_to_double_hyphen=spec.em_dash_to_double_hyphen,
+        )
+    except ImportError:
+        logger.debug("apply_text_normalizations unavailable; skipping cleanup")
+
+    return text, build_sidecar_payload(page, text)
+
+
 async def run_project(
     spec: ProjectSpec,
     dispatcher: OCRDispatcher,
@@ -489,51 +531,12 @@ async def run_project(
 
             # Post-process each page in the successful chunk
             for local_i, (idx, img_path) in enumerate(zip(chunk_indices, chunk_images, strict=True)):
-                raw_page_dict = cast("JsonObject", page_dicts[local_i])
-
-                # Layout-aware reorganize. Word dropping stays off. If layout
-                # detection cannot run, reorganize still clusters the words.
-                raw_text = extract_text(raw_page_dict)
-                reorganized_dict: JsonObject = raw_page_dict
-                reorganized_text = ""
-                try:
-                    reorganized_raw, reorganized_text = await asyncio.to_thread(
-                        reorganize_ocr_page,
-                        cast("dict[str, object]", raw_page_dict),
-                        img_path,
-                        emit_illustration_placeholders=spec.emit_illustration_placeholders,
-                        session=layout_session,
-                    )
-                    reorganized_dict = cast("JsonObject", reorganized_raw)
-                except Exception:
-                    logger.exception(
-                        "reorganize_page() failed; falling back to raw OCR dict",
-                        extra={"context": f"page_idx={idx}, image={img_path.name!r}"},
-                    )
-
-                # Reorganize needs bbox geometry; fall back to extract_text when empty
-                if reorganized_text.strip():
-                    page_dict = reorganized_dict
-                    text = reorganized_text
-                else:
-                    page_dict = raw_page_dict
-                    text = raw_text
-
-                # Apply post-OCR text normalizations (curly quotes, em-dashes)
-                try:
-                    from pdomain_book_tools.ocr import apply_text_normalizations
-
-                    text = apply_text_normalizations(
-                        text,
-                        straight_quotes=spec.straight_quotes,
-                        em_dash_to_double_hyphen=spec.em_dash_to_double_hyphen,
-                    )
-                except ImportError:
-                    logger.debug(
-                        "apply_text_normalizations unavailable; skipping cleanup",
-                    )
-
-                sidecar_payload = build_sidecar_payload(page_dict, text)
+                text, sidecar_payload = await process_ocr_page(
+                    cast("JsonObject", page_dicts[local_i]),
+                    img_path,
+                    spec=spec,
+                    layout_session=layout_session,
+                )
                 write_page_sidecar(spec, idx, sidecar_payload)
                 write_txt(spec, idx, text)
 
