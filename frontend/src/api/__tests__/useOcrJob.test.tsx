@@ -7,7 +7,7 @@
  * passed to useLongJob. Backend is untouched.
  */
 
-import { renderHook, act } from "@testing-library/react";
+import { renderHook, act, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import { useOcrJob, JobFetchError } from "../useOcrJob";
 import type { OcrJobData } from "../useOcrJob";
@@ -29,7 +29,118 @@ function makeBackendResponse(
   };
 }
 
+function deferred<T>() {
+  let resolve = (_value: T): void => {
+    throw new Error("Deferred promise was not initialized");
+  };
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 describe("useOcrJob", () => {
+  it("only submits one rerun when called twice in the same tick", async () => {
+    const post = deferred<Response>();
+    const sendRerun = vi.fn().mockReturnValue(post.promise);
+    vi.stubGlobal("fetch", sendRerun);
+    try {
+      const fetchFn = vi
+        .fn()
+        .mockResolvedValue(makeBackendResponse("succeeded"));
+      const { result } = renderHook(() => useOcrJob("proj-1", { fetchFn }));
+      await waitFor(() => expect(result.current.longJobStatus).toBe("done"));
+
+      await act(async () => {
+        const first = result.current.rerun();
+        const second = result.current.rerun();
+        post.resolve(new Response(null, { status: 202 }));
+        await Promise.all([first, second]);
+      });
+
+      expect(sendRerun).toHaveBeenCalledExactlyOnceWith(
+        "/api/jobs/proj-1/rerun",
+        {
+          method: "POST",
+        },
+      );
+      expect(fetchFn).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("ignores an old status response after switching away and back", async () => {
+    const oldPoll = deferred<OcrJobData>();
+    const fetchFn = vi
+      .fn()
+      .mockReturnValueOnce(oldPoll.promise)
+      .mockResolvedValueOnce(
+        makeBackendResponse("succeeded", { project_id: "proj-2" }),
+      )
+      .mockResolvedValueOnce(
+        makeBackendResponse("succeeded", { name: "Current run" }),
+      );
+    const { result, rerender } = renderHook(
+      ({ id }) => useOcrJob(id, { fetchFn }),
+      { initialProps: { id: "proj-1" } },
+    );
+
+    rerender({ id: "proj-2" });
+    await waitFor(() =>
+      expect(result.current.jobData?.project_id).toBe("proj-2"),
+    );
+    rerender({ id: "proj-1" });
+    await waitFor(() =>
+      expect(result.current.jobData?.name).toBe("Current run"),
+    );
+
+    await act(async () => {
+      oldPoll.resolve(makeBackendResponse("failed", { name: "Outdated run" }));
+    });
+    expect(result.current.jobData?.name).toBe("Current run");
+    expect(result.current.longJobStatus).toBe("done");
+  });
+
+  it.each([202, 503])(
+    "ignores HTTP %s from a rerun after switching jobs",
+    async (status) => {
+      const post = deferred<Response>();
+      vi.stubGlobal("fetch", vi.fn().mockReturnValue(post.promise));
+      try {
+        const fetchFn = vi.fn((id: string) =>
+          Promise.resolve(makeBackendResponse("succeeded", { project_id: id })),
+        );
+        const { result, rerender } = renderHook(
+          ({ id }) => useOcrJob(id, { fetchFn }),
+          { initialProps: { id: "proj-1" } },
+        );
+        await waitFor(() =>
+          expect(result.current.jobData?.project_id).toBe("proj-1"),
+        );
+        let rerunCompletion: Promise<void> | undefined;
+        act(() => {
+          rerunCompletion = result.current.rerun();
+        });
+        expect(result.current.rerunPending).toBe(true);
+
+        rerender({ id: "proj-2" });
+        await waitFor(() =>
+          expect(result.current.jobData?.project_id).toBe("proj-2"),
+        );
+        expect(result.current.rerunPending).toBe(false);
+        await act(async () => {
+          post.resolve(new Response(null, { status }));
+          await rerunCompletion;
+        });
+        expect(result.current.rerunError).toBeNull();
+        expect(fetchFn.mock.calls).toEqual([["proj-1"], ["proj-2"]]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
   it("starts idle with no job data when jobId is null", () => {
     const { result } = renderHook(() => useOcrJob(null));
     expect(result.current.longJobStatus).toBe("idle");

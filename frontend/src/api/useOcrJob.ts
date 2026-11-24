@@ -131,108 +131,114 @@ async function defaultFetchFn(jobId: string): Promise<OcrJobData> {
   return (await res.json()) as OcrJobData;
 }
 
+interface JobRun {
+  readonly jobId: string | null;
+  readonly revision: number;
+  readonly jobData: OcrJobData | null;
+  readonly pollError: "not-found" | "transient" | null;
+  readonly rerunPending: boolean;
+  readonly rerunError: string | null;
+}
+
+function newJobRun(jobId: string | null, revision: number): JobRun {
+  return {
+    jobId,
+    revision,
+    jobData: null,
+    pollError: null,
+    rerunPending: false,
+    rerunError: null,
+  };
+}
+
 export function useOcrJob(
   jobId: string | null,
   options: UseOcrJobOptions = {},
 ): UseOcrJobResult {
   const { fetchFn = defaultFetchFn, pollIntervalMs = 1000 } = options;
+  const [run, setRun] = React.useState(() => newJobRun(jobId, 0));
+  const submittedRevision = React.useRef<number | null>(null);
+  const { revision } = run;
 
-  const [jobData, setJobData] = React.useState<OcrJobData | null>(null);
-  const [notFound, setNotFound] = React.useState(false);
-  const [transientError, setTransientError] = React.useState(false);
-  const [rerunPending, setRerunPending] = React.useState(false);
-  const [rerunError, setRerunError] = React.useState<string | null>(null);
-  const [pollRevision, setPollRevision] = React.useState(0);
+  if (jobId !== run.jobId) {
+    setRun(newJobRun(jobId, revision + 1));
+  }
 
-  // useLongJob stops at a terminal state. Give each accepted rerun a new
-  // polling identity while keeping the actual ID in the transport calls.
-  const pollKey = jobId ? `${jobId}:${pollRevision}` : null;
+  // Give each visit its own revision so a late response cannot update a
+  // later visit to the same job.
+  const updateRun = React.useCallback(
+    (update: (current: JobRun) => JobRun) => {
+      setRun((current) =>
+        current.revision === revision ? update(current) : current,
+      );
+    },
+    [revision],
+  );
 
   async function rerun() {
-    if (!jobId) return;
-    setRerunPending(true);
-    setRerunError(null);
+    if (!jobId || submittedRevision.current === revision) return;
+    submittedRevision.current = revision;
+    updateRun((current) => ({
+      ...current,
+      rerunPending: true,
+      rerunError: null,
+    }));
+
+    let error: string | null = null;
     try {
       const response = await apiFetch(`/api/jobs/${jobId}/rerun`, {
         method: "POST",
       });
-      if (response.ok) {
-        setPollRevision((revision) => revision + 1);
-      } else {
-        setRerunError(
-          `Re-run failed (HTTP ${response.status}). Please try again.`,
-        );
+      if (!response.ok) {
+        error = `Re-run failed (HTTP ${response.status}). Please try again.`;
       }
     } catch (err) {
-      setRerunError(
-        `Re-run failed: ${err instanceof Error ? err.message : "network error"}.`,
-      );
-    } finally {
-      setRerunPending(false);
+      error = `Re-run failed: ${err instanceof Error ? err.message : "network error"}.`;
     }
+    // Success advances the revision. A failure releases this revision for retry.
+    if (error !== null && submittedRevision.current === revision) {
+      submittedRevision.current = null;
+    }
+    updateRun((current) =>
+      error === null
+        ? newJobRun(jobId, revision + 1)
+        : { ...current, rerunPending: false, rerunError: error },
+    );
   }
 
-  // Stable pollFn reference — captures the state setters and the injectable
-  // fetchFn. The error handling here is the heart of the 404-vs-transient
-  // distinction (B-RESULTS-011 / -012):
-  //
-  //   * success            → clear transientError, store data, map status.
-  //   * 404 (terminal)     → set notFound, RE-THROW so useLongJob goes
-  //                          terminal ("error") and STOPS polling.
-  //   * 5xx / network      → set transientError, swallow the throw and return
-  //                          a NON-terminal status so useLongJob re-arms the
-  //                          next poll (keep polling — the server may recover).
   const pollFn = React.useCallback(async () => {
     if (!jobId) return { status: "idle" as const };
     try {
       const data = await fetchFn(jobId);
-      setJobData(data);
-      setTransientError(false);
+      updateRun((current) => ({ ...current, jobData: data, pollError: null }));
       return {
         status: toHookStatus(data.state),
         progress:
           data.page_count > 0 ? data.pages_done / data.page_count : null,
       };
     } catch (err) {
-      const status = err instanceof JobFetchError ? err.status : 0;
-      if (status === 404) {
-        // Terminal: the job does not exist. Re-throw so useLongJob stops.
-        setNotFound(true);
+      if (err instanceof JobFetchError && err.status === 404) {
+        updateRun((current) => ({ ...current, pollError: "not-found" }));
         throw err;
       }
-      // Transient (5xx / network): keep polling. Returning "pending" (a
-      // non-terminal LongJobStatus) makes useLongJob re-arm the next poll.
-      setTransientError(true);
-      return { status: "pending" as LongJobStatus, progress: null };
+      // A non-terminal status keeps polling after a retryable failure.
+      updateRun((current) => ({ ...current, pollError: "transient" }));
+      return { status: "pending" as const, progress: null };
     }
-  }, [fetchFn, jobId]);
+  }, [fetchFn, jobId, updateRun]);
 
-  // Reset all derived state when the polling identity changes (mirrors useLongJob's own reset
-  // on id change). A new job must not inherit a stale notFound/transient flag.
-  // Adjusted during render (comparing against the previously seen jobId)
-  // rather than in an effect, per
-  // https://react.dev/learn/you-might-not-need-an-effect#adjusting-some-state-when-a-prop-changes.
-  const [previousPollKey, setPreviousPollKey] = React.useState(pollKey);
-  if (pollKey !== previousPollKey) {
-    setPreviousPollKey(pollKey);
-    setJobData(null);
-    setNotFound(false);
-    setTransientError(false);
-  }
-
-  const { status, progress } = useLongJob(pollKey, {
-    pollFn,
-    pollIntervalMs,
-  });
+  // useLongJob restarts when it receives a new polling identity.
+  const pollKey = jobId ? `${jobId}:${revision}` : null;
+  const { status, progress } = useLongJob(pollKey, { pollFn, pollIntervalMs });
 
   return {
     longJobStatus: status,
     progress,
-    jobData,
-    notFound,
-    transientError,
-    rerunPending,
-    rerunError,
+    jobData: run.jobData,
+    notFound: run.pollError === "not-found",
+    transientError: run.pollError === "transient",
+    rerunPending: run.rerunPending,
+    rerunError: run.rerunError,
     rerun,
   };
 }
