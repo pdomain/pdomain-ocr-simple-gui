@@ -3,7 +3,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { screen, waitFor, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Routes, Route } from "react-router-dom";
+import { Routes, Route, useParams } from "react-router-dom";
 import ResultsPage from "../ResultsPage";
 import { renderWithProviders, fixtures } from "../../test/test-utils";
 
@@ -54,6 +54,15 @@ vi.mock("@pdomain/pdomain-ui/primitives", async (importOriginal) => {
   };
 });
 
+function PageDestination() {
+  const { id, idx } = useParams();
+  return (
+    <div data-testid="page-view">
+      {id}/{idx}
+    </div>
+  );
+}
+
 function renderResultsPage(
   projectId = "proj-abc",
   makeFetch?: () => ReturnType<typeof vi.fn>,
@@ -73,10 +82,7 @@ function renderResultsPage(
     ...renderWithProviders(
       <Routes>
         <Route path="/jobs/:id" element={<ResultsPage />} />
-        <Route
-          path="/jobs/:id/pages/:idx"
-          element={<div data-testid="page-view" />}
-        />
+        <Route path="/jobs/:id/pages/:idx" element={<PageDestination />} />
       </Routes>,
       { route: `/jobs/${projectId}` },
     ),
@@ -259,20 +265,28 @@ describe("ResultsPage", () => {
     });
   });
 
-  it("navigates to page view when row is clicked", async () => {
-    const user = userEvent.setup();
-    renderResultsPage();
+  it.each(["click", "Enter", "Space"])(
+    "opens the selected page from a row with %s",
+    async (action) => {
+      const user = userEvent.setup();
+      renderResultsPage();
+      const row = await screen.findByRole("row", {
+        name: "Open page page_002.png",
+      });
 
-    await waitFor(() => {
-      expect(screen.getByText("page_001.png")).toBeInTheDocument();
-    });
+      if (action === "click") {
+        await user.click(row);
+      } else {
+        row.focus();
+        expect(row).toHaveFocus();
+        await user.keyboard(action === "Enter" ? "{Enter}" : " ");
+      }
 
-    await user.click(screen.getByText("page_001.png"));
-
-    await waitFor(() => {
-      expect(screen.getByTestId("page-view")).toBeInTheDocument();
-    });
-  });
+      expect(await screen.findByTestId("page-view")).toHaveTextContent(
+        "proj-abc/1",
+      );
+    },
+  );
 
   it("re-run all button sends POST /api/jobs/:id/rerun", async () => {
     const user = userEvent.setup();

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Progress, JobStatusPip, Button } from "@pdomain/pdomain-ui/primitives";
 import { useOcrJob } from "../api/useOcrJob";
+import { JobPagesTable } from "../components/JobPagesTable";
 import { JOB_DOWNLOAD_OPTIONS, jobDownloadUrl } from "../lib/jobDownloads";
 import { APP_TEST_IDS } from "../lib/testids";
 
@@ -229,50 +230,12 @@ export default function ResultsPage() {
       )}
 
       {pages && pages.length > 0 && (
-        <table className="jobs-table" aria-label="Page results">
-          <thead>
-            <tr>
-              <th scope="col" className="jobs-table__th">
-                Page
-              </th>
-              <th scope="col" className="jobs-table__th">
-                Status
-              </th>
-              <th scope="col" className="jobs-table__th">
-                Preview
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {pages.map((page) => (
-              <tr
-                key={page.page_idx}
-                className="jobs-table__row"
-                style={{ cursor: "pointer" }}
-                tabIndex={0}
-                role="row"
-                data-testid={APP_TEST_IDS.pageRow}
-                onClick={() =>
-                  navigate(`/jobs/${id ?? ""}/pages/${page.page_idx}`)
-                }
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    navigate(`/jobs/${id ?? ""}/pages/${page.page_idx}`);
-                  }
-                }}
-                aria-label={`Open page ${page.page_name}`}
-              >
-                <td className="results-page__page-name">{page.page_name}</td>
-                <td className="results-page__page-status">
-                  <JobStatusPip state={page.state} />
-                </td>
-                <td className="results-page__page-preview">
-                  {page.text_preview ? page.text_preview.slice(0, 60) : "—"}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <JobPagesTable
+          pages={pages}
+          onOpenPage={(pageIdx) =>
+            navigate(`/jobs/${id ?? ""}/pages/${pageIdx}`)
+          }
+        />
       )}
     </div>
   );
