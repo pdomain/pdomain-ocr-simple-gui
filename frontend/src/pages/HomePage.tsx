@@ -9,6 +9,7 @@ import { JobSourceSelection } from "../components/JobSourceSelection";
 import { RecentProjectsList } from "../components/RecentProjectsList";
 import { JobConfigInline } from "../components/JobConfigInline";
 import { apiFetch } from "../api/apiFetch";
+import { recentProjectsQuery } from "../api/recentProjects";
 import type { ModelDownloadStatus } from "../api/modelDownload";
 import { APP_TEST_IDS } from "../lib/testids";
 import { jobCreationMachine } from "../statecharts/jobCreationMachine";
@@ -39,23 +40,6 @@ function LoadingConfig() {
   );
 }
 
-interface RecentProjectPrefs {
-  source_path?: unknown;
-}
-
-interface PrefsResponse {
-  recent_projects?: RecentProjectPrefs[];
-}
-
-function recentSourcePathsFromPrefs(prefs: PrefsResponse | null): string[] {
-  const paths = prefs?.recent_projects
-    ?.map((project) => project.source_path)
-    .filter((path): path is string => typeof path === "string")
-    .map((path) => path.trim())
-    .filter((path) => path.length > 0);
-  return Array.from(new Set(paths ?? [])).slice(0, 5);
-}
-
 export function HomePage({
   modelDownload,
 }: {
@@ -66,19 +50,8 @@ export function HomePage({
   const navigate = useNavigate();
   const { config, profile, source, uploadError, submitError } =
     snapshot.context;
-  const { data: prefs } = useQuery<PrefsResponse | null>({
-    queryKey: ["home-source-picker-prefs"],
-    queryFn: async () => {
-      const response = await apiFetch("/api/prefs");
-      if (!response.ok) return null;
-      return (await response.json()) as PrefsResponse;
-    },
-    retry: false,
-  });
-  const recentPaths = useMemo(
-    () => recentSourcePathsFromPrefs(prefs ?? null),
-    [prefs],
-  );
+  const { data: recentProjects, isLoading: recentProjectsLoading } =
+    useQuery(recentProjectsQuery);
 
   const chooseFiles = useCallback(
     (files: File[]) => {
@@ -200,7 +173,7 @@ export function HomePage({
         profile={profile.kind}
         sourceKind={source?.kind ?? null}
         uploading={uploading}
-        recentPaths={recentPaths}
+        recentPaths={recentProjects?.sourcePaths ?? []}
         uploadError={uploadError}
         resetToken={sourcePickerResetToken}
         uploadMaxBytes={config.upload_max_bytes}
@@ -218,7 +191,10 @@ export function HomePage({
         onFormChanged={changeJobForm}
         onSubmitJob={submitJob}
       />
-      <RecentProjectsList />
+      <RecentProjectsList
+        projects={recentProjects?.projects ?? []}
+        isLoading={recentProjectsLoading}
+      />
     </div>
   );
 }

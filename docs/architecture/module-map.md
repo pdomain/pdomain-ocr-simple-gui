@@ -123,7 +123,7 @@ key public surface (types, functions, hooks). Derived from current source.
 | `components/PageEditorToolbar.tsx` | Renders page navigation, the page indicator, and editor actions with shortcut hints |
 | `components/JobPagesTable.tsx` | Displays page status and previews and handles row activation by mouse or keyboard |
 | `components/JobOutputActions.tsx` | Copies the output path and displays its confirmation alongside the rerun button |
-| `components/RecentProjectsList.tsx` | Recent projects list from `/api/prefs` |
+| `components/RecentProjectsList.tsx` | Renders the home page's recent projects and opens the selected job |
 | `components/ApiTokenSettings.tsx` | Settings panel to view (masked), set, and clear the `pdomain.apiToken` localStorage key |
 
 ### API hooks — `api/`
@@ -131,6 +131,7 @@ key public surface (types, functions, hooks). Derived from current source.
 | File | Responsibility | Key exports |
 |------|---------------|-------------|
 | `api/apiFetch.ts` | Shared fetch wrapper: reads `localStorage["pdomain.apiToken"]` and attaches `Authorization: Bearer` when set | `apiFetch()` |
+| `api/recentProjects.ts` | Reads and validates one recent-project snapshot for the home table and source suggestions | `recentProjectsQuery` |
 | `api/useOcrJob.ts` | Polls job status through pdomain-ui `useLongJob`. Restarts polling on an accepted rerun and keeps late responses from updating a different job view. | `useOcrJob()`, `OcrJobData`, `UseOcrJobResult`, `JobFetchError` |
 | `api/usePageEditor.ts` | Owns the editor draft, page queries, and cache updates after saves and reruns | `usePageEditor()` |
 | `api/pageEditorApi.ts` | Builds page and image URLs, reads API responses, and sends text edits and reruns | `readPage()`, `readPageJob()`, `readPageWords()`, `pageImageUrl()`, `savePageText()`, `rerunPage()` |

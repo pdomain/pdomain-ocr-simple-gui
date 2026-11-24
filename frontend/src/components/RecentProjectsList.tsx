@@ -1,30 +1,11 @@
-// RecentProjectsList — fetches GET /api/prefs and shows recent projects
-// Issue #228 — migrated to shared jobs-table CSS (issue #255)
-//
-// TODO(A9.2): pdomain-ui worklist exports (WordList, LineList, PageList) do not fit
-// this use case. WordList/LineList expect OCR word/block items; PageList expects
-// {page_index, name, width, height}. RecentProject rows carry {project_id, name,
-// last_opened_at, page_count, engine, status}. No generic tabular Worklist exists
-// in pdomain-ui@0.2.1. Keeping the hand-rolled <table>.
-
 import { useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
 import { JobStatusPip } from "@pdomain/pdomain-ui/primitives";
-import type { JobState } from "@pdomain/pdomain-ui/types";
-import { apiFetch } from "../api/apiFetch";
+import type { RecentProject } from "../api/recentProjects";
 import { APP_TEST_IDS } from "../lib/testids";
 
-interface RecentProject {
-  project_id: string;
-  name: string;
-  last_opened_at: string;
-  page_count: number;
-  engine: string;
-  status: JobState;
-}
-
-interface PrefsResponse {
-  recent_projects?: RecentProject[];
+interface RecentProjectsListProps {
+  readonly projects: readonly RecentProject[];
+  readonly isLoading: boolean;
 }
 
 function formatDate(iso: string): string {
@@ -40,20 +21,11 @@ function formatDate(iso: string): string {
   }
 }
 
-export function RecentProjectsList() {
+export function RecentProjectsList({
+  projects,
+  isLoading,
+}: RecentProjectsListProps) {
   const navigate = useNavigate();
-
-  const { data, isLoading } = useQuery<RecentProject[]>({
-    queryKey: ["recent-projects"],
-    queryFn: async () => {
-      const res = await apiFetch("/api/prefs");
-      if (!res.ok) return [];
-      const body = (await res.json()) as PrefsResponse;
-      return body.recent_projects ?? [];
-    },
-    // Network error or unexpected shape → treat as empty list (non-fatal).
-    throwOnError: false,
-  });
 
   if (isLoading) {
     return (
@@ -66,7 +38,7 @@ export function RecentProjectsList() {
     );
   }
 
-  const displayedProjects = (data ?? []).slice(0, 10);
+  const displayedProjects = projects.slice(0, 10);
 
   if (displayedProjects.length === 0) {
     return (
@@ -123,12 +95,12 @@ export function RecentProjectsList() {
             >
               <td className="jobs-table__name">{project.name}</td>
               <td className="jobs-table__date">
-                {formatDate(project.last_opened_at)}
+                {project.last_opened_at && formatDate(project.last_opened_at)}
               </td>
               <td className="jobs-table__meta">{project.page_count}</td>
               <td className="jobs-table__meta">{project.engine}</td>
               <td>
-                <JobStatusPip state={project.status} />
+                {project.status && <JobStatusPip state={project.status} />}
               </td>
             </tr>
           ))}

@@ -1,8 +1,6 @@
-// Tests for RecentProjectsList component — TDD first pass
-// Issue #228
-
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen } from "@testing-library/react";
+import type { RecentProject } from "../../api/recentProjects";
 import userEvent from "@testing-library/user-event";
 import { RecentProjectsList } from "../RecentProjectsList";
 import { renderWithProviders } from "../../test/test-utils";
@@ -18,36 +16,32 @@ vi.mock("react-router-dom", async (importOriginal) => {
 });
 
 // Sample prefs response with recent_projects
-const mockPrefsWithProjects = {
-  recent_projects: [
-    {
-      project_id: "proj-1",
-      name: "My Book Scans",
-      last_opened_at: "2026-05-17T10:00:00Z",
-      page_count: 12,
-      engine: "doctr",
-      status: "done",
-    },
-    {
-      project_id: "proj-2",
-      name: "Old Newspaper",
-      last_opened_at: "2026-05-16T08:30:00Z",
-      page_count: 3,
-      engine: "tesseract",
-      status: "running",
-    },
-    {
-      project_id: "proj-3",
-      name: "Another Project",
-      last_opened_at: "2026-05-15T12:00:00Z",
-      page_count: 8,
-      engine: "doctr",
-      status: "queued",
-    },
-  ],
-};
-
-const mockPrefsEmpty = { recent_projects: [] };
+const projects: RecentProject[] = [
+  {
+    project_id: "proj-1",
+    name: "My Book Scans",
+    last_opened_at: "2026-05-17T10:00:00Z",
+    page_count: 12,
+    engine: "doctr",
+    status: "succeeded",
+  },
+  {
+    project_id: "proj-2",
+    name: "Old Newspaper",
+    last_opened_at: "2026-05-16T08:30:00Z",
+    page_count: 3,
+    engine: "tesseract",
+    status: "running",
+  },
+  {
+    project_id: "proj-3",
+    name: "Another Project",
+    last_opened_at: "2026-05-15T12:00:00Z",
+    page_count: 8,
+    engine: "doctr",
+    status: "queued",
+  },
+];
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -55,97 +49,64 @@ beforeEach(() => {
 });
 
 describe("RecentProjectsList", () => {
-  it("shows 'No recent projects' when prefs has empty list", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValueOnce({
-      ok: true,
-      json: async () => mockPrefsEmpty,
-    });
-
-    renderWithProviders(<RecentProjectsList />);
-
-    await waitFor(() => {
-      expect(screen.getByText(/no recent projects/i)).toBeInTheDocument();
-    });
+  it("shows an empty state when there are no projects", () => {
+    renderWithProviders(<RecentProjectsList projects={[]} isLoading={false} />);
+    expect(screen.getByText(/no recent projects/i)).toBeInTheDocument();
   });
 
-  it("renders project rows from prefs response", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValueOnce({
-      ok: true,
-      json: async () => mockPrefsWithProjects,
-    });
-
-    renderWithProviders(<RecentProjectsList />);
-
-    await waitFor(() => {
-      expect(screen.getByText("My Book Scans")).toBeInTheDocument();
-      expect(screen.getByText("Old Newspaper")).toBeInTheDocument();
-      expect(screen.getByText("Another Project")).toBeInTheDocument();
-    });
+  it("renders project rows", () => {
+    renderWithProviders(
+      <RecentProjectsList projects={projects} isLoading={false} />,
+    );
+    expect(
+      screen.getByRole("row", { name: "Open project My Book Scans" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("row", { name: "Open project Old Newspaper" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("row", { name: "Open project Another Project" }),
+    ).toBeInTheDocument();
   });
 
-  it("shows status chip for each project", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValueOnce({
-      ok: true,
-      json: async () => mockPrefsWithProjects,
-    });
-
-    renderWithProviders(<RecentProjectsList />);
-
-    await waitFor(() => {
-      expect(screen.getByText("done")).toBeInTheDocument();
-    });
+  it("shows project status", () => {
+    renderWithProviders(
+      <RecentProjectsList projects={projects} isLoading={false} />,
+    );
+    expect(screen.getByText(/^running$/i)).toBeInTheDocument();
   });
 
-  it("navigates to /jobs/:project_id on row click", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValueOnce({
-      ok: true,
-      json: async () => mockPrefsWithProjects,
-    });
-
-    renderWithProviders(<RecentProjectsList />);
-
-    await waitFor(() => {
-      expect(screen.getByText("My Book Scans")).toBeInTheDocument();
-    });
-
-    await userEvent.click(screen.getByText("My Book Scans"));
+  it("navigates to the selected project on row click", async () => {
+    renderWithProviders(
+      <RecentProjectsList projects={projects} isLoading={false} />,
+    );
+    await userEvent
+      .setup()
+      .click(screen.getByRole("row", { name: "Open project My Book Scans" }));
     expect(mockNavigate).toHaveBeenCalledWith("/jobs/proj-1");
   });
 
-  it("shows empty state when fetch fails", async () => {
-    globalThis.fetch = vi
-      .fn()
-      .mockRejectedValueOnce(new Error("network error"));
-
-    renderWithProviders(<RecentProjectsList />);
-
-    await waitFor(() => {
-      expect(screen.getByText(/no recent projects/i)).toBeInTheDocument();
-    });
+  it("shows the loading message while preferences are pending", () => {
+    renderWithProviders(<RecentProjectsList projects={[]} isLoading />);
+    expect(screen.getByText("Loading…")).toBeInTheDocument();
   });
 
-  it("limits display to 10 projects", async () => {
-    const manyProjects = Array.from({ length: 15 }, (_, i) => ({
-      project_id: `proj-${i}`,
-      name: `Project ${i}`,
-      last_opened_at: "2026-05-17T10:00:00Z",
-      page_count: i,
-      engine: "doctr",
-      status: "done",
-    }));
+  it("limits display to 10 projects", () => {
+    const manyProjects: RecentProject[] = Array.from(
+      { length: 15 },
+      (_, i) => ({
+        project_id: `proj-${i}`,
+        name: `Project ${i}`,
+        last_opened_at: "2026-05-17T10:00:00Z",
+        page_count: i,
+        engine: "doctr",
+        status: "succeeded",
+      }),
+    );
 
-    globalThis.fetch = vi.fn().mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({ recent_projects: manyProjects }),
-    });
-
-    renderWithProviders(<RecentProjectsList />);
-
-    await waitFor(() => {
-      // Only 10 rows should be shown
-      const rows = screen.getAllByRole("row");
-      // rows includes header row, so max 11 (1 header + 10 data)
-      expect(rows.length).toBeLessThanOrEqual(11);
-    });
+    renderWithProviders(
+      <RecentProjectsList projects={manyProjects} isLoading={false} />,
+    );
+    expect(screen.getAllByRole("row")).toHaveLength(11);
   });
 });

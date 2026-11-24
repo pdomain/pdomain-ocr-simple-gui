@@ -65,7 +65,8 @@ function makeQueryClient() {
 function installFetch(cfg: {
   mode: "local" | "managed";
   is_containerized: boolean;
-  recentProjects?: Array<Record<string, unknown>>;
+  recentProjects?: unknown[];
+  prefsUnavailable?: boolean;
   uploadPromise?: Promise<unknown>;
   ocr_engines?: Array<Record<string, unknown>>;
   modelCache?: () => boolean;
@@ -85,6 +86,8 @@ function installFetch(cfg: {
         });
       }
       if (url === "/api/prefs") {
+        if (cfg.prefsUnavailable)
+          return Promise.reject(new Error("prefs unavailable"));
         return Promise.resolve({
           ok: true,
           json: async () => ({ recent_projects: cfg.recentProjects ?? [] }),
@@ -201,7 +204,7 @@ it("local + not containerized shows drop, file pick, and path together", async (
   expect(screen.queryByText(/recent:/i)).toBeNull();
 });
 
-it("source picker recent paths render from prefs source_path values", async () => {
+it("loads one preferences snapshot for the recent projects and source paths", async () => {
   installFetch({
     mode: "local",
     is_containerized: false,
@@ -227,6 +230,14 @@ it("source picker recent paths render from prefs source_path values", async () =
   expect(
     screen.getByRole("button", { name: "/Users/jess/scans/fragment.pdf" }),
   ).toBeInTheDocument();
+  expect(
+    await screen.findByRole("row", { name: "Open project Belloc" }),
+  ).toBeInTheDocument();
+  expect(
+    vi
+      .mocked(globalThis.fetch)
+      .mock.calls.filter(([url]) => url === "/api/prefs"),
+  ).toHaveLength(1);
   expect(screen.queryByText("belloc-survivals.zip")).toBeNull();
 });
 
@@ -246,6 +257,40 @@ it("source picker hides recent paths when prefs has projects without source path
   await screen.findByTestId("source-picker-drop");
   expect(screen.queryByText(/recent:/i)).toBeNull();
   expect(screen.queryByText("belloc-survivals.zip")).toBeNull();
+});
+
+it("keeps source selection available when the preferences request fails", async () => {
+  installFetch({
+    mode: "local",
+    is_containerized: false,
+    prefsUnavailable: true,
+  });
+  render(renderTree());
+
+  expect(await screen.findByText("No recent projects")).toBeInTheDocument();
+  expect(screen.getByTestId("source-picker-path-input")).toBeEnabled();
+  expect(screen.queryByText(/recent:/i)).toBeNull();
+});
+
+it("handles incomplete recent projects without losing usable source paths", async () => {
+  installFetch({
+    mode: "local",
+    is_containerized: false,
+    recentProjects: [
+      null,
+      { project_id: "job-1", name: "Older job", status: "unknown status" },
+      { source_path: " /tmp/old-scans " },
+    ],
+  });
+  render(renderTree());
+
+  expect(
+    await screen.findByRole("button", { name: "/tmp/old-scans" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("row", { name: "Open project Older job" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("unknown status")).toBeNull();
 });
 
 it("managed shows upload-only with no path affordances", async () => {
