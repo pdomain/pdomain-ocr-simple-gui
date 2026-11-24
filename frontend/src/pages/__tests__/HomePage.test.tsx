@@ -345,7 +345,7 @@ it("local+containerized: pending upload hides the path input immediately", async
   expect(screen.queryByTestId("source-picker-path-input")).toBeNull();
 });
 
-it("local+containerized: choosing path hides the upload drop zone", async () => {
+it("local+containerized: choosing and clearing a path restores the upload drop zone", async () => {
   installFetch({ mode: "local", is_containerized: true });
   const user = userEvent.setup();
   render(renderTree());
@@ -359,6 +359,11 @@ it("local+containerized: choosing path hides the upload drop zone", async () => 
 
   await screen.findByTestId("job-config-inline");
   expect(screen.queryByTestId("source-picker-drop")).toBeNull();
+  expect(screen.getByTestId("source-picker-path-input")).toBeInTheDocument();
+
+  await user.click(screen.getByTestId("mock-cancel"));
+  expect(await screen.findByTestId("source-picker-drop")).toBeInTheDocument();
+  expect(screen.getByTestId("source-picker-path-input")).toBeInTheDocument();
 });
 
 it("local+containerized: clearing upload restores both source inputs", async () => {

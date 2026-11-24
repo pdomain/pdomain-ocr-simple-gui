@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMachine } from "@xstate/react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { SourcePicker } from "../components/SourcePicker";
+import { JobSourceSelection } from "../components/JobSourceSelection";
 import { RecentProjectsList } from "../components/RecentProjectsList";
 import { JobConfigInline } from "../components/JobConfigInline";
 import { apiFetch } from "../api/apiFetch";
@@ -186,10 +186,6 @@ export function HomePage({
 
   const mode = config.mode;
   const uploading = snapshot.matches("uploading");
-  const localPathHint =
-    profile.kind === "local-container"
-      ? "Paths refer to the container filesystem (bind-mount your scans dir if needed)."
-      : "Folder, image, or zip path on this machine.";
   const doctr = config.ocr_engines?.find((engine) => engine.id === "doctr");
   const doctrProblem =
     doctr !== undefined && !doctr.available ? (doctr.reason ?? null) : null;
@@ -200,68 +196,18 @@ export function HomePage({
           <p>DocTR cannot run on this computer: {doctrProblem}</p>
         </div>
       )}
-      {profile.kind === "managed-server" && (
-        <SourcePicker
-          allowDrop
-          allowPathInput={false}
-          uploadError={uploadError}
-          resetToken={sourcePickerResetToken}
-          uploadMaxBytes={config.upload_max_bytes}
-          onFilesSelected={chooseFiles}
-          onPathChosen={choosePath}
-          onClear={clearSource}
-        />
-      )}
-      {profile.kind === "local-container" && (
-        <>
-          {source === null || source.kind === "upload" || uploading ? (
-            <>
-              <h3 className="heading-13">Upload</h3>
-              <SourcePicker
-                allowDrop
-                allowPathInput={false}
-                uploadError={uploadError}
-                resetToken={sourcePickerResetToken}
-                uploadMaxBytes={config.upload_max_bytes}
-                onFilesSelected={chooseFiles}
-                onPathChosen={choosePath}
-                onClear={clearSource}
-              />
-            </>
-          ) : null}
-          {(source === null && !uploading) || source?.kind === "path" ? (
-            <>
-              <h3 className="heading-13">Existing folder or zip</h3>
-              <SourcePicker
-                allowDrop={false}
-                allowPathInput
-                pathHint={localPathHint}
-                recentPaths={recentPaths}
-                uploadError={uploadError}
-                resetToken={sourcePickerResetToken}
-                uploadMaxBytes={config.upload_max_bytes}
-                onFilesSelected={chooseFiles}
-                onPathChosen={choosePath}
-                onClear={clearSource}
-              />
-            </>
-          ) : null}
-        </>
-      )}
-      {profile.kind === "local-host" && (
-        <SourcePicker
-          allowDrop
-          allowPathInput
-          pathHint={localPathHint}
-          recentPaths={recentPaths}
-          uploadError={uploadError}
-          resetToken={sourcePickerResetToken}
-          uploadMaxBytes={config.upload_max_bytes}
-          onFilesSelected={chooseFiles}
-          onPathChosen={choosePath}
-          onClear={clearSource}
-        />
-      )}
+      <JobSourceSelection
+        profile={profile.kind}
+        sourceKind={source?.kind ?? null}
+        uploading={uploading}
+        recentPaths={recentPaths}
+        uploadError={uploadError}
+        resetToken={sourcePickerResetToken}
+        uploadMaxBytes={config.upload_max_bytes}
+        onFilesSelected={chooseFiles}
+        onPathChosen={choosePath}
+        onClear={clearSource}
+      />
       <JobConfigInline
         source={source}
         mode={mode}

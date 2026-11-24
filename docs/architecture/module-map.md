@@ -112,6 +112,7 @@ key public surface (types, functions, hooks). Derived from current source.
 | File | Responsibility |
 |------|---------------|
 | `components/SourcePicker.tsx` | Tabbed source selection: local path / file upload / drag-drop |
+| `components/JobSourceSelection.tsx` | Chooses which source pickers to show for the runtime profile and current selection |
 | `components/JobConfigInline.tsx` | Inline job config form: engine, language, output dir |
 | `components/projectName.ts` | Derives the initial project name from a local path or upload identifier |
 | `components/CudaSetupGuidance.tsx` | CUDA installation guidance, always shown under Settings > Compute. The help link targets the published guide, `https://github.com/pdomain/pdomain-ocr-simple-gui/blob/master/docs/runbooks/cuda-setup.md` |
