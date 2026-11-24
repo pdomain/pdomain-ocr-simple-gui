@@ -2,7 +2,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import React from "react";
-import { screen, waitFor, act } from "@testing-library/react";
+import { screen, waitFor, act, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Routes, Route } from "react-router-dom";
 import { ConfigProvider } from "../../runtime/ConfigContext";
@@ -553,6 +553,26 @@ describe("PageViewPage", () => {
       };
       expect(body.engine).toBe("doctr");
     });
+  });
+
+  it("keeps page navigation separate from the editor action toolbar", async () => {
+    renderPageView("proj-abc", 0);
+    expect(await screen.findByText("page_001.png (1 / 3)")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Prev page" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Next page" })).toBeEnabled();
+
+    const actions = within(screen.getByTestId("page-editor-toolbar"));
+    expect(
+      actions
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual([
+      "Save edits",
+      "Re-run with DocTR",
+      "Re-run with Tesseract",
+      "Download images + text",
+      "Download images + text + JSON",
+    ]);
   });
 
   it("Tesseract menu item calls POST with engine tesseract", async () => {

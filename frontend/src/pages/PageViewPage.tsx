@@ -4,47 +4,18 @@ import {
   Button,
   Textarea,
   PageSplitView,
-  StageToolbar,
-  KeyCap,
 } from "@pdomain/pdomain-ui/primitives";
-import { formatShortcut } from "@pdomain/pdomain-ui/hooks";
 import { pageImageUrl } from "../api/pageEditorApi";
 import { usePageEditor } from "../api/usePageEditor";
-import { JOB_DOWNLOAD_OPTIONS, jobDownloadUrl } from "../lib/jobDownloads";
 import { APP_TEST_IDS } from "../lib/testids";
+import {
+  PageEditorNavigation,
+  PageEditorToolbar,
+} from "../components/PageEditorToolbar";
 import { PageViewerWithZoom } from "../components/PageViewerWithZoom";
 import { useConfig } from "../runtime/configHooks";
 import { engineIsAvailable } from "../runtime/ocrEngines";
 import { usePageEditorShortcuts } from "./usePageEditorShortcuts";
-
-/**
- * KeyButton — Button with an always-visible inline keycap pill after the
- * label, showing the OS-aware shortcut (⌘S on Mac, Ctrl S elsewhere via
- * formatShortcut). Spreads all props (data-testid, aria-label) to the inner
- * Button so existing test selectors are unaffected.
- */
-function KeyButton({
-  shortcutKeys,
-  children,
-  variant,
-  onClick,
-  disabled,
-  ...rest
-}: {
-  shortcutKeys: string;
-  children: React.ReactNode;
-  variant?: "primary" | "ghost";
-  onClick?: () => void;
-  disabled?: boolean;
-  [k: string]: unknown;
-}) {
-  return (
-    <Button variant={variant} onClick={onClick} disabled={disabled} {...rest}>
-      <span className="key-button__label">{children}</span>
-      <KeyCap keys={formatShortcut(shortcutKeys)} className="key-button__cap" />
-    </Button>
-  );
-}
 
 export default function PageViewPage() {
   const { id, idx } = useParams<{ id: string; idx: string }>();
@@ -92,7 +63,6 @@ function PageEditor({ id, pageIdx }: { id: string; pageIdx: number }) {
   const jobInFlight =
     jobStatus !== null &&
     (jobStatus.state === "queued" || jobStatus.state === "running");
-  const showJobProgressMessage = jobInFlight && !!jobStatus.progress_message;
 
   usePageEditorShortcuts({
     id,
@@ -106,104 +76,6 @@ function PageEditor({ id, pageIdx }: { id: string; pageIdx: number }) {
     save,
     rerun,
   });
-
-  const toolbarContent = (
-    <>
-      {showJobProgressMessage && (
-        <span
-          className="page-view-page__progress-message"
-          data-testid={APP_TEST_IDS.pageProgressMessage}
-        >
-          {jobStatus.progress_message}
-        </span>
-      )}
-      <KeyButton
-        shortcutKeys="arrowleft"
-        variant="ghost"
-        onClick={() => goToPage(pageIdx - 1)}
-        disabled={!hasPrev}
-        aria-label="Prev page"
-        data-testid={APP_TEST_IDS.pagePrevButton}
-      >
-        ← Prev
-      </KeyButton>
-
-      <span className="page-view-page__page-indicator">
-        {pageData?.page_name ?? `Page ${pageIdx + 1}`}
-        {totalPages > 0 ? ` (${pageIdx + 1} / ${totalPages})` : ""}
-      </span>
-
-      <KeyButton
-        shortcutKeys="arrowright"
-        variant="ghost"
-        onClick={() => goToPage(pageIdx + 1)}
-        disabled={!hasNext}
-        aria-label="Next page"
-        data-testid={APP_TEST_IDS.pageNextButton}
-      >
-        Next →
-      </KeyButton>
-    </>
-  );
-
-  const editorToolbar = (
-    <StageToolbar
-      aria-label="Page actions"
-      data-testid="page-editor-toolbar"
-      className="page-view-page__editor-toolbar"
-      leftSlot={
-        <>
-          <KeyButton
-            shortcutKeys="mod+s"
-            variant="primary"
-            onClick={save}
-            disabled={!canWrite}
-            aria-label="Save edits"
-            data-testid={APP_TEST_IDS.pageSaveButton}
-          >
-            {saving ? "Saving…" : "Save edits"}
-          </KeyButton>
-          <KeyButton
-            shortcutKeys="mod+r"
-            variant="primary"
-            onClick={() => rerun("doctr")}
-            disabled={!canWrite}
-            aria-label="Re-run with DocTR"
-            data-testid={APP_TEST_IDS.pageRerunDoctr}
-          >
-            {rerunning ? "Re-running…" : "Re-run DocTR"}
-          </KeyButton>
-          {tesseractAvailable ? (
-            <KeyButton
-              shortcutKeys="mod+shift+r"
-              variant="primary"
-              onClick={() => rerun("tesseract")}
-              disabled={!canWrite}
-              aria-label="Re-run with Tesseract"
-              data-testid={APP_TEST_IDS.pageRerunTesseract}
-            >
-              Re-run Tesseract
-            </KeyButton>
-          ) : null}
-          {JOB_DOWNLOAD_OPTIONS.map(({ include, label, shortcut, testId }) => (
-            <KeyButton
-              key={include}
-              shortcutKeys={shortcut}
-              variant="primary"
-              data-testid={testId}
-              onClick={() => {
-                window.location.href = jobDownloadUrl(id, include);
-              }}
-              disabled={loading}
-              aria-label={`Download ${label}`}
-            >
-              ⤓ {label}
-            </KeyButton>
-          ))}
-        </>
-      }
-    />
-  );
 
   // Wrapper div carries data-testid and data-word-count for tests.
   // ArtifactViewer is Konva-backed and does not propagate data-* to the DOM —
@@ -233,7 +105,16 @@ function PageEditor({ id, pageIdx }: { id: string; pageIdx: number }) {
   // data-testid="ocr-text" lets tests and e2e selectors target the textarea.
   const editorContent = (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-      {editorToolbar}
+      <PageEditorToolbar
+        projectId={id}
+        canWrite={canWrite}
+        saving={saving}
+        rerunning={rerunning}
+        loading={loading}
+        tesseractAvailable={tesseractAvailable}
+        save={save}
+        rerun={rerun}
+      />
       <Textarea
         value={text}
         onChange={(e) => setText(e.target.value)}
@@ -284,7 +165,17 @@ function PageEditor({ id, pageIdx }: { id: string; pageIdx: number }) {
       className="page-split-view-wrapper"
     >
       <PageSplitView
-        toolbar={toolbarContent}
+        toolbar={
+          <PageEditorNavigation
+            pageIdx={pageIdx}
+            pageName={pageData?.page_name}
+            totalPages={totalPages}
+            hasPrev={hasPrev}
+            hasNext={hasNext}
+            progressMessage={jobInFlight ? jobStatus.progress_message : null}
+            goToPage={goToPage}
+          />
+        }
         canvas={canvasContent}
         editor={editorContent}
       />

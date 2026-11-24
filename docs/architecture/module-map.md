@@ -119,6 +119,7 @@ key public surface (types, functions, hooks). Derived from current source.
 | `components/ModelCacheSettings.tsx` | DocTR model pre-cache status + trigger |
 | `components/OutputConfigPanel.tsx` | Output destination selector: next to source, specified path, or managed |
 | `components/PageViewerWithZoom.tsx` | Wraps the pdomain-ui `ArtifactViewer` in a CSS-transform zoom layer with fit-to-page default and zoom in/out |
+| `components/PageEditorToolbar.tsx` | Renders page navigation, the page indicator, and editor actions with shortcut hints |
 | `components/JobPagesTable.tsx` | Displays page status and previews and handles row activation by mouse or keyboard |
 | `components/JobOutputActions.tsx` | Copies the output path and displays its confirmation alongside the rerun button |
 | `components/RecentProjectsList.tsx` | Recent projects list from `/api/prefs` |
