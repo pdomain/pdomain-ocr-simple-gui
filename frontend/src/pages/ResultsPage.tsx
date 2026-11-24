@@ -1,7 +1,7 @@
-import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Progress, JobStatusPip, Button } from "@pdomain/pdomain-ui/primitives";
 import { useOcrJob } from "../api/useOcrJob";
+import { JobOutputActions } from "../components/JobOutputActions";
 import { JobPagesTable } from "../components/JobPagesTable";
 import { JOB_DOWNLOAD_OPTIONS, jobDownloadUrl } from "../lib/jobDownloads";
 import { APP_TEST_IDS } from "../lib/testids";
@@ -9,7 +9,6 @@ import { APP_TEST_IDS } from "../lib/testids";
 export default function ResultsPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const [pathCopied, setPathCopied] = useState(false);
   const {
     longJobStatus,
     progress,
@@ -199,34 +198,14 @@ export default function ResultsPage() {
       )}
 
       {state === "succeeded" && output_dir && (
-        <div className="results-page__actions">
-          <Button
-            variant="ghost"
-            data-testid={APP_TEST_IDS.copyPathButton}
-            aria-label="Copy output path"
-            onClick={() => {
-              void navigator.clipboard.writeText(output_dir).then(() => {
-                setPathCopied(true);
-                setTimeout(() => {
-                  setPathCopied(false);
-                }, 1500);
-              });
-            }}
-          >
-            {pathCopied ? "Copied!" : "Copy path"}
-          </Button>
-          <Button
-            variant="ghost"
-            disabled={rerunPending}
-            aria-label="Re-run all"
-            data-testid={APP_TEST_IDS.rerunAllButton}
-            onClick={() => {
-              void rerun();
-            }}
-          >
-            {rerunPending ? "Re-running…" : "Re-run all"}
-          </Button>
-        </div>
+        <JobOutputActions
+          key={output_dir}
+          outputDir={output_dir}
+          rerunPending={rerunPending}
+          onRerun={() => {
+            void rerun();
+          }}
+        />
       )}
 
       {pages && pages.length > 0 && (

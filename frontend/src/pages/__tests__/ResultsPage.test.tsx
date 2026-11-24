@@ -1,7 +1,7 @@
 // Tests for ResultsPage — M4 task #230
 
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { screen, waitFor, act } from "@testing-library/react";
+import { screen, waitFor, act, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Routes, Route, useParams } from "react-router-dom";
 import ResultsPage from "../ResultsPage";
@@ -93,6 +93,56 @@ describe("ResultsPage", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.clearAllMocks();
+  });
+
+  it("keeps the copy confirmation visible after copying the path again", async () => {
+    userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText");
+    renderResultsPage();
+    const copy = await screen.findByRole("button", {
+      name: "Copy output path",
+    });
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        fireEvent.click(copy);
+      });
+      expect(copy).toHaveTextContent("Copied!");
+      act(() => vi.advanceTimersByTime(1000));
+      await act(async () => {
+        fireEvent.click(copy);
+      });
+      expect(writeText.mock.calls).toEqual([["/tmp/out"], ["/tmp/out"]]);
+      act(() => vi.advanceTimersByTime(500));
+      expect(copy).toHaveTextContent("Copied!");
+      act(() => vi.advanceTimersByTime(1000));
+      expect(copy).toHaveTextContent("Copy path");
+    } finally {
+      writeText.mockRestore();
+    }
+  });
+
+  it("keeps the copy control usable when clipboard permission is denied", async () => {
+    const user = userEvent.setup();
+    const writeText = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockRejectedValueOnce(
+        new DOMException("Clipboard access denied", "NotAllowedError"),
+      );
+    try {
+      renderResultsPage();
+      const copy = await screen.findByRole("button", {
+        name: "Copy output path",
+      });
+      await user.click(copy);
+      expect(writeText).toHaveBeenCalledWith("/tmp/out");
+      expect(copy).toHaveTextContent("Copy path");
+
+      await user.click(copy);
+      expect(copy).toHaveTextContent("Copied!");
+    } finally {
+      writeText.mockRestore();
+    }
   });
 
   it("renders project name after load", async () => {

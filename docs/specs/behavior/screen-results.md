@@ -296,15 +296,13 @@ ResultsPage reads/writes across the same locations HomePage documents (see
   `APP_TEST_IDS.copyPathButton`, `aria-label="Copy output path"`).
 - **Preconditions:** `state === "succeeded"` AND `output_dir` non-empty (the
   actions block only renders then).
-- **Observable output:** `navigator.clipboard.writeText(output_dir)` runs; on
-  resolve the button label flips to `"Copied!"` for 1500 ms then back to
-  `"Copy path"` (existing test: `test_copy_path_button_on_results_page`, which
-  grants clipboard permission first).
+- **Observable output:** The button shows `"Copied!"` for 1500 ms after the
+  most recent successful clipboard write, then returns to `"Copy path"`.
 - **Backend / side-effects:** None — pure client clipboard write of
   `spec.output_dir` (delivered in the GET response).
-- **Bad-state / error:** If `navigator.clipboard` is unavailable / permission
-  denied, the `.then()` never fires so the label stays "Copy path" (no crash,
-  no toast). A non-succeeded / not-found job shows no copy-path control at all.
+- **Bad-state / error:** If the clipboard is unavailable or permission is
+  denied, the button stays usable and keeps its current label. The control
+  appears only for succeeded jobs with an output path.
 - **Tier(s):** A
 - **Regression:** no
 - **Test:** `tests/e2e/test_click_paths_downloads.py::test_copy_path_button_on_results_page`,
