@@ -21,7 +21,7 @@ It is the Phase 3 reference consumer. It validates `pdomain-ops`' `LocalStageDis
 
 It ships as a single Python wheel: `uv tool install pdomain-ocr-simple-gui`.
 
-The default launch is `http://localhost:8004`.
+The default launch is `http://localhost:12080`.
 
 The supported installer launches the browser application. Historical desktop extras and Qt launch instructions were removed. Installer tests require the plain package and reject a `desktop` extra.
 

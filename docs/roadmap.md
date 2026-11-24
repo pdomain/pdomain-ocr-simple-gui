@@ -53,9 +53,13 @@ This roadmap does not restate that design.
 Graphical Windows and Linux installers have native acceptance evidence.
 The macOS installer bundle and its acceptance workflow are implemented.
 The remaining checks are native macOS install and uninstall and actual
-Windows and macOS upgrade and rollback runs.
+Windows and macOS upgrade and rollback runs. Repeat the Linux installed-wheel
+upgrade and rollback on the release candidate and retain the run log.
 See the [desktop installation plan](plans/2026-11-15-one-click-desktop.md)
 and [desktop update plan](plans/2026-11-20-desktop-updates.md).
+
+The updater uses a local manifest and platform dependency locks. A public
+update feed still needs a signing and distribution process.
 
 ## Remaining style maintenance
 
@@ -86,6 +90,12 @@ Old `.viewer.png` and `.viewer.webp` files can remain in source folders.
 `37f3ab9` stores new caches in the project directory and skips old
 `.viewer.png` copies during collection. Deleting the leftover files is
 still an owner decision.
+
+A full-job rerun drops saved edits and leaves the previous export for pages
+that fail. A single-page rerun preserves the edit. Decide what to retain
+after a full rerun and whether to refresh download-only mirrors from older
+jobs without a saved output directory.
+See [runtime flows](architecture/runtime-flows.md#5-job-download).
 
 ## Work that belongs in another repo
 

@@ -18,11 +18,12 @@ Kind: context
 
 ## What matters now
 
-The current product is a FastAPI and React OCR application. The desktop
-launcher opens the web interface in a browser. Qt launch mode was removed.
+The current product is a FastAPI and React OCR application. The desktop app
+opens the interface in a browser or the native macOS WebKit window. Qt
+launch mode was removed.
 See the [architecture overview](../architecture/00-overview.md).
 
-The local desktop integration includes the OCR and GUI refactors, app-owned
+Local `master` includes the OCR and GUI refactors, app-owned
 storage, native lifecycle controls, and desktop updates. It requires
 pdomain-ops 0.12.8 for the component registry and model revision APIs.
 
@@ -44,8 +45,9 @@ also accepted source input in a private window without an install control.
 
 Native macOS installer acceptance remains open. The
 [desktop update plan](../plans/2026-11-20-desktop-updates.md) records a Linux
-installed-wheel upgrade and rollback. Windows and macOS upgrade and rollback
-still need native runs.
+installed-wheel upgrade and rollback from the November integration. Repeat it
+on the release candidate with a retained run log. Windows and macOS upgrade
+and rollback still need native runs.
 
 ## Open product residue
 
@@ -55,19 +57,12 @@ reason they stay deferred, are in the [intent map](intent-map.md).
 
 ## Verification and risks
 
-`make ci AI=1`, the since-removed shim for `just ci`, passed on 2026-11-11 on `fix/e2e-flakes` before this merge,
-with the GPU hidden. The word-overlay test waits until the count is at
-least one. The upload flow polls until the job is terminal. The e2e
-server starts uvicorn with `--port 0` and reads the bound port from its
-log. That suite passed 20 of 20 runs under `-n auto`.
-The smoke server starts with `--port 0` and reads the bound port from uvicorn's log.
-Up to and including 0.5.3, the ZIP download can carry stale text after a
-per-page edit or rerun. The branch above fixes that. Separate original and
-edited downloads stay deferred in [the intent map](intent-map.md).
-Two full-job rerun limits remain, both older than this fix. A full-job rerun
-drops saved edits, while a single-page rerun keeps them. When a page fails
-during a full-job rerun, its previous text stays in the download and the
-combined text. Changing either is an owner decision.
+The browser and smoke suites let uvicorn choose a free port and read the
+bound port from its log. Browser tests wait for the expected job or overlay
+state. The November 11 browser stress test passed 20 of 20 parallel runs.
+
+Since 0.5.4, per-page edits and reruns update the standard ZIP export. The
+[roadmap](../roadmap.md) lists the remaining rerun and older-export decisions.
 
 The release preflight needs Playwright chromium, the DocTR and layout model
 weights, and the `tesseract` binary on the release machine. If any is missing,

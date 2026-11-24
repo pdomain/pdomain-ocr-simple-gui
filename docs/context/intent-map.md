@@ -2,7 +2,7 @@
 Status: active
 Owner: CT
 Created: 2026-07-13
-Last verified: 2026-11-13
+Last verified: 2026-11-24
 Kind: context
 ---
 
@@ -19,7 +19,10 @@ Kind: context
 
 ## Active bets
 
-None.
+- **Desktop installation and updates.** The platform code lives in this
+  repo. See the [roadmap](../roadmap.md#desktop-release-acceptance) for the
+  remaining native acceptance. Another installer repo waits until a second
+  app needs the same packaging.
 
 ## Open bugs
 
@@ -45,13 +48,12 @@ from the [issues index](../issues/README.md). This map does not copy them.
   Dataset work must record license, redistribution, script coverage, layout labels, and train/test split constraints.
 - **Richer project browsing. Deferred. Belongs in `@pdomain/pdomain-ui` if the shared dock is not enough.** The shared AppShell jobs dock now lists, opens, and deletes jobs. Recent projects are recorded at creation.
 
-  A dedicated catalogue with page count, engine, and last-opened metadata is still unbuilt. It should start only if the dock proves insufficient.
+  The home table already shows the recorded page count, engine, and
+  last-opened timestamp. Start a dedicated catalogue if the dock proves
+  insufficient.
 - **Hosted deployment. Deferred. A new service repo, and only after a consumer and a threat model are approved.** The app ships local and managed mode selection, capability-token protection through `PDOMAIN_API_TOKEN`, and managed-mode source/output restrictions. It does not ship a hosted service, hosted persistence, account model, or production deployment contract.
 
   Owner: a future hosted-product maintainer. Start only after a consumer and threat model are approved.
-- **Windows and macOS packaging. Deferred. No new installer repo until a second app needs the same native installer.** The supported installer path is Linux/browser-first. Shortcut helpers report unsupported platforms rather than pretending Windows or macOS installers exist.
-
-  Owner: platform packaging maintainers. Require platform-native install, uninstall, launch, and upgrade tests before support is claimed.
 
 ## Blocked, waiting on another repo
 

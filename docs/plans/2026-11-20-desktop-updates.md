@@ -1,8 +1,8 @@
 ---
-Status: draft
+Status: active
 Owner: CT
 Created: 2026-11-20
-Last verified: 2026-11-20
+Last verified: 2026-11-24
 Kind: plan
 ---
 
@@ -11,7 +11,7 @@ Kind: plan
 ## Agent Index
 
 - **Kind:** plan
-- **Status:** draft
+- **Status:** active
 - **Read when:** implementing or testing browser-driven desktop updates.
 - **Search terms:** updater, Windows, macOS, Linux, rollback, versioned environment.
 
@@ -26,7 +26,9 @@ Settings → Updates owns the user experience on Windows, macOS, and Linux. Keep
 - [x] Use a detached process to restart on the same port. Verify the candidate's readiness and version. Restore the previous environment if the candidate fails.
 - [x] Record progress outside the app process so the browser can reconnect and show the final result.
 - [x] Cover idle handoff, browser progress, candidate verification, and rollback with focused tests.
-- [x] Verify an installed-wheel upgrade and rollback on Linux. The browser reloaded on the same port, real CPU OCR ran before and after the upgrade, and a saved project edit survived both runs.
+The November desktop integration recorded a Linux installed-wheel upgrade and rollback. The browser reloaded on the same port, CPU OCR ran before and after the upgrade, and a saved project edit survived both runs. The run log was unavailable during the 2026-11-24 review.
+
+- [ ] Repeat the Linux installed-wheel proof on the release candidate and retain the run log.
 - [ ] Run an actual candidate upgrade and rollback on the Windows CPU runner and macOS before claiming platform parity.
 
 ## Tech Stack

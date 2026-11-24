@@ -14,6 +14,15 @@ All notable changes to `pdomain-ocr-simple-gui` are documented here.
 
 ## [Unreleased]
 
+### OCR workflow
+
+- Share OCR processing between batch runs and single-page reruns. Use one
+  output publishing path for both runs and editor saves. Single-page reruns
+  keep saved edits.
+- Keep polling and rerun results with the job view that started the request.
+  Multiple clicks while a rerun is pending send one request.
+- Load recent projects and source suggestions from one preferences request.
+
 ### Installers
 
 - Add a Windows PowerShell installer with uv bootstrap, verified release wheels,
@@ -22,6 +31,10 @@ All notable changes to `pdomain-ocr-simple-gui` are documented here.
   the existing Edge acceptance flow. The workflow remains manual.
 - Require CUDA 13 for the CuPy extra in both installer paths. CUDA 12 drivers
   can still select compatible PyTorch builds without that extra.
+- Add graphical desktop installer sources and lifecycle controls, app-owned
+  storage and migration, and an update flow with rollback. Platform-native
+  acceptance is tracked in the desktop plans.
+- Load packaged frontend assets from uv copy and symlink installations.
 
 ---
 

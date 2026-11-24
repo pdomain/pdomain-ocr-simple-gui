@@ -15,8 +15,11 @@ consumer that validates `pdomain-ops`' `LocalStageDispatcher`.
 
 Contributors and coding agents must start with [AGENTS.md](AGENTS.md).
 
-The app runs a local web server. On macOS, the AppKit installer adds an application
-that opens in its own window. The terminal launcher can still open the default browser.
+The app runs a local web server. The latest published release is
+[v0.5.7](https://github.com/pdomain/pdomain-ocr-simple-gui/releases/tag/v0.5.7).
+This checkout also contains development installers for Windows, macOS, and Linux.
+The macOS app opens the interface in its own window. The terminal launcher
+can open the default browser.
 
 ## Install
 
@@ -43,9 +46,7 @@ desktop shortcut).
 
 On non-desktop systems (CI, headless servers, macOS, non-x86\_64), or when the
 AppImage asset is unavailable, the script falls back to a uv-tool install
-automatically. The latest release, v0.5.0, has no AppImage asset: the workflow
-that built it was removed on 2026-09-13, so the one-liner currently takes the
-uv-tool path.
+automatically. Release v0.5.7 has no AppImage, so the one-liner installs via uv.
 
 To skip the AppImage wizard and use uv-tool directly:
 
@@ -57,7 +58,7 @@ curl -sSL https://raw.githubusercontent.com/pdomain/pdomain-ocr-simple-gui/maste
 ### Tier 2 — AppImage download (Linux x86\_64)
 
 Download the `.AppImage` from the [Releases](https://github.com/pdomain/pdomain-ocr-simple-gui/releases) page.
-Only releases v0.3.5 through v0.4.0 carry it; v0.5.0 does not.
+Releases v0.3.5 through v0.4.0 carry this asset.
 
 Browsers download files without the executable bit set — this is standard Linux
 behavior, not specific to this app. You must mark the file executable once before
@@ -150,10 +151,11 @@ itself. It also holds old copies of common packages, and the install fails.
 pdomain-ocr-simple-gui
 ```
 
-The app starts the local web server and opens `http://127.0.0.1:12080` in your
-default browser automatically. If port 12080 is taken, it uses the next free
-port and prints the URL. Drop a folder of images, pick an OCR engine,
-and run. Output `.txt` files appear in the directory you choose.
+The app starts a local server and opens the bound address in your default
+browser. It tries the explicit `--port` value first if supplied, then
+`PD_OCR_SIMPLE_GUI_PORT`, then 12080. If the selected port is busy, the app
+binds the next free port and prints the URL. Drop a folder of images, pick an
+OCR engine, and run. Output `.txt` files appear in the directory you choose.
 
 To suppress the browser auto-open (headless servers, CI, docker):
 
