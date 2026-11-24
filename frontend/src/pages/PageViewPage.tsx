@@ -8,6 +8,7 @@ import {
   KeyCap,
 } from "@pdomain/pdomain-ui/primitives";
 import { formatShortcut } from "@pdomain/pdomain-ui/hooks";
+import { pageImageUrl } from "../api/pageEditorApi";
 import { usePageEditor } from "../api/usePageEditor";
 import { JOB_DOWNLOAD_OPTIONS, jobDownloadUrl } from "../lib/jobDownloads";
 import { APP_TEST_IDS } from "../lib/testids";
@@ -84,7 +85,7 @@ function PageEditor({ id, pageIdx }: { id: string; pageIdx: number }) {
     navigate(`/jobs/${id}/pages/${newIdx}`);
   }
 
-  const imageSrc = `/api/pages/${id}/${pageIdx}/image`;
+  const imageSrc = pageImageUrl(id, pageIdx);
   const pageWidth = pageData?.width ?? 800;
   const pageHeight = pageData?.height ?? 1200;
 

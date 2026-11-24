@@ -130,7 +130,8 @@ key public surface (types, functions, hooks). Derived from current source.
 |------|---------------|-------------|
 | `api/apiFetch.ts` | Shared fetch wrapper: reads `localStorage["pdomain.apiToken"]` and attaches `Authorization: Bearer` when set | `apiFetch()` |
 | `api/useOcrJob.ts` | Polls job status through pdomain-ui `useLongJob`. Restarts polling on an accepted rerun and keeps late responses from updating a different job view. | `useOcrJob()`, `OcrJobData`, `UseOcrJobResult`, `JobFetchError` |
-| `api/usePageEditor.ts` | Loads page data and word boxes by project and page. Owns the draft, save, and rerun. | `usePageEditor()` |
+| `api/usePageEditor.ts` | Owns the editor draft, page queries, and cache updates after saves and reruns | `usePageEditor()` |
+| `api/pageEditorApi.ts` | Builds page and image URLs, reads API responses, and sends text edits and reruns | `readPage()`, `readPageJob()`, `readPageWords()`, `pageImageUrl()`, `savePageText()`, `rerunPage()` |
 | `api/modelDownload.ts` | Shares model status across the app shell, home, and progress screen. Publishes the start response before polling resumes. | `modelDownloadQuery`, `useModelDownloadStatus()`, `useStartModelDownload()` |
 | `api/config.ts` | Single fetch+parse site for `GET /api/config`, consumed by `ConfigContext` and `jobCreationMachine` | `fetchRuntimeConfig()`, `RuntimeConfig`, `OcrEngineConfig` |
 

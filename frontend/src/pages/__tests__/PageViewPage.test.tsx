@@ -1307,9 +1307,15 @@ describe("PageViewPage — word overlay wiring", () => {
     vi.clearAllMocks();
   });
 
-  it("passes fetched words to PageImageCanvas", async () => {
+  it("passes valid word boxes to the canvas and skips malformed records", async () => {
     const words = [
+      { text: "Missing geometry", confidence: 0.9 },
       { text: "Hi", bbox: { x: 0, y: 0, w: 0.1, h: 0.08 }, confidence: 0.9 },
+      {
+        text: "Invalid width",
+        bbox: { x: 0, y: 0, w: "wide", h: 0.08 },
+        confidence: 0.9,
+      },
     ];
 
     stubFetchWithWords(words);
