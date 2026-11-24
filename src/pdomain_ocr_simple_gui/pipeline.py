@@ -474,16 +474,9 @@ async def run_project(
             )
 
             # Bound the dispatcher wait so a hung engine fails the chunk
-            # instead of wedging the job in "running" forever and leaking a
-            # semaphore slot. Limitation: asyncio.wait_for cancels the
-            # awaiting coroutine here, but run_ocr_batch's actual OCR work
-            # runs in a pdomain-ops LocalStageDispatcher executor thread,
-            # which keeps running after cancellation and can still mutate
-            # the dispatcher's lock-free module-level _predictor_cache from
-            # that detached thread while a later chunk/job runs. This turns
-            # a permanent wedge into a bounded failure; it does not stop the
-            # leaked thread. Tracked separately: ocr-container-meta#397
-            # (predictor-cache lock).
+            # and releases the job's semaphore slot. The executor thread
+            # can continue after the timeout. pdomain-ops serializes builds
+            # for the same predictor cache key (ocr-container-meta#397).
             timeout_s = batch_timeout_s()
             try:
                 page_dicts: list[dict[str, object]] = await asyncio.wait_for(

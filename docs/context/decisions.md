@@ -137,7 +137,7 @@ Kind: context
 - **Rationale:** The issue's bar was a cancel that interrupts the running
   dispatcher call. `LocalStageDispatcher` runs each OCR batch in a
   `ThreadPoolExecutor` work item, which `concurrent.futures` cannot cancel once
-  it runs (ocr-container-meta#397). A chunk-boundary cancel would still finish
+  it runs. A chunk-boundary cancel would still finish
   the in-flight batch, and it would need new backend plumbing, race-safe status
   writes, and a new UI button. Removing a transition that never fired changes
   no runtime behavior.
@@ -146,8 +146,8 @@ Kind: context
   (`test_cancel_is_not_a_valid_lifecycle_event`,
   `test_narrow_job_state_rejects_cancelled`); `frontend/src/api/useOcrJob.ts`;
   `docs/architecture/runtime-flows.md` "State machine reference".
-- **Remaining work:** none. Re-adding cancel needs a new decision and, first,
-  the upstream executor fix in ocr-container-meta#397.
+- **Remaining work:** none. Interrupting a running batch would need a new
+  decision and support from the upstream executor.
 
 ### 2026-11-07 Retired: Deferred follow-ups plan (2026-07-21)
 

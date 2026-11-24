@@ -69,9 +69,11 @@ weights, and the `tesseract` binary on the release machine. If any is missing,
 the preflight fails. Plain `just ci` still skips the real-OCR test and prints
 a note saying so. The smoke test still records a failed job as `xfail`.
 
-The dispatcher timeout bounds a hung OCR await but does not stop the underlying
-executor thread, which can still race the shared predictor cache in pdomain-ops
-([ocr-container-meta#397](https://github.com/ConcaveTrillion/ocr-container-meta/issues/397)).
+The dispatcher timeout bounds the OCR wait. The executor thread can still
+finish in the background. The pinned `pdomain-ops` 0.12.8 release includes
+the fix that serializes predictor builds for the same cache key.
+[Upstream fix](https://github.com/pdomain/pdomain-ops/commit/04fa5db).
+
 Nothing runs on GitHub automatically since `0bb3a4a` (2026-09-13, owner
 request). The only workflows, `.github/workflows/macos-install.yml` and
 `windows-install.yml`, run when `just mac-test` or `just win-test` starts them. `AI=1 just ci` run locally is the gate, and releases run from

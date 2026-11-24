@@ -55,10 +55,6 @@ from the [issues index](../issues/README.md). This map does not copy them.
 
   Owner: a future hosted-product maintainer. Start only after a consumer and threat model are approved.
 
-## Blocked, waiting on another repo
-
-- **Predictor-cache lock. Blocked in `pdomain-ops`. [ocr-container-meta#397](https://github.com/ConcaveTrillion/ocr-container-meta/issues/397).** Bounded dispatcher timeouts cancel the awaiter but not the executor thread. That thread can still race `_predictor_cache` in `pdomain-ops`. Do not patch the cache in this app.
-
 ## Rejected directions
 
 - Do not describe authentication or mode selection as wholly unbuilt. Token auth and local/managed branching already ship in `auth.py`, `runtime/mode.py`, route guards, and their tests.

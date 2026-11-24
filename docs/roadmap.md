@@ -105,13 +105,7 @@ shared UI stay upstream. That boundary is
 
 These already have a home:
 
-- The predictor-cache lock belongs in `pdomain-ops`. A batch timeout cancels
-  the waiting task and does not stop the executor thread. A timed-out batch
-  can still race `_predictor_cache`.
-  [ocr-container-meta#397](https://github.com/ConcaveTrillion/ocr-container-meta/issues/397).
-  Do not patch that cache in this app.
-
-  The desktop Quit dialog can stop OCR jobs between batches. Interrupting a
+- The desktop Quit dialog can stop OCR jobs between batches. Interrupting a
   batch already running would still require an executor change and a product
   decision. See [decisions](context/decisions.md).
 - A richer job catalogue belongs in `@pdomain/pdomain-ui` if the shared jobs

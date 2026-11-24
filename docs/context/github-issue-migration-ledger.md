@@ -103,9 +103,11 @@ roadmap that the issues were closed without implementation.
 - **#13** is residual style debt (divider banners reappeared or were never
   fully cleared in `tests/e2e/`). Tracked on the [roadmap](../roadmap.md);
   not worth a full issue report.
-- **#10** fixed event-loop blocking for the await path; the detached
-  executor-thread / `_predictor_cache` race is tracked as
-  [ocr-container-meta#397](https://github.com/ConcaveTrillion/ocr-container-meta/issues/397).
+- **#10** bounded the OCR wait. The executor thread can still finish in the
+  background. The predictor-cache race tracked in
+  [ocr-container-meta#397](https://github.com/ConcaveTrillion/ocr-container-meta/issues/397)
+  was fixed in [pdomain-ops](https://github.com/pdomain/pdomain-ops/commit/04fa5db)
+  and the GUI pins a release that includes it.
 - **#38** uses `isinstance(OcrBatchRequest)` for production-shaped requests;
   `getattr` remains only for untyped test stubs.
 - Deferred product work that was **never** in this 37-issue set (download
