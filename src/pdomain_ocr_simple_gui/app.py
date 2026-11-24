@@ -268,7 +268,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         _dispatcher = None
 
 
-_FRONTEND_DIR = Path(__file__).parent / "frontend"
+# uv symlink installs link the module and frontend files to the same wheel cache.
+_FRONTEND_DIR = Path(__file__).resolve().parent / "frontend"
 _ALLOWED_SELF_ICON_SIZES = {16, 24, 32, 48, 64, 128, 256}
 
 

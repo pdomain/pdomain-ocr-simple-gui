@@ -1,7 +1,52 @@
 """Contract tests: GET / and SPA paths serve the frontend index.html."""
 
+from __future__ import annotations
+
+import shutil
+from importlib.util import module_from_spec, spec_from_file_location
+from typing import TYPE_CHECKING
+
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+def test_frontend_assets_from_a_symlinked_install(tmp_path: Path) -> None:
+    from pdomain_ocr_simple_gui import app as app_module
+
+    package = tmp_path / "cache" / "package"
+    assets = package / "frontend" / "assets"
+    assets.mkdir(parents=True)
+    _ = (assets.parent / "index.html").write_text("<!doctype html>", encoding="utf-8")
+    _ = (assets / "app.js").write_text("export {};", encoding="utf-8")
+    external = tmp_path / "external.txt"
+    _ = external.write_text("outside frontend", encoding="utf-8")
+    _ = shutil.copyfile(app_module.__file__, package / "app.py")
+
+    installed = tmp_path / "installed"
+    installed_assets = installed / "frontend" / "assets"
+    installed_assets.mkdir(parents=True)
+    try:
+        (installed / "app.py").symlink_to(package / "app.py")
+        (installed_assets.parent / "index.html").symlink_to(assets.parent / "index.html")
+        (installed_assets / "app.js").symlink_to(assets / "app.js")
+        (assets / "external.txt").symlink_to(external)
+    except OSError as exc:
+        pytest.skip(f"File symlinks unavailable: {exc}")
+
+    spec = spec_from_file_location("test_symlinked_ocr_app", installed / "app.py")
+    assert spec is not None and spec.loader is not None
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    application: object = getattr(module, "app", None)
+    assert isinstance(application, FastAPI)
+    client = TestClient(application)
+    assert client.get("/").status_code == 200
+    assert client.get("/assets/app.js").text == "export {};"
+    assert client.get("/assets/external.txt").status_code == 404
 
 
 @pytest.fixture

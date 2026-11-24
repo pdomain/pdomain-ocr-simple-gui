@@ -2,7 +2,7 @@
 Status: active
 Owner: CT
 Created: 2026-11-15
-Last verified: 2026-11-15
+Last verified: 2026-11-24
 Kind: plan
 ---
 
@@ -109,7 +109,11 @@ lease. Settings shows effective roots and explicit overrides; provider cache cha
 
 - [x] Test mounting/reconnecting sessions, multiple tabs and Quit with active work.
 - [x] Add session transport, Quit, reopen/recovery, app-data/cache controls and migration status.
-- [ ] Validate browser-installed app handling where available and unsupported installation prompts; native launch/focus fallback and frontend gates have passed.
+- [x] Install through the Chromium 155 browser menu on Linux and verify that
+  the standalone window renders Home. This passed in an isolated browser profile.
+- [x] Verify the browser-tab fallback when installation is unavailable.
+  Chromium 155 private mode omitted the install control and accepted a source
+  path on Home.
 
 Full CI passed frontend lint, types and all 252 tests. A separate focus regression verifies that a
 visible background page acknowledges a show request only after it has focus. The backend retains

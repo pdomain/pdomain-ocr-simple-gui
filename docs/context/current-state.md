@@ -2,7 +2,7 @@
 Status: active
 Owner: CT
 Created: 2026-07-14
-Last verified: 2026-11-15
+Last verified: 2026-11-24
 Kind: context
 ---
 
@@ -18,47 +18,34 @@ Kind: context
 
 ## What matters now
 
-All application milestones are shipped. The current product is the FastAPI and
-React OCR application described in
-[the architecture overview](../architecture/00-overview.md).
-The supported install path is browser-based; the removed desktop extra and Qt
-launch mode are not current product behavior.
+The current product is a FastAPI and React OCR application. The desktop
+launcher opens the web interface in a browser. Qt launch mode was removed.
+See the [architecture overview](../architecture/00-overview.md).
 
-v0.5.0 (2026-11-06) adds a PP-DocLayout-Plus-L layout pass before
-`Page.reorganize_page`; see
-[runtime flows](../architecture/runtime-flows.md). The 2026-07-21 deferred
-follow-ups and former GitHub #26 are shipped and retired; tombstones are in
-[decisions](decisions.md).
+The local desktop integration includes the OCR and GUI refactors, app-owned
+storage, native lifecycle controls, and desktop updates. It requires
+pdomain-ops 0.12.8 for the component registry and model revision APIs.
 
 ## Released version
 
-0.5.4 is the current release. Tag `v0.5.4` is commit `b4938cd`. It is
-published as a GitHub Release and on the live pdomain pip index, with wheel
-SHA256 `70592c71360bbd6c7358b51eaa0cc2af2b971642db0c6020a4a2d8943291cde6`.
-It carries the download fixes and the real-OCR release gate from the 0.5.3
-release review.
+[v0.5.7](https://github.com/pdomain/pdomain-ocr-simple-gui/releases/tag/v0.5.7)
+at `a03e93a` is the latest public release as of 2026-11-24. Its wheel and
+source archive are available from the
+[pdomain pip index](https://pdomain.github.io/pdomain-index-pip/simple/pdomain-ocr-simple-gui/).
+The desktop integration and subsequent refactors are development builds.
 
-## In-flight work
+## Desktop acceptance
 
-Branch `fix/windows-installer` adds a self-contained Windows PowerShell installer
-and installs the matching CUDA build of PyTorch. It does not install CuPy.
-When `nvidia-smi` cannot report a CUDA version, the installer prints the NVIDIA
-driver steps and a link to the GPU setup guide. Linux and Windows install
-windows have a GPU setup guide button. The macOS confirm dialog has GPU guide.
-The Windows workflow runs the installer before Edge acceptance. These changes are merged into local `master`
-but are not part of release 0.5.7; use the local script from `master` for testing.
+The [desktop installation plan](../plans/2026-11-15-one-click-desktop.md)
+records native Windows and Linux installation, CPU OCR, and uninstall proofs.
+On 2026-11-24, Chromium 155 on Linux installed the web app from its menu
+and opened Home in a standalone window in an isolated profile. Home
+also accepted source input in a private window without an install control.
 
-Local `master` after `v0.5.4` holds unreleased Windows and layout fixes; see
-the [changelog](../../CHANGELOG.md). They came from running 0.5.4 on Windows
-11 as a standard user, recorded in the
-[Windows proof](../research/2026-11-13-windows-gui-proof.md). 0.5.4 cannot open
-any job on Windows, so these fixes matter for Windows users.
-
-The suite settings routes need pdomain-ops 0.12.5 to mount on Windows, and the
-app now requires that version. With pdomain-ops 0.12.4, OCR, editing and
-downloads worked on Windows but the settings panel could not load preferences.
-
-Product work remains on the [roadmap](../roadmap.md).
+Native macOS installer acceptance remains open. The
+[desktop update plan](../plans/2026-11-20-desktop-updates.md) records a Linux
+installed-wheel upgrade and rollback. Windows and macOS upgrade and rollback
+still need native runs.
 
 ## Open product residue
 
@@ -97,17 +84,13 @@ request). The only workflows, `.github/workflows/macos-install.yml` and
 
 ## Current gate and architecture verification
 
-Commits `6889d3f` and `996bc7e` installed the Just task runner and removed its
-Make shim. The current gate, locked frontend install, test isolation, and SPA
-artifact boundaries are described in
-[quality gates and distribution](../architecture/quality-gates.md). Both final
-normal and AI CI runs passed on the removal bytes before `996bc7e`: 647 Python
-tests, one smoke test, four packaging tests, 234 frontend tests, and 124 fast
-browser tests. This is prior verification, not a claim that a release ran.
+On 2026-11-24, the desktop integration asset fix passed `just ci-slow`,
+including 1,214 backend tests, 280 frontend tests, 134 browser tests, and one
+real OCR acceptance test. The wheel loads frontend assets when installed
+with uv copy or symlink mode. Static assets still have to resolve inside
+the packaged frontend directory.
 
-The current architecture reflects the 0.13.0 UI lock and the extracted settings,
-preferences, and configuration-hook modules. The closed November handoffs have
-been replaced by those durable references and their retirement receipts. The
-[issue ledger](github-issue-migration-ledger.md) retains dated evidence; its
-new reconciliation distinguishes remaining indented test banners from the
-otherwise closed issue set.
+The [quality gates and distribution](../architecture/quality-gates.md) page
+describes the locked frontend install, test isolation, and SPA packaging.
+The [issue ledger](github-issue-migration-ledger.md) retains dated evidence
+for the completed issues and distinguishes the remaining style cleanup.

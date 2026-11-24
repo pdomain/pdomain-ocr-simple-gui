@@ -2,7 +2,7 @@
 Status: active
 Owner: CT
 Created: 2026-07-17
-Last verified: 2026-11-13
+Last verified: 2026-11-24
 Kind: plan
 ---
 
@@ -47,6 +47,15 @@ This roadmap does not restate that design.
 - Treat caller-controlled paths and IDs as untrusted.
 - Run `AI=1 just ci` before committing.
 - Work that belongs in another repo is listed below, and it is not a task for this app.
+
+## Desktop release acceptance
+
+Graphical Windows and Linux installers have native acceptance evidence.
+The macOS installer bundle and its acceptance workflow are implemented.
+The remaining checks are native macOS install and uninstall and actual
+Windows and macOS upgrade and rollback runs.
+See the [desktop installation plan](plans/2026-11-15-one-click-desktop.md)
+and [desktop update plan](plans/2026-11-20-desktop-updates.md).
 
 ## Remaining style maintenance
 
@@ -97,8 +106,8 @@ These already have a home:
   decision. See [decisions](context/decisions.md).
 - A richer job catalogue belongs in `@pdomain/pdomain-ui` if the shared jobs
   dock is not enough. The dock already lists, opens, and deletes jobs. This
-  app records recent projects when a job is created. Page count, engine, and
-  last-opened metadata are not built.
+  app records page count, engine, and a last-opened timestamp when it creates
+  a job. It shows that snapshot in the home page's recent projects table.
 - Language profiles and engine capability belong in `pdomain-book-tools`
   and `pdomain-ops`. This app only maps `en` to Tesseract `eng`.
 
@@ -136,11 +145,9 @@ Do not start a new repo for any of these until its own condition is true:
   output paths. It does not ship hosted persistence, accounts, or a
   production deployment contract. A new service repo waits for an approved
   consumer and an approved threat model.
-- **Windows and macOS installers.** The supported install is Linux, then the
-  browser. Shortcut helpers report that the other platforms are unsupported.
-  The Linux wheel, `install.sh`, and `uninstall.sh` stay here, with their
-  own tests. A shared installer repo waits until a second app needs the
-  same native installer.
+- **A shared installer repo.** The app's Windows, macOS, and Linux installer
+  sources and tests live here. A shared installer repo waits until a second
+  app needs the same native installer.
 - **A shared behavior-coverage package.** This repo and
   `pdomain-ocr-labeler-spa` each carry `scripts/behavior_coverage.py`.
   Leave the two copies until a third app needs the same gate. If the
@@ -160,9 +167,8 @@ The constraints are in the [intent map](context/intent-map.md).
   carries the engine text, the word boxes, and any saved edit side by side.
   [Design stub](specs/2026-05-29-download-model.md). The steps that ship
   today are in [runtime flows](architecture/runtime-flows.md).
-- Multilingual OCR profiles, the richer catalogue, hosted deployment, and
-  Windows or macOS packaging. Where each one belongs, if it is ever built,
-  is in the section above.
+- Multilingual OCR profiles, the richer catalogue, and hosted deployment.
+  Their prospective owners are listed above.
 
 ## Where shipped work is recorded
 
