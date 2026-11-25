@@ -212,6 +212,11 @@ function Remove-CheckedDesktopPaths {
         if ([string]::IsNullOrWhiteSpace($Path)) { throw 'Refusing an empty deletion path.' }
         Assert-SafeDesktopRemovalTarget -Path $Path -InstallRoot $InstallRoot
         if (-not (Test-Path -LiteralPath $Path)) { continue }
+        if (Test-DesktopInsidePath -Child $Path -Parents $Protected) {
+            Write-Output "Kept because it is inside a shared OCR model cache: $Path"
+            $Kept.Add($Path)
+            continue
+        }
         try {
             $Entries = Get-PlainRemovalEntries -Root $Path -Protected $Protected
         } catch {

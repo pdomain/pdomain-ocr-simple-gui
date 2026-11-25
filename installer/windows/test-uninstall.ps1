@@ -2,6 +2,8 @@ $ErrorActionPreference = 'Stop'
 $Repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 . (Join-Path $Repo 'uninstall.ps1')
 function Invoke-VcRuntimeUninstall { }
+# This fixture uses text files in place of Python. test-model-cleanup.ps1 exercises registry selection with real Python.
+function Get-DesktopModelRemovalSelection { }
 $Scratch = Join-Path ([IO.Path]::GetTempPath()) ('pdomain-uninstall-test-' + [Guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $Scratch
 Set-Content -LiteralPath (Join-Path $Scratch '.nobackup') -Value ''
@@ -391,6 +393,21 @@ try {
     }
     if (($Resumed | Out-String) -notlike '*were deleted*') { throw 'Retry did not finish the remaining data deletion.' }
     Reset-RemovalFixture
+    $SharedCache = Join-Path $Scratch 'shared-cache'
+    $ProtectedData = Join-Path $SharedCache 'gui-config'
+    $SeparateData = Join-Path $Scratch 'gui-output'
+    $null = New-Item -ItemType Directory -Force -Path $ProtectedData, $SeparateData
+    $ProtectedFile = Join-Path $ProtectedData 'preferences.json'
+    Set-Content -LiteralPath $ProtectedFile -Value 'keep'
+    Set-Content -LiteralPath (Join-Path $SeparateData 'page.txt') -Value 'delete'
+    $Kept = New-Object System.Collections.Generic.List[string]
+    $Deleted = New-Object System.Collections.Generic.List[string]
+    $ParentMessages = Remove-CheckedDesktopPaths -Paths @($ProtectedData, $SeparateData) -InstallRoot $InstallRoot -Protected @($SharedCache) -Kept $Kept -Deleted $Deleted | Out-String
+    if ((Get-Content -LiteralPath $ProtectedFile -Raw).Trim() -cne 'keep' -or (Test-Path -LiteralPath $SeparateData) -or
+        $Kept.Count -ne 1 -or $Kept[0] -cne $ProtectedData -or $Deleted.Count -ne 1 -or $Deleted[0] -cne $SeparateData -or
+        $ParentMessages -notlike '*Kept because it is inside a shared OCR model cache:*') {
+        throw 'Data inside a protected cache must be kept while separately owned data is removed.'
+    }
     $NestedData = Join-Path $Scratch 'nested-app-data'
     $NestedModels = Join-Path $NestedData 'ocr-models'
     $null = New-Item -ItemType Directory -Force -Path $NestedModels
