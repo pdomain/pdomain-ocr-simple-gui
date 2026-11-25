@@ -616,7 +616,12 @@ internal sealed class SetupForm : Form
             {
                 string escaped = exe.Replace("'", "''");
                 string cleanup = "Wait-Process -Id " + Process.GetCurrentProcess().Id + " -ErrorAction SilentlyContinue; Remove-Item -LiteralPath '" + escaped + "' -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath '" + Program.InstallRoot.Replace("'", "''") + "' -ErrorAction SilentlyContinue";
-                Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe"), "-NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(cleanup))) { UseShellExecute = false, CreateNoWindow = true });
+                var cleanupInfo = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
+                    "-NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(cleanup)))
+                {
+                    UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Environment.SystemDirectory
+                };
+                Process.Start(cleanupInfo);
             }
         }
     }
