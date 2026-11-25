@@ -8,7 +8,10 @@ foreach ($Contract in @(
     'Also remove the shared pdomain suite. No other pdomain apps are installed.',
     'Prune python library cache (uv) - next install will take longer', 'virtual-env', 'tool-install'
     'Text = "Remove the Microsoft Visual C++ Redistributable (x64)", Checked = false',
-    'if (!removeVcRuntime.Checked) arguments += " -KeepVcRuntime";'
+    'deleteVcRuntime = removeVcRuntime.Enabled && removeVcRuntime.Checked;'
+    'if (deleteVcRuntime) arguments += " -RemoveVcRuntime";'
+    '-PrepareVcRuntime', 'Install Visual C++ Runtime', 'runtime-restart-required', 'vc-runtime-eligible',
+    'Pre-download DocTR OCR and page layout model files',
     '-DependencyStatus', '-SkipModels', '-RemoveUv', '-RemoveUvPython', '-RemoveUvCache',
     'Already installed', 'Installed by OCR Simple GUI', 'Already present before setup', 'Origin unknown',
     'Python for OCR Simple GUI (uv downloads it if needed)',
@@ -26,7 +29,7 @@ foreach ($Contract in @('pythonw.exe', 'pdomain-ocr-simple-gui-desktop.exe', 'in
     if (-not $Integration.Contains($Contract)) { throw "Missing integration contract: $Contract" }
 }
 $DesktopInstall = Get-Content (Join-Path $PSScriptRoot 'install-desktop.ps1') -Raw
-foreach ($Contract in @('[switch]$DependencyStatus', '[switch]$SkipModels', '-Dependencies $Dependencies')) {
+foreach ($Contract in @('[switch]$DependencyStatus', '[switch]$PrepareVcRuntime', '[switch]$SkipModels', '-Dependencies $Dependencies')) {
     if (-not $DesktopInstall.Contains($Contract)) { throw "Missing desktop install contract: $Contract" }
 }
 if (-not $Source.Contains('Automatically check for updates') -or
@@ -45,7 +48,7 @@ if ($ToolInstall -lt 0 -or $RuntimeCheck -lt 0 -or $ToolInstall -gt $RuntimeChec
 }
 $Removal = Get-Content (Join-Path $Root 'uninstall.ps1') -Raw
 foreach ($Contract in @(
-    'RemoveData', 'RemoveModels', 'RemoveSuite', 'PruneCache', 'KeepVcRuntime', 'SuiteStatus', '--suite-status', '--keep-suite',
+    'RemoveData', 'RemoveModels', 'RemoveSuite', 'PruneCache', 'RemoveVcRuntime', 'SuiteStatus', '--suite-status', '--keep-suite',
     '[switch]$RemoveUv', '[switch]$RemoveUvPython', '[switch]$RemoveUvCache',
     'uv cache prune', 'pyvenv.cfg', 'uv-receipt.toml', 'virtual-env', 'tool-install',
     'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\pdomain-ocr-simple-gui',

@@ -1,6 +1,7 @@
 param(
     [string]$BootstrapperPath,
     [switch]$DependencyStatus,
+    [switch]$PrepareVcRuntime,
     [switch]$SkipModels,
     [ValidateSet('enabled', 'disabled')][string]$AutomaticUpdateChecks
 )
@@ -203,17 +204,21 @@ function Get-DesktopBasePython {
 
 $InstallScript = Join-Path $PSScriptRoot 'install.ps1'
 . $InstallScript -DependencyFunctionsOnly
+. (Join-Path $PSScriptRoot 'runtime-registration.ps1')
 $PythonRequest = Get-InstallPythonRequest
 $ExistingToolDir = Get-DesktopToolDirectory
 $RuntimeWasPresent = Get-DesktopRuntimePresence
+$RuntimeState = Get-DesktopRuntimeState
+$RuntimeMinimum = Get-DesktopRuntimeMinimum -State $RuntimeState -ToolDir $ExistingToolDir
+if ($PrepareVcRuntime) {
+    Write-Host 'PD_OCR_SETUP_STEP: Visual C++ runtime'
+    exit (Initialize-DesktopRuntime -Directory $PSScriptRoot -Minimum $RuntimeMinimum -State $RuntimeState)
+}
 if ($DependencyStatus) {
     $Uv = if (Get-Command uv -CommandType Application -ErrorAction SilentlyContinue) { 'present' } else { 'required' }
     $Runtime = if (-not $RuntimeWasPresent) { 'required' } else { 'present' }
-    if ($RuntimeWasPresent) {
-        $Floor = if ($ExistingToolDir) { (Get-MsvcToolsetFloor -EnvironmentPath $ExistingToolDir).Version } else { $null }
-        if (-not (Get-VcRuntimeStatus -Minimum $Floor).Adequate) { $Runtime = 'update' }
-        elseif (-not $Floor) { $Runtime = 'present-unverified' }
-    }
+    if (Test-DesktopRuntimeRestartPending $RuntimeState) { $Runtime = 'runtime-restart-required' }
+    elseif ($RuntimeWasPresent -and -not (Get-VcRuntimeStatus -Minimum $RuntimeMinimum).Adequate) { $Runtime = 'update' }
     $Model = if ($ExistingToolDir) { Invoke-DesktopModelOperation -ToolDir $ExistingToolDir } else { $null }
     $Models = if ($Model) {
         if ($Model.cached) { 'present' } else { 'missing' }
@@ -228,7 +233,10 @@ if ($DependencyStatus) {
 }
 
 if (-not $BootstrapperPath) { throw 'BootstrapperPath is required for installation.' }
-$RuntimeIdentityBefore = Get-DesktopRuntimeIdentity
+if (Test-DesktopRuntimeRestartPending $RuntimeState) { throw 'Restart Windows before installing OCR Simple GUI.' }
+if (-not (Get-VcRuntimeStatus -Minimum $RuntimeMinimum).Adequate) {
+    throw 'Install the Visual C++ runtime using the setup window before installing OCR Simple GUI.'
+}
 $Root = Join-Path $env:LOCALAPPDATA 'Programs/pdomain-ocr-simple-gui'
 $Manifest = Join-Path $Root 'install-manifest.json'
 $Previous = $null
@@ -245,7 +253,7 @@ if (Test-Path -LiteralPath $Manifest -PathType Leaf) {
 $UvBefore = Get-Command uv -CommandType Application -ErrorAction SilentlyContinue
 $CacheBefore = Get-DesktopUvCachePath
 $CacheExisted = $CacheBefore -and (Test-Path -LiteralPath $CacheBefore -PathType Container)
-$DesktopDependencyRun = @{ UvInstalled = $false; RuntimeInstalled = $false; RuntimeCancelled = $false; PythonBefore = $null }
+$DesktopDependencyRun = @{ UvInstalled = $false; RuntimeInstalled = $false; RuntimeCancelled = $false; PythonBefore = $null; NativeRuntime = $true }
 $BundledWheel = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.whl' -File)
 if ($BundledWheel.Count -gt 1) { throw 'Setup contains multiple wheels.' }
 if ($BundledWheel.Count -eq 1) { $env:PD_SIMPLE_GUI_INSTALL_WHEEL = $BundledWheel[0].FullName }
@@ -254,6 +262,17 @@ if ($DesktopDependencyRun.RuntimeCancelled) { exit 1602 }
 
 $UvAfter = Get-Command uv -CommandType Application -ErrorAction SilentlyContinue
 $ToolDir = Get-DesktopToolDirectory
+$InstalledRuntime = $false
+$RuntimePackages = @(Get-DesktopRuntimePackage)
+if ($RuntimePackages.Count -eq 1 -and $RuntimePackages[0].UninstallPath) {
+    $InstalledRuntime = $RuntimeState.Created -and $RuntimeState.Created -ceq (Get-DesktopRuntimeFingerprint $RuntimePackages[0])
+    try {
+        if ((Register-DesktopRuntimeUse -ToolDir $ToolDir -Package $RuntimePackages[0] -InstalledHere:$InstalledRuntime) -and $InstalledRuntime) {
+            $RuntimeState.Remove('Created')
+            Save-DesktopRuntimeState -State $RuntimeState
+        }
+    } catch { Write-Warning 'Setup could not record use of the Microsoft runtime.' }
+}
 $PythonAfter = Get-DesktopBasePython -ToolDir $ToolDir
 $CacheAfter = Get-DesktopUvCachePath
 $ManagedPythonRoot = (& uv python dir | Out-String).Trim()
@@ -269,13 +288,11 @@ $Identities = @{
     vc_runtime = Get-DesktopRuntimeIdentity
     uv_cache = if ($CacheAfter -and (Test-Path -LiteralPath $CacheAfter -PathType Container)) { $CacheAfter } else { $null }
 }
-$RuntimeChanged = $RuntimeIdentityBefore -cne $Identities.vc_runtime
-$PreviousRuntimeIdentity = if ($RuntimeWasPresent -and $DesktopDependencyRun.RuntimeInstalled) { $null } else { $Previous.dependency_identities.vc_runtime }
 $PythonExisted = $DesktopDependencyRun.PythonBefore.State -eq 'present' -and $DesktopDependencyRun.PythonBefore.Path -eq $PythonAfter
 $Dependencies = @{
     uv = Get-DependencyOrigin -PreviousOrigin $Previous.dependencies.uv -PreviousIdentity $Previous.dependency_identities.uv -Identity $Identities.uv -Installed:$DesktopDependencyRun.UvInstalled -Existed:([bool]$UvBefore)
     python = Get-DependencyOrigin -PreviousOrigin $Previous.dependencies.python -PreviousIdentity $Previous.dependency_identities.python -Identity $Identities.python -Installed:($ManagedPython -and $DesktopDependencyRun.PythonBefore.State -eq 'required') -Existed:$PythonExisted
-    vc_runtime = Get-DependencyOrigin -PreviousOrigin $Previous.dependencies.vc_runtime -PreviousIdentity $PreviousRuntimeIdentity -Identity $Identities.vc_runtime -Installed:($DesktopDependencyRun.RuntimeInstalled -and $RuntimeChanged) -Existed:$RuntimeWasPresent
+    vc_runtime = Get-DependencyOrigin -PreviousOrigin $Previous.dependencies.vc_runtime -PreviousIdentity $Previous.dependency_identities.vc_runtime -Identity $Identities.vc_runtime -Installed:$InstalledRuntime -Existed:($RuntimeWasPresent -and -not $InstalledRuntime)
     uv_cache = Get-DependencyOrigin -PreviousOrigin $Previous.dependencies.uv_cache -PreviousIdentity $Previous.dependency_identities.uv_cache -Identity $Identities.uv_cache -Installed:($CacheBefore -and -not $CacheExisted -and $CacheBefore -eq $Identities.uv_cache) -Existed:($CacheExisted -and $CacheBefore -eq $Identities.uv_cache)
     models = 'unknown'
 }

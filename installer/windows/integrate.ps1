@@ -19,7 +19,9 @@ $Menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'OCR Simple GUI'
 $null = New-Item -ItemType Directory -Force -Path $Root, $Menu
 $Exe = Join-Path $Root 'OCR-Simple-GUI.exe'
 Copy-Item -LiteralPath $BootstrapperPath -Destination $Exe -Force
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'uninstall.ps1') -Destination (Join-Path $Root 'uninstall.ps1') -Force
+foreach ($Name in @('uninstall.ps1', 'runtime-registration.ps1')) {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $Name) -Destination (Join-Path $Root $Name) -Force
+}
 $Launch = Join-Path $Root 'launch.json'
 @{ desktop_executable = $Desktop; pythonw = $Pythonw } | ConvertTo-Json | Set-Content -LiteralPath $Launch -Encoding UTF8
 $Shortcuts = @((Join-Path $Menu 'OCR Simple GUI.lnk'), (Join-Path $Menu 'Uninstall OCR Simple GUI.lnk'))
@@ -37,7 +39,7 @@ $Manifest = Join-Path $Root 'install-manifest.json'
 $Metadata = @{
     schema_version = 1; app_id = 'pdomain-ocr-simple-gui'; install_root = $Root
     tool_dir = $ToolDir; tool_bin = $ToolBin; desktop_executable = $Desktop; pythonw = $Pythonw
-    owned_files = @($Exe, (Join-Path $Root 'uninstall.ps1'), $Launch, $Manifest)
+    owned_files = @($Exe, (Join-Path $Root 'uninstall.ps1'), (Join-Path $Root 'runtime-registration.ps1'), $Launch, $Manifest)
     shortcut_paths = $Shortcuts
 }
 if ($Dependencies) {

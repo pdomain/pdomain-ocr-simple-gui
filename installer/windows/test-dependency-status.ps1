@@ -17,7 +17,9 @@ try {
     Remove-Item Env:PD_OCR_SIMPLE_GUI_CONFIG_ROOT, Env:PD_OCR_SIMPLE_GUI_DATA_ROOT -ErrorAction SilentlyContinue
     $env:UV_TOOL_DIR, $env:HF_HUB_CACHE | ForEach-Object { New-Item -ItemType Directory -Path $_ | Out-Null }
     Copy-Item -LiteralPath (Join-Path $Repository 'install.ps1') -Destination $Scratch
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install-desktop.ps1') -Destination $Scratch
+    foreach ($Name in @('install-desktop.ps1', 'runtime-registration.ps1')) {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot $Name) -Destination $Scratch
+    }
 
     $Functions = Get-Content -LiteralPath (Join-Path $Scratch 'install-desktop.ps1') -Raw
     $Ast = [System.Management.Automation.Language.Parser]::ParseInput($Functions, [ref]$null, [ref]$null)
@@ -53,7 +55,7 @@ try {
     if ($Present.models -ne 'present') { throw "Complete model cache reported as $($Present.models)." }
     if ($Present.uv -notin @('present', 'required') -or
         $Present.python -notin @('present', 'required', 'unknown') -or
-        $Present.vc_runtime -notin @('present', 'present-unverified', 'required', 'update')) {
+        $Present.vc_runtime -notin @('present', 'required', 'update', 'runtime-restart-required')) {
         throw 'Dependency probe did not return the supported status values.'
     }
     if (@(Get-ChildItem -LiteralPath $env:UV_TOOL_DIR -Force).Count -ne 0) {
@@ -69,6 +71,39 @@ try {
     Set-Content -LiteralPath $Preferences -Value '{"app":{"auto_check_updates":false}}'
     if ((& $Probe -DependencyStatus | ConvertFrom-Json).auto_check_updates -ne 'disabled') {
         throw 'The probe must preserve the saved opt-out when reinstalling.'
+    }
+
+    . (Join-Path $PSScriptRoot 'runtime-registration.ps1')
+    $script:RuntimePresent = $false
+    $script:RuntimeAdequate = $false
+    $script:RuntimeLaunches = 0
+    $script:RuntimeResult = 'installed'
+    $script:SavedState = $null
+    function Get-DesktopRuntimeBootId { return 'current-boot' }
+    function Get-DesktopRuntimePresence { return $script:RuntimePresent }
+    function Get-VcRuntimeStatus { param($Minimum) return @{ Adequate = $script:RuntimeAdequate } }
+    function Get-DesktopRuntimePackage { if ($script:RuntimeAdequate) { @{ PackageId = 'exact-package' } } }
+    function Get-DesktopRuntimeFingerprint { param($Package) return $Package.PackageId }
+    function Save-DesktopRuntimeState { param($State) $script:SavedState = $State }
+    function Install-VcRuntime {
+        param($WorkDir, [switch]$ReportExisting)
+        if (-not $ReportExisting) { throw 'Native setup must distinguish existing packages.' }
+        $script:RuntimeLaunches++
+        $script:RuntimeAdequate = $script:RuntimeResult -eq 'installed'
+        return $script:RuntimeResult
+    }
+    if ((Initialize-DesktopRuntime -Directory $Scratch -Minimum '14.42' -State @{ RestartBoot = 'current-boot' }) -ne 3010 -or
+        $script:RuntimeLaunches -ne 0) { throw 'Setup bypassed a pending restart.' }
+    if ((Initialize-DesktopRuntime -Directory $Scratch -Minimum '14.42' -State @{}) -ne 0 -or
+        $script:SavedState.Created -ne 'exact-package') { throw 'Fresh signed installation did not record its identity.' }
+    $script:RuntimePresent = $true
+    $script:RuntimeAdequate = $false
+    if ((Initialize-DesktopRuntime -Directory $Scratch -Minimum '14.42' -State @{}) -ne 0 -or
+        $script:SavedState.Created) { throw 'An existing runtime upgrade must never claim creation.' }
+    $script:RuntimeAdequate = $false
+    $script:RuntimeResult = 'cancelled'
+    if ((Initialize-DesktopRuntime -Directory $Scratch -Minimum '14.42' -State @{}) -ne 1602) {
+        throw 'Setup must preserve cancellation before installing OCR.'
     }
 } finally {
     foreach ($Name in $PreviousEnvironment.Keys) {

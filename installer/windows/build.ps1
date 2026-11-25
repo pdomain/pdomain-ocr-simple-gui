@@ -10,7 +10,7 @@ $null = New-Item -ItemType Directory -Path $Stage
 Set-Content -LiteralPath (Join-Path $Stage '.nobackup') -Value ''
 try {
     foreach ($Name in @('install.ps1', 'uninstall.ps1')) { Copy-Item -LiteralPath (Join-Path $Repo $Name) -Destination $Stage }
-    foreach ($Name in @('install-desktop.ps1', 'integrate.ps1')) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $Name) -Destination $Stage }
+    foreach ($Name in @('install-desktop.ps1', 'integrate.ps1', 'runtime-registration.ps1')) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $Name) -Destination $Stage }
     $null = New-Item -ItemType Directory -Path (Join-Path $Stage 'scripts')
     Copy-Item -LiteralPath (Join-Path $Repo 'scripts/install-cuda-detect.ps1') -Destination (Join-Path $Stage 'scripts')
     if ($WheelPath) {

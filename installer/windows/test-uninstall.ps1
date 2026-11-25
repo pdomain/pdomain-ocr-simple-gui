@@ -68,19 +68,14 @@ try {
     Remove-Item -LiteralPath $ToolDir -Recurse -Force
     $script:RuntimeRemovalCalls = 0
     function Invoke-VcRuntimeUninstall { $script:RuntimeRemovalCalls++; throw 'Runtime removal cancelled.' }
-    $Rejected = $false
-    try { Invoke-DesktopUninstall -ManifestPath $ManifestPath -Yes } catch { $Rejected = $true }
-    if (-not $Rejected -or $script:RuntimeRemovalCalls -ne 1 -or -not (Test-Path -LiteralPath $ManifestPath)) {
-        throw 'Runtime removal failure did not preserve retry controls.'
-    }
-    Invoke-DesktopUninstall -ManifestPath $ManifestPath -Yes -KeepVcRuntime
-    if ($script:RuntimeRemovalCalls -ne 1) { throw 'Keep override attempted to uninstall the shared runtime.' }
+    $Messages = Invoke-DesktopUninstall -ManifestPath $ManifestPath -Yes | Out-String
+    if ($script:RuntimeRemovalCalls -ne 0 -or $Messages -notlike '*Microsoft runtime*kept*') { throw 'Default removal must keep the runtime.' }
     if ((Test-Path -LiteralPath $ManifestPath) -or -not (Test-Path -LiteralPath $Unrelated) -or -not (Test-Path -LiteralPath (Join-Path $InstallRoot 'OCR-Simple-GUI.exe'))) { throw 'Already-removed cleanup did not preserve unrelated files and the executing wrapper.' }
     $Manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $ManifestPath
     function Invoke-VcRuntimeUninstall { $script:RuntimeRemovalCalls++; Write-Output 'Runtime removed.' }
-    $Messages = Invoke-DesktopUninstall -ManifestPath $ManifestPath -Yes | Out-String
-    if ($script:RuntimeRemovalCalls -ne 2 -or $Messages -notlike '*Runtime removed.*' -or $Messages -like '*Microsoft runtime*kept*' -or (Test-Path -LiteralPath $ManifestPath)) {
-        throw 'Successful default runtime removal did not finish app cleanup.'
+    $Messages = Invoke-DesktopUninstall -ManifestPath $ManifestPath -Yes -RemoveVcRuntime | Out-String
+    if ($script:RuntimeRemovalCalls -ne 0 -or $Messages -notlike '*could not confirm exclusive ownership*' -or (Test-Path -LiteralPath $ManifestPath)) {
+        throw 'Explicit removal must preserve an unverified runtime and still finish app cleanup.'
     }
     function Get-DesktopUvLocations {
         return @{

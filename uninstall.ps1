@@ -6,12 +6,15 @@ param(
     [switch]$RemoveSuite,
     [switch]$PruneCache,
     [switch]$KeepVcRuntime,
+    [switch]$RemoveVcRuntime,
     [switch]$RemoveUv,
     [switch]$RemoveUvPython,
     [switch]$RemoveUvCache,
     [switch]$SuiteStatus
 )
 $ErrorActionPreference = 'Stop'
+$RuntimeHelper = Join-Path $PSScriptRoot 'runtime-registration.ps1'
+if (Test-Path -LiteralPath $RuntimeHelper -PathType Leaf) { . $RuntimeHelper }
 
 function Assert-PlainPath {
     param([Parameter(Mandatory = $true)][string]$Path)
@@ -54,6 +57,8 @@ function Get-DesktopUninstallPlan {
     $Manifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
     if ($Manifest.schema_version -ne 1 -or $Manifest.app_id -cne 'pdomain-ocr-simple-gui' -or $Manifest.install_root -ne $Root) { throw 'The installation manifest identity is invalid.' }
     $ExpectedFiles = @('OCR-Simple-GUI.exe', 'uninstall.ps1', 'launch.json', 'install-manifest.json') | ForEach-Object { Join-Path $Root $_ }
+    $RuntimeHelperPath = Join-Path $Root 'runtime-registration.ps1'
+    if ($Manifest.owned_files -contains $RuntimeHelperPath) { $ExpectedFiles += $RuntimeHelperPath }
     $Menu = Join-Path $ProgramsRoot 'OCR Simple GUI'
     $ExpectedShortcuts = @('OCR Simple GUI.lnk', 'Uninstall OCR Simple GUI.lnk') | ForEach-Object { Join-Path $Menu $_ }
     Assert-ExactPaths -Actual @($Manifest.owned_files) -Expected $ExpectedFiles
@@ -378,46 +383,181 @@ function Save-DesktopRemovalState {
     }
 }
 
-function Invoke-VcRuntimeUninstall {
-    $Keys = @(
-        'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
-        'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'
+function Test-DesktopCliUsesRuntime {
+    param([string]$ToolRoot)
+    $Paths = @(
+        (Join-Path $ToolRoot 'pdomain-ocr-cli'),
+        'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\pdomain-ocr-cli'
     )
-    $Entries = @($Keys | Where-Object { Test-Path -LiteralPath $_ } |
-        ForEach-Object { Get-ItemProperty -Path "$_\*" } |
-        Where-Object {
-            $_.Publisher -eq 'Microsoft Corporation' -and
-            $_.DisplayName -match '^Microsoft Visual C\+\+ (2015(?:-20\d{2})?|v14) Redistributable \(x64\)( - 14\.[\d.]+)?$'
-        })
-    if ($Entries.Count -eq 0) {
-        Write-Output 'No registered Microsoft Visual C++ v14 Redistributable (x64) was found.'
-        return
+    $Local = [Environment]::GetFolderPath('LocalApplicationData')
+    if ($Local) {
+        $Paths += @(Join-Path $Local 'Programs/pdomain-ocr-cli')
     }
-    if ($Entries.Count -ne 1) { throw 'Multiple Microsoft Visual C++ x64 redistributables were found. Use Windows Installed apps to select the package to remove.' }
-    $Entry = $Entries[0]
-    $Path = $Entry.BundleCachePath
-    $Cache = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::CommonApplicationData)) 'Package Cache'
-    $Expected = Join-Path (Join-Path $Cache $Entry.PSChildName) 'VC_redist.x64.exe'
-    if ($Entry.PSChildName -notmatch '^\{[0-9a-f-]{36}\}$' -or $Path -ne $Expected -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) {
-        throw 'The cached Microsoft Visual C++ x64 uninstaller is unavailable. Use Windows Installed apps to remove the package.'
-    }
+    return @($Paths | Where-Object { Test-Path -LiteralPath $_ -ErrorAction Stop }).Count -gt 0
+}
+
+function Get-DesktopRuntimeRemovalPackage {
+    param([string]$ToolDir)
+    if (-not (Get-Command Get-DesktopRuntimePackage -ErrorAction SilentlyContinue) -or
+        $env:PD_SIMPLE_GUI_SKIP_VC_RUNTIME -eq '1') { return }
+    $Python = Join-Path $ToolDir 'Scripts/python.exe'
+    if (-not (Test-Path -LiteralPath $Python -PathType Leaf) -or (Test-DesktopCliUsesRuntime (Split-Path -Parent $ToolDir))) { return }
+    $Packages = @(Get-DesktopRuntimePackage | Sort-Object PackageId,Version -Unique)
+    if ($Packages.Count -ne 1) { return }
+    $Package = $Packages[0]
+    $Fingerprint = Get-DesktopRuntimeFingerprint $Package
+    if (-not $Fingerprint) { return }
+    $Code = @'
+import sys
+from pdomain_ops.suite.components import ComponentRegistry
+from pdomain_ops.suite.runtime_components import RuntimeRegistration, preview_runtime_cleanup
+package = RuntimeRegistration.from_json(sys.stdin.read())
+raise SystemExit(0 if preview_runtime_cleanup(ComponentRegistry(), 'pdomain-ocr-simple-gui', package) else 1)
+'@
+    $Json = ConvertTo-Json -InputObject $Package -Compress
+    $Encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Code))
+    $Json | & $Python -I -c "import base64;exec(base64.b64decode('$Encoded'))" 2>$null
+    if ($LASTEXITCODE -ne 0) { return }
+    return @{ Package = $Package; Fingerprint = $Fingerprint }
+}
+
+function Invoke-VcRuntimeUninstall {
+    param($Selection, [string]$ToolRoot)
+    if (-not $Selection -or (Test-DesktopCliUsesRuntime $ToolRoot)) { return 'kept' }
+    $Entry = @((Get-DesktopRuntimePackage | Sort-Object PackageId,Version -Unique))
+    if ($Entry.Count -ne 1 -or (Get-DesktopRuntimeFingerprint $Entry[0]) -cne $Selection.Fingerprint) { return 'kept' }
+    $Path = $Entry[0].UninstallPath
     Assert-PlainPath -Path $Path
     $Lock = [IO.File]::OpenRead($Path)
     try {
-        $Signature = Get-AuthenticodeSignature -LiteralPath $Path
-        if ($Signature.Status -ne 'Valid' -or $Signature.SignerCertificate.Subject -notmatch '(?:^|,\s*)O=Microsoft Corporation(?:,|$)') {
-            throw 'The cached Visual C++ uninstaller does not have a valid Microsoft signature.'
-        }
-        Write-Host 'Windows may ask for administrator permission to remove the shared Microsoft Visual C++ Redistributable (x64).'
+        if ((Get-DesktopRuntimeFingerprint $Entry[0]) -cne $Selection.Fingerprint) { return 'kept' }
         $Process = Start-Process -FilePath $Path -ArgumentList '/uninstall /passive /norestart' -Verb RunAs -Wait -PassThru
+    } catch {
+        for ($Exception = $_.Exception; $Exception; $Exception = $Exception.InnerException) {
+            if ($Exception -is [System.ComponentModel.Win32Exception] -and $Exception.NativeErrorCode -eq 1223) { return 'kept' }
+        }
+        throw
     } finally {
         $Lock.Dispose()
     }
     switch ($Process.ExitCode) {
-        0 { Write-Output 'The Microsoft Visual C++ Redistributable (x64) was removed.' }
-        3010 { Write-Output 'The Microsoft Visual C++ Redistributable (x64) was removed. Windows requires a restart to finish.' }
+        0 {
+            if (@(Get-DesktopRuntimePackage | Where-Object { $_.PackageId -ceq $Selection.Package.PackageId }).Count -eq 0) { return 'removed' }
+            return 'kept'
+        }
+        1602 { return 'kept' }
+        3010 { return 'restart-required' }
+        1641 { return 'restart-required' }
         default { throw "Microsoft Visual C++ x64 removal returned exit code $($Process.ExitCode)." }
     }
+}
+
+function Initialize-DesktopRuntimeCleanup {
+    param([string]$Python, [string]$Scratch, $Selection, [string]$ToolRoot)
+    if (-not (Test-Path -LiteralPath $Python -PathType Leaf) -or
+        -not (Get-Command Get-DesktopRuntimePackage -ErrorAction SilentlyContinue)) { return }
+    $null = New-Item -ItemType Directory -Path $Scratch
+    $Code = @'
+import shutil
+import sys
+from pathlib import Path
+import filelock
+import platformdirs
+from pdomain_ops.suite import components, paths, runtime_components
+
+destination = Path(sys.argv[1])
+base = Path(sys._base_executable).resolve(strict=True)
+if base.is_relative_to(Path(sys.prefix).resolve()):
+    raise RuntimeError('Expected a retained Python interpreter')
+suite = destination / 'pdomain_ops' / 'suite'
+suite.mkdir(parents=True)
+for package in (suite.parent, suite):
+    (package / '__init__.py').touch()
+for module in (components, paths, runtime_components):
+    source = Path(module.__file__)
+    shutil.copy2(source, suite / source.name)
+for package in (filelock, platformdirs):
+    source = Path(package.__file__).parent
+    shutil.copytree(source, destination / source.name, ignore=shutil.ignore_patterns('__pycache__'))
+print(base)
+'@
+    $Encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Code))
+    $Base = (& $Python -I -c "import base64;exec(base64.b64decode('$Encoded'))" $Scratch | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or -not $Base) { return }
+    if ($Selection) {
+        $Definitions = foreach ($Name in @('Assert-PlainPath', 'Test-DesktopCliUsesRuntime', 'Get-DesktopRuntimePackage',
+            'Get-DesktopRuntimeFingerprint', 'Invoke-VcRuntimeUninstall')) {
+            'function ' + $Name + ' {' + (Get-Command $Name -CommandType Function).Definition + '}'
+        }
+        $Action = {
+            if ($Action -eq 'probe') {
+                ConvertTo-Json -InputObject @(Get-DesktopRuntimePackage | Sort-Object PackageId,Version -Unique) -Compress
+            } elseif ($Action -eq 'remove') {
+                $Selection = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'selection.json') -Raw | ConvertFrom-Json
+                Invoke-VcRuntimeUninstall -Selection $Selection -ToolRoot $ToolRoot
+            }
+        }.ToString()
+        (@('param([string]$Action, [string]$ToolRoot)', '$ErrorActionPreference = "Stop"') + $Definitions + $Action) -join [Environment]::NewLine |
+            Set-Content -LiteralPath (Join-Path $Scratch 'runtime.ps1') -Encoding UTF8
+        ConvertTo-Json -InputObject $Selection -Depth 4 | Set-Content -LiteralPath (Join-Path $Scratch 'selection.json') -Encoding UTF8
+    }
+    return $Base
+}
+
+function Complete-DesktopRuntimeCleanup {
+    param([string]$Base, [string]$Scratch, [string]$ToolRoot)
+    if (-not $Base) { return }
+    $Code = @'
+import json
+import subprocess
+import sys
+from pathlib import Path
+scratch = Path(sys.argv[1])
+sys.path.insert(0, str(scratch))
+from pdomain_ops.suite.components import ComponentRegistry
+from pdomain_ops.suite.runtime_components import RuntimeRegistration, remove_runtime
+
+app = 'pdomain-ocr-simple-gui'
+registry = ComponentRegistry()
+selection = scratch / 'selection.json'
+
+def cleanup():
+    if not selection.is_file():
+        return
+    data = json.loads(selection.read_text(encoding='utf-8-sig'))
+    package = RuntimeRegistration.from_json(json.dumps(data['Package']))
+    shell = [sys.argv[2], '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+             '-File', str(scratch / 'runtime.ps1')]
+
+    def action(name):
+        return subprocess.run([*shell, name, sys.argv[3]], capture_output=True, check=True,
+                              timeout=600, text=True).stdout.strip()
+
+    def probe():
+        packages = json.loads(action('probe'))
+        return RuntimeRegistration.from_json(json.dumps(packages[0])) if len(packages) == 1 else None
+
+    outcome = 'kept'
+
+    def uninstall(_):
+        nonlocal outcome
+        outcome = action('remove')
+        return outcome == 'removed'
+
+    try:
+        if remove_runtime(registry, app, package, probe=probe, uninstall=uninstall, siblings_safe=lambda: True):
+            print('Removed the Visual C++ runtime.')
+        elif outcome == 'restart-required':
+            print('Restart Windows to finish removing the Visual C++ runtime.')
+        else:
+            print('Kept the Visual C++ runtime because its ownership or registration changed.')
+    except (OSError, ValueError, subprocess.SubprocessError):
+        print('Could not finish removing the Visual C++ runtime.')
+
+registry.release(app, uninstall=lambda: None, cleanup=cleanup)
+'@
+    $Encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Code))
+    & $Base -I -c "import base64;exec(base64.b64decode('$Encoded'))" $Scratch (Get-Process -Id $PID).Path $ToolRoot
 }
 
 function Get-DesktopUvLocations {
@@ -542,6 +682,7 @@ function Invoke-DesktopUninstall {
         [switch]$RemoveSuite,
         [switch]$PruneCache,
         [switch]$KeepVcRuntime,
+        [switch]$RemoveVcRuntime,
         [switch]$RemoveUv,
         [switch]$RemoveUvPython,
         [switch]$RemoveUvCache
@@ -551,6 +692,12 @@ function Invoke-DesktopUninstall {
     $ProgramsRoot = $Locations.ProgramsRoot
     if (-not $ProgramsRoot) { throw 'The Windows Start menu location is unavailable.' }
     $Plan = Get-DesktopUninstallPlan -ManifestPath $ManifestPath -InstallRoot $InstallRoot -ProgramsRoot $ProgramsRoot
+    $RuntimeSelection = if ($RemoveVcRuntime -and -not $KeepVcRuntime) {
+        Get-DesktopRuntimeRemovalPackage -ToolDir $Plan.tool_dir
+    }
+    $RuntimeSummary = if ($RemoveVcRuntime -and -not $RuntimeSelection) {
+        'Kept the Visual C++ runtime because setup could not confirm exclusive ownership of its registered package.'
+    }
     if (-not $Yes) {
         $Prompt = 'Remove OCR Simple GUI? Projects, scans, outputs, and model caches will be kept.'
         if ($RemoveData -and $RemoveModels) {
@@ -561,7 +708,7 @@ function Invoke-DesktopUninstall {
             $Prompt = 'Remove OCR Simple GUI and delete downloaded OCR models? Projects, scans, and outputs will be kept.'
         }
         $Prompt += ' GPU drivers will be kept.'
-        if (-not $KeepVcRuntime) {
+        if ($RuntimeSelection) {
             $Prompt += ' ' + (Get-DesktopDependencyWarning -Name 'the shared Microsoft Visual C++ Redistributable (x64)' -Origin $Plan.dependencies.vc_runtime)
         } else {
             $Prompt += ' The Microsoft runtime will be kept.'
@@ -572,6 +719,9 @@ function Invoke-DesktopUninstall {
         if ($PruneCache) { $Prompt += ' Pruning the uv Python library cache makes the next install take longer.' }
         $Answer = Read-Host "$Prompt Type REMOVE to continue"
         if ($Answer -cne 'REMOVE') { throw 'Uninstall cancelled. Nothing was removed.' }
+        if ($RuntimeSelection -and (Read-Host 'Type REMOVE RUNTIME to also remove the Microsoft runtime') -cne 'REMOVE RUNTIME') {
+            $RuntimeSelection = $null
+        }
     }
     $UvRemovalPlan = if ($RemoveUv -or $RemoveUvPython -or $RemoveUvCache) {
         Get-DesktopUvRemovalPlan -RemoveUv:$RemoveUv -RemoveUvPython:$RemoveUvPython -RemoveUvCache:$RemoveUvCache
@@ -612,12 +762,31 @@ function Invoke-DesktopUninstall {
             }
             if ($SaveKind) { Save-DesktopRemovalState -ManifestPath $ManifestPath -Plan $Plan -Preparation $Preparation }
             if (-not $Preparation.tool_removed -or (Test-Path -LiteralPath $Plan.tool_dir)) {
-                if (Test-Path -LiteralPath $Plan.tool_dir) {
-                    $global:LASTEXITCODE = $null
-                    & uv tool uninstall pdomain-ocr-simple-gui
-                    if ($LASTEXITCODE -ne 0) { throw "uv tool uninstall failed (exit $LASTEXITCODE). Installation controls were kept for Retry." }
+                $Scratch = Join-Path ([IO.Path]::GetTempPath()) ('pdomain-gui-vc-' + [guid]::NewGuid().ToString('N'))
+                try {
+                    $Base = $null
+                    try {
+                        $Base = Initialize-DesktopRuntimeCleanup -Python $Python -Scratch $Scratch -Selection $RuntimeSelection -ToolRoot $env:UV_TOOL_DIR
+                    } catch {
+                        if ($RuntimeSelection) { $RuntimeSummary = 'Kept the Visual C++ runtime because cleanup preparation failed.' }
+                    }
+                    if (Test-Path -LiteralPath $Plan.tool_dir) {
+                        $global:LASTEXITCODE = $null
+                        & uv tool uninstall pdomain-ocr-simple-gui
+                        if ($LASTEXITCODE -ne 0) { throw "uv tool uninstall failed (exit $LASTEXITCODE). Installation controls were kept for Retry." }
+                    }
+                    if (Test-Path -LiteralPath $Plan.tool_dir) { throw 'The tool environment remains after uv removal. Installation controls were kept for Retry.' }
+                    if ($Base) {
+                        try {
+                            $RuntimeSummary = Complete-DesktopRuntimeCleanup -Base $Base -Scratch $Scratch -ToolRoot $env:UV_TOOL_DIR
+                            if ($LASTEXITCODE -ne 0) { throw 'Runtime cleanup process failed.' }
+                        } catch {
+                            if ($RuntimeSelection) { $RuntimeSummary = 'Could not finish removing the Visual C++ runtime.' }
+                        }
+                    } elseif ($RuntimeSelection) { $RuntimeSummary = 'Kept the Visual C++ runtime because cleanup preparation failed.' }
+                } finally {
+                    if (Test-Path -LiteralPath $Scratch -PathType Container) { Remove-Item -LiteralPath $Scratch -Recurse -Force }
                 }
-                if (Test-Path -LiteralPath $Plan.tool_dir) { throw 'The tool environment remains after uv removal. Installation controls were kept for Retry.' }
                 $Preparation | Add-Member -NotePropertyName tool_removed -NotePropertyValue $true -Force
                 Save-DesktopRemovalState -ManifestPath $ManifestPath -Plan $Plan -Preparation $Preparation
             }
@@ -696,7 +865,6 @@ function Invoke-DesktopUninstall {
             }
         }
     }
-    $RuntimeSummary = if (-not $KeepVcRuntime) { Invoke-VcRuntimeUninstall }
     $UvSummary = if ($RemoveUv -or $RemoveUvPython -or $RemoveUvCache) {
         Invoke-DesktopUvRemoval -Plan $UvRemovalPlan -RemoveUv:$RemoveUv -RemoveUvPython:$RemoveUvPython -RemoveUvCache:$RemoveUvCache
     }
@@ -711,12 +879,12 @@ function Invoke-DesktopUninstall {
     else { Write-Output 'The shared pdomain suite was kept.' }
     if ($Pruned) { Write-Output 'Unused cached Python packages were removed. The next install will take longer.' }
     if (-not $RemoveUv -and -not $RemoveUvPython -and -not $RemoveUvCache) {
-        if (-not $KeepVcRuntime) { Write-Output 'uv, its Python, and GPU drivers were kept.' }
+        if ($RuntimeSummary) { Write-Output 'uv, its Python, and GPU drivers were kept.' }
         else { Write-Output 'uv, its Python, the Microsoft runtime, and GPU drivers were kept.' }
     } else {
         if (-not $RemoveUv) { Write-Output 'uv was kept.' }
         if (-not $RemoveUvPython) { Write-Output 'uv-managed Python was kept.' }
-        if ($KeepVcRuntime) { Write-Output 'The Microsoft runtime was kept.' }
+        if (-not $RuntimeSummary) { Write-Output 'The Microsoft runtime was kept.' }
         Write-Output 'GPU drivers were kept.'
     }
 }
@@ -728,6 +896,8 @@ function Write-DesktopSuiteStatus {
     $Plan = Get-DesktopUninstallPlan -ManifestPath $StatusManifest -InstallRoot $Root -ProgramsRoot $Locations.ProgramsRoot
     $Python = Join-Path $Plan.tool_dir 'Scripts/python.exe'
     if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) { throw 'The installed app could not be checked, so the shared suite will be kept.' }
+    $Runtime = Get-DesktopRuntimeRemovalPackage -ToolDir $Plan.tool_dir
+    if ($Runtime) { Write-Output "vc-runtime-eligible $($Runtime.Package.Version)" }
     $OriginalToolDir = $env:UV_TOOL_DIR
     try {
         $env:UV_TOOL_DIR = Split-Path -Parent $Plan.tool_dir
@@ -747,5 +917,5 @@ function Write-DesktopSuiteStatus {
 if ($MyInvocation.InvocationName -ne '.') {
     if ($SuiteStatus) { Write-DesktopSuiteStatus; return }
     if (-not $ManifestPath) { $ManifestPath = Join-Path $env:LOCALAPPDATA 'Programs/pdomain-ocr-simple-gui/install-manifest.json' }
-    Invoke-DesktopUninstall -ManifestPath $ManifestPath -Yes:$Yes -RemoveData:$RemoveData -RemoveModels:$RemoveModels -RemoveSuite:$RemoveSuite -PruneCache:$PruneCache -KeepVcRuntime:$KeepVcRuntime -RemoveUv:$RemoveUv -RemoveUvPython:$RemoveUvPython -RemoveUvCache:$RemoveUvCache
+    Invoke-DesktopUninstall -ManifestPath $ManifestPath -Yes:$Yes -RemoveData:$RemoveData -RemoveModels:$RemoveModels -RemoveSuite:$RemoveSuite -PruneCache:$PruneCache -KeepVcRuntime:$KeepVcRuntime -RemoveVcRuntime:$RemoveVcRuntime -RemoveUv:$RemoveUv -RemoveUvPython:$RemoveUvPython -RemoveUvCache:$RemoveUvCache
 }

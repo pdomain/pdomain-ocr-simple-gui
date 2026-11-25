@@ -49,11 +49,12 @@ internal sealed class SetupForm : Form
     private readonly Button action = new Button { Text = "Install", Width = 110 };
     private readonly Button guide = new Button { Text = "GPU setup guide", Width = 150 };
     private readonly Button close = new Button { Text = "Cancel", Width = 110 };
+    private readonly Button prepareRuntime = new Button { Text = "Install Visual C++ Runtime", AutoSize = true, Visible = false };
     private readonly CheckBox removeData = new CheckBox { Text = "Also delete this app's projects, uploads, outputs, and settings", AutoSize = true, Location = new Point(12, 2) };
     private readonly CheckBox removeModels = new CheckBox { Text = "Also delete downloaded OCR models", AutoSize = true, Location = new Point(12, 26) };
     private readonly CheckBox removeSuite = new CheckBox { Text = "Also remove the shared pdomain suite. No other pdomain apps are installed.", AutoSize = true, Location = new Point(12, 50), Visible = false };
     private readonly CheckBox removeCache = new CheckBox { Text = "Prune python library cache (uv) - next install will take longer", AutoSize = true, Location = new Point(12, 74), Visible = false };
-    private readonly CheckBox removeVcRuntime = new CheckBox { Text = "Remove the Microsoft Visual C++ Redistributable (x64)", Checked = false, AutoSize = true, Location = new Point(12, 98) };
+    private readonly CheckBox removeVcRuntime = new CheckBox { Text = "Remove the Microsoft Visual C++ Redistributable (x64)", Checked = false, Enabled = false, AutoSize = true, Location = new Point(12, 98) };
     private readonly CheckBox removeUv = new CheckBox { AutoSize = true, Location = new Point(12, 122) };
     private readonly CheckBox removePython = new CheckBox { AutoSize = true, Location = new Point(12, 146) };
     private readonly CheckBox removeUvCache = new CheckBox { AutoSize = true, Location = new Point(12, 170) };
@@ -64,6 +65,7 @@ internal sealed class SetupForm : Form
     private readonly CheckBox automaticUpdateChecks = new CheckBox { Text = "Automatically check for updates", Checked = true, AutoSize = true, Location = new Point(12, 98) };
     private readonly Dictionary<string, string> dependencyOrigins = new Dictionary<string, string>();
     private bool offerPrune;
+    private bool offerRuntimeRemoval;
     private bool automaticUpdateChoiceKnown;
     private const string GpuGuide = "https://github.com/pdomain/pdomain-ocr-simple-gui/blob/master/docs/usage/nvidia-gpu-setup.md";
     private readonly bool uninstall;
@@ -75,6 +77,7 @@ internal sealed class SetupForm : Form
     private bool deleteModels;
     private bool deleteSuite;
     private bool deleteCache;
+    private bool deleteVcRuntime;
     private string suiteProbe = "";
     private readonly StringBuilder operationLog = new StringBuilder();
     private const string StepPrefix = "PD_OCR_SETUP_STEP: ";
@@ -91,7 +94,7 @@ internal sealed class SetupForm : Form
         status.Text = uninstall ? "Checking whether other pdomain apps use the shared suite." : "Checking which OCR dependencies are installed.";
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 45, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(5) };
         buttons.Controls.Add(close); buttons.Controls.Add(action);
-        if (!uninstall) buttons.Controls.Add(guide);
+        if (!uninstall) { buttons.Controls.Add(prepareRuntime); buttons.Controls.Add(guide); }
         var options = new Panel { Dock = DockStyle.Top, Height = uninstall ? 198 : 182 };
         if (uninstall)
         {
@@ -102,7 +105,9 @@ internal sealed class SetupForm : Form
         {
             var modelExplanation = new Label {
                 AutoSize = false, Location = new Point(12, 78), Size = new Size(560, 48),
-                Text = "DocTR is the included, default OCR engine. Its models find and read text and are tuned for older book scans. Separate machine-learning layout files identify page regions and reading order."
+                Text = "DocTR is the included OCR engine. Its models find and read text on scanned pages. " +
+                    "Separate machine-learning layout files help identify page regions and their reading order. " +
+                    "If you skip this step, OCR downloads any missing model files the first time you run it."
             };
             installModels.Location = new Point(12, 128);
             automaticUpdateChecks.Location = new Point(12, 154);
@@ -123,6 +128,7 @@ internal sealed class SetupForm : Form
             RefreshRemovalWarning();
         };
         guide.Click += delegate { Process.Start(new ProcessStartInfo(GpuGuide) { UseShellExecute = true }); };
+        prepareRuntime.Click += async delegate { await PrepareRuntime(); };
         log.Columns.Add("Step", 160);
         log.Columns.Add("Message", 560);
         log.KeyDown += CopyLogSelection;
@@ -253,7 +259,7 @@ internal sealed class SetupForm : Form
         catch (InvalidOperationException) { }
 
         removeModels.Text += " (" + OriginLabel("models") + ")";
-        removeVcRuntime.Text += " (" + OriginLabel("vc_runtime") + ")";
+        removeVcRuntime.Text += " (Checking ownership)";
         removeUv.Text = "Remove uv (" + OriginLabel("uv") + ")";
         removePython.Text = "Remove all uv-managed Python (OCR Python: " + OriginLabel("python") + ")";
         removeUvCache.Text = "Clear the entire uv package cache (" + OriginLabel("uv_cache") + ")";
@@ -277,11 +283,15 @@ internal sealed class SetupForm : Form
         if (removePython.Checked) warnings.Add("All uv-managed Python installations");
         AddSharedRemovalWarning(warnings, removeUvCache, "uv_cache", "uv package cache");
         AddSharedRemovalWarning(warnings, removeCache, "uv_cache", "Unused uv packages");
-        AddSharedRemovalWarning(warnings, removeVcRuntime, "vc_runtime", "Microsoft Visual C++ Redistributable (x64)");
         AddSharedRemovalWarning(warnings, removeModels, "models", "Downloaded OCR models");
-        return warnings.Count == 0 || MessageBox.Show(this,
+        if (warnings.Count > 0 && MessageBox.Show(this,
             "Other apps may use the following items. Remove them anyway?\r\n\r\n" + String.Join("\r\n", warnings),
-            Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+            Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return false;
+        if (removeVcRuntime.Enabled && removeVcRuntime.Checked && MessageBox.Show(this,
+            "Removing the Microsoft Visual C++ Redistributable can stop other Windows apps from starting. Remove it along with OCR Simple GUI?",
+            "Remove the Visual C++ runtime?", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            removeVcRuntime.Checked = false;
+        return true;
     }
     private string PrepareInstallScript()
     {
@@ -316,11 +326,38 @@ internal sealed class SetupForm : Form
         ShowInstallDependency(installUv, "uv", results, "uv", false);
         ShowInstallDependency(installPython, "Python for OCR Simple GUI (uv downloads it if needed)", results, "python", false);
         ShowInstallDependency(installVcRuntime, "Microsoft Visual C++ Redistributable (x64)", results, "vc_runtime", false);
-        ShowInstallDependency(installModels, "Download DocTR OCR model files and page layout files during setup", results, "models", true);
+        ShowInstallDependency(installModels, "Pre-download DocTR OCR and page layout model files", results, "models", true);
     }
-    private async Task ProbeInstallDependencies()
+    private async Task PrepareRuntime()
     {
+        running = true;
+        prepareRuntime.Enabled = close.Enabled = false;
+        progress.Style = ProgressBarStyle.Marquee;
+        status.Text = "Installing the Microsoft Visual C++ runtime. Windows may ask for administrator permission.";
+        int result = 1;
+        try
+        {
+            using (var child = Process.Start(Program.PowerShell(PrepareInstallScript(), "-PrepareVcRuntime")))
+            {
+                child.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e) { Append(e.Data); };
+                child.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e) { Append(e.Data); };
+                child.BeginOutputReadLine(); child.BeginErrorReadLine();
+                await Task.Run(() => child.WaitForExit());
+                result = child.ExitCode;
+            }
+        }
+        catch (Exception error) { Append(error.Message); }
+        finally { running = false; progress.Style = ProgressBarStyle.Blocks; }
+        await ProbeInstallDependencies(true);
+        if (result == 1602) status.Text = "Visual C++ installation was cancelled. Install the runtime when you are ready.";
+        else if (result != 0 && result != 3010) status.Text = "Visual C++ installation did not finish. See the setup log and try again.";
+    }
+    private async Task ProbeInstallDependencies(bool preserveChoices = false)
+    {
+        bool selectedModels = installModels.Checked;
+        bool selectedUpdates = automaticUpdateChecks.Checked;
         checkingDependencies = true;
+        action.Enabled = prepareRuntime.Enabled = false;
         close.Enabled = false;
         var results = new Dictionary<string, string>();
         try
@@ -350,15 +387,28 @@ internal sealed class SetupForm : Form
         if (IsDisposed) return;
         ShowInstallDependencies(results);
         string updateChecks;
-        if (results.TryGetValue("auto_check_updates", out updateChecks) && (updateChecks == "enabled" || updateChecks == "disabled"))
+        if (preserveChoices)
+        {
+            if (installModels.Enabled) installModels.Checked = selectedModels;
+            automaticUpdateChecks.Checked = selectedUpdates;
+        }
+        else if (results.TryGetValue("auto_check_updates", out updateChecks) && (updateChecks == "enabled" || updateChecks == "disabled"))
         {
             automaticUpdateChecks.Checked = updateChecks == "enabled";
             automaticUpdateChoiceKnown = true;
         }
         automaticUpdateChecks.Enabled = true;
-        status.Text = "Install OCR Simple GUI for this Windows account. Internet is required for downloads. Windows may request permission for the Microsoft runtime. The NVIDIA driver is managed separately.";
+        string runtime;
+        results.TryGetValue("vc_runtime", out runtime);
+        prepareRuntime.Visible = runtime == "required" || runtime == "update";
+        prepareRuntime.Enabled = prepareRuntime.Visible;
+        status.Text = runtime == "present"
+            ? "Visual C++ is ready. Install OCR Simple GUI for this Windows account. The NVIDIA driver is managed separately."
+            : runtime == "runtime-restart-required" ? "Restart Windows before installing OCR Simple GUI."
+            : prepareRuntime.Visible ? "Install the Microsoft Visual C++ Redistributable (x64) before installing OCR Simple GUI. Windows may ask for administrator permission."
+            : "Setup could not verify Visual C++. Close and reopen Setup to try the check again.";
         close.Enabled = true;
-        action.Enabled = true;
+        action.Enabled = runtime == "present";
     }
     private void RefreshRemovalWarning()
     {
@@ -384,7 +434,7 @@ internal sealed class SetupForm : Form
         if (deleteModels) arguments += " -RemoveModels";
         if (deleteSuite) arguments += " -RemoveSuite";
         if (deleteCache) arguments += " -PruneCache";
-        if (!removeVcRuntime.Checked) arguments += " -KeepVcRuntime";
+        if (deleteVcRuntime) arguments += " -RemoveVcRuntime";
         if (removeUv.Checked) arguments += " -RemoveUv";
         if (removePython.Checked) arguments += " -RemoveUvPython";
         if (removeUvCache.Checked) arguments += " -RemoveUvCache";
@@ -393,7 +443,7 @@ internal sealed class SetupForm : Form
     private void BeginSuiteProbe()
     {
         string script = Path.Combine(Program.InstallRoot, "uninstall.ps1");
-        if (!File.Exists(script)) { FinishSuiteProbe("unchecked", false); return; }
+        if (!File.Exists(script)) { FinishSuiteProbe("unchecked", false, null); return; }
         var buffer = new StringBuilder();
         try
         {
@@ -409,11 +459,16 @@ internal sealed class SetupForm : Form
                 bool failed = code != 0;
                 string outcome = failed ? "unchecked" : (HasLine(text, "last-app") ? "last-app" : "suite-stays");
                 bool offerPrune = !failed && (HasLine(text, "virtual-env") || HasLine(text, "tool-install"));
-                BeginInvoke((Action)delegate { FinishSuiteProbe(outcome, offerPrune); });
+                string runtimeVersion = null;
+                const string prefix = "vc-runtime-eligible ";
+                if (!failed)
+                    foreach (string line in text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                        if (line.StartsWith(prefix, StringComparison.Ordinal)) runtimeVersion = line.Substring(prefix.Length);
+                BeginInvoke((Action)delegate { FinishSuiteProbe(outcome, offerPrune, runtimeVersion); });
             };
             child.Start(); child.BeginOutputReadLine(); child.BeginErrorReadLine();
         }
-        catch (Exception) { FinishSuiteProbe("unchecked", false); }
+        catch (Exception) { FinishSuiteProbe("unchecked", false, null); }
     }
     private static bool HasLine(string text, string line)
     {
@@ -425,7 +480,7 @@ internal sealed class SetupForm : Form
         }
         return false;
     }
-    private void FinishSuiteProbe(string outcome, bool offerPrune)
+    private void FinishSuiteProbe(string outcome, bool offerPrune, string runtimeVersion)
     {
         if (IsDisposed || running || complete) return;
         suiteProbe = outcome;
@@ -435,12 +490,18 @@ internal sealed class SetupForm : Form
         this.offerPrune = offerPrune;
         removeCache.Enabled = offerPrune && !removeUvCache.Checked;
         removeCache.Checked = false;
+        offerRuntimeRemoval = !String.IsNullOrEmpty(runtimeVersion);
+        removeVcRuntime.Enabled = offerRuntimeRemoval;
+        removeVcRuntime.Text = offerRuntimeRemoval
+            ? "Remove the Microsoft Visual C++ Redistributable " + runtimeVersion + " (x64)"
+            : "Microsoft Visual C++ Redistributable (x64) stays. No verified exclusive ownership.";
         action.Enabled = true;
         RefreshRemovalWarning();
     }
     private void BeginOperation()
     {
         if (uninstall && !ConfirmSharedRemoval()) return;
+        deleteVcRuntime = removeVcRuntime.Enabled && removeVcRuntime.Checked;
         Append(StepPrefix + (uninstall ? "Uninstall" : "Setup"));
         running = true; action.Enabled = false; close.Enabled = false; progress.Style = ProgressBarStyle.Marquee;
         if (uninstall) { deleteData = removeData.Checked; deleteModels = removeModels.Checked; deleteSuite = removeSuite.Visible && removeSuite.Checked; deleteCache = removeCache.Visible && removeCache.Checked; removeData.Enabled = false; removeModels.Enabled = false; removeSuite.Enabled = false; removeCache.Enabled = false; removeVcRuntime.Enabled = false; }
@@ -464,7 +525,7 @@ internal sealed class SetupForm : Form
         }
         catch (Exception error) { Append(error.Message); Finish(1, allowModelChoice); }
     }
-    private void Finish(int code, bool allowModelChoice)
+    private async void Finish(int code, bool allowModelChoice)
     {
         if (!uninstall) SaveInstallLog();
         running = false; close.Enabled = true; action.Enabled = true; progress.Style = ProgressBarStyle.Blocks;
@@ -472,7 +533,8 @@ internal sealed class SetupForm : Form
         {
             if (uninstall)
             {
-                removeData.Enabled = removeModels.Enabled = removeSuite.Enabled = removeVcRuntime.Enabled = true;
+                removeData.Enabled = removeModels.Enabled = removeSuite.Enabled = true;
+                removeVcRuntime.Enabled = offerRuntimeRemoval;
                 removeUv.Enabled = removePython.Enabled = removeUvCache.Enabled = true;
                 removeCache.Enabled = offerPrune && !removeUvCache.Checked;
             }
@@ -480,6 +542,8 @@ internal sealed class SetupForm : Form
             {
                 installModels.Enabled = allowModelChoice;
                 automaticUpdateChecks.Enabled = true;
+                await ProbeInstallDependencies(true);
+                if (!action.Enabled) return;
             }
             if (!uninstall && code == 1602)
             {

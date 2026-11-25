@@ -450,7 +450,8 @@ function Install-VcRuntime {
     # on any other outcome. Never restarts Windows.
     param(
         [Parameter(Mandatory = $true)][string]$WorkDir,
-        [string]$Url = "https://aka.ms/vc14/vc_redist.x64.exe"
+        [string]$Url = "https://aka.ms/vc14/vc_redist.x64.exe",
+        [switch]$ReportExisting
     )
     $Installer = Join-Path $WorkDir "vc_redist.x64.exe"
     Write-Host "Downloading the Microsoft Visual C++ Redistributable (x64) from $Url ..."
@@ -493,7 +494,7 @@ function Install-VcRuntime {
     }
     switch ($Code) {
         0 { return "installed" }
-        1638 { return "installed" } # this or a newer version is already installed
+        1638 { if ($ReportExisting) { return "already-installed" }; return "installed" }
         3010 { return "restart-required" }
         1641 { return "restart-required" }
         1602 {
@@ -534,6 +535,15 @@ function Confirm-VcRuntime {
     if ($Status.Adequate) {
         Write-Host "Visual C++ runtime $($Status.Installed) found; pdomain-ocr-simple-gui needs $Needed."
         return $false
+    }
+
+    if ($DesktopDependencyRun.NativeRuntime) {
+        $State = Get-DesktopRuntimeState
+        if ($Floor.Version) {
+            $State.Minimum = [string]$Floor.Version
+            Save-DesktopRuntimeState -State $State
+        }
+        throw "Install Visual C++ $Needed using the setup window before retrying OCR Simple GUI installation."
     }
 
     if ($Status.Missing.Count -gt 0) {
