@@ -312,7 +312,6 @@ def removal_components() -> dict[str, str]:
     records = _installation_components(manifest)
     options = {
         "data": "Projects, uploads, and app settings",
-        "models": "OCR model downloads",
         "uv_prune": "Unused packages in the shared uv cache",
         "uv_cache": "Shared uv cache (may be used by other projects)",
     }
@@ -937,9 +936,17 @@ async def uninstall(
         prepared["registered"] = inventory["paths"]
         prepared["exact_cleanup"] = inventory.get("exact_cleanup") is True
         save_removal_state(state_path, prepared)
-    if prepared.get("exact_cleanup") is True and components & {"models", "python", "uv"}:
+    if "models" in components:
+        output("Kept OCR models. Removal requires confirmation of exact recorded files.\n")
+        components = components - {"models"}
+    if "data" in components and "retained_model_paths" not in prepared:
+        output(
+            "Kept app data because the previous removal plan could not verify all model cache locations.\n"
+        )
+        components = components - {"data"}
+    if prepared.get("exact_cleanup") is True and components & {"python", "uv"}:
         output("Registry cleanup requires exact consent. Kept components selected by legacy options.\n")
-        components = components - {"models", "python", "uv"}
+        components = components - {"python", "uv"}
     registered = _prepared_paths(prepared, "registered")
     arguments = [prepared.get(key) for key in ("base_python", "finalize_script", "plan_path")]
     if not all(isinstance(value, str) and Path(value).is_absolute() for value in arguments):
@@ -979,26 +986,13 @@ async def uninstall(
         prepared["tool_removed"] = True
         save_removal_state(state_path, prepared)
     await _finalize_removal(prepared, state_path, components)
-    if "models" in components and _other_uv_tools(Path(tool_dir)):
-        output("Kept OCR models because another uv tool is installed.\n")
-        components = components - {"models"}
-    models = _prepared_paths(prepared, "model_paths") if components & {"data", "models"} else []
-    if "models" in components and any(item.is_relative_to(model) for item in registered for model in models):
-        output("Kept models managed by the shared component registry.\n")
-        components = components - {"models"}
-    if "models" in components:
-        app_paths = _prepared_paths(prepared, "retained_paths")
-        for model in models:
-            if manifest_path.is_relative_to(model) or any(item.is_relative_to(model) for item in app_paths):
-                output(f"Kept {model} because it also contains app data.\n")
-            else:
-                _remove_prepared_paths([model], output)
     if "data" in components:
         retained = (
             state_path.parent,
             manifest_path,
             *registered,
-            *(() if "models" in components else models),
+            *_prepared_paths(prepared, "model_paths"),
+            *_prepared_paths(prepared, "retained_model_paths"),
         )
         _remove_prepared_paths(_prepared_paths(prepared, "data_paths"), output, retained=retained)
         window_data, retained_window_data = _mac_window_data(manifest)
@@ -1453,7 +1447,7 @@ async def show_removal_preview() -> None:
         )
     for key, label in (
         ("data_paths", "App data"),
-        ("model_paths", "Models"),
+        ("retained_model_paths", "Model cache folder"),
         ("skipped_data_paths", "Retained"),
     ):
         group = paths.get(key)

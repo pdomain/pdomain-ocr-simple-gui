@@ -20,6 +20,13 @@ from pdomain_ocr_simple_gui.routes import model_cache
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+_installed_model_components = model_download._model_components
+
+
+@pytest.fixture(autouse=True)
+def _disable_registry_for_mock_hf_download(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(model_download, "_model_components", lambda: None)
+
 
 class _DownloadFileBody(TypedDict):
     filename: str
@@ -301,6 +308,7 @@ def test_macos_cached_model_claims_only_registered_entries(monkeypatch, tmp_path
     from pdomain_ocr_simple_gui.constants import APP_ID
 
     monkeypatch.setenv("PD_SUITE_DATA_DIR", str(tmp_path / "suite"))
+    monkeypatch.setattr(model_download, "_model_components", _installed_model_components)
     cache = tmp_path / "hub"
     revision = "1" * 40
     detection = model_components.ModelCacheEntry(
@@ -338,16 +346,17 @@ def test_macos_cached_model_claims_only_registered_entries(monkeypatch, tmp_path
 
 
 @pytest.mark.parametrize("existing_detection", [False, True])
-def test_macos_tracks_immutable_download_without_adopting_existing_files(
+def test_legacy_download_does_not_adopt_unverified_files(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, existing_detection: bool
 ) -> None:
     from importlib import import_module
 
     registry_module = pytest.importorskip("pdomain_ops.suite.components")
     model_components = import_module("pdomain_ops.suite.model_components")
-    from pdomain_ocr_simple_gui.constants import APP_ID
 
     monkeypatch.setenv("PD_SUITE_DATA_DIR", str(tmp_path / "suite"))
+    monkeypatch.setattr(model_download, "_model_components", _installed_model_components)
+    monkeypatch.setattr(model_download, "_guarded_fetcher", lambda _source: None)
     cache = tmp_path / "hub"
     monkeypatch.setenv("HF_HUB_CACHE", str(cache))
     revision = "a" * 40
@@ -409,13 +418,7 @@ def test_macos_tracks_immutable_download_without_adopting_existing_files(
 
     assert fetched == list(names)
     registry = registry_module.ComponentRegistry()
-    expected = (
-        set()
-        if hasattr(model_components, "make_model_file_fetcher")
-        else {entries[name].identity for name in (names[1:] if existing_detection else names)}
-    )
-    assert {record.identity for record in registry.list() if record.kind == "model"} == expected
-    assert all(record.claims == (APP_ID,) and record.installed_by == APP_ID for record in registry.list())
+    assert not registry.list()
     if existing_detection:
         assert detection.read_bytes() == b"external detection model"
 
@@ -660,13 +663,14 @@ def test_layout_prefetch_tracks_exact_files_and_does_not_redownload_when_warm(
 ) -> None:
     from importlib import import_module
 
-    from pdomain_ocr_simple_gui.constants import APP_ID
     from pdomain_ocr_simple_gui.model_catalog import LAYOUT_MODEL_FILES, LAYOUT_REPO, LAYOUT_REVISION
 
     registry_module = pytest.importorskip("pdomain_ops.suite.components")
     models = import_module("pdomain_ops.suite.model_components")
     cache = tmp_path / "hub"
     monkeypatch.setenv("PD_SUITE_DATA_DIR", str(tmp_path / "suite"))
+    monkeypatch.setattr(model_download, "_model_components", _installed_model_components)
+    monkeypatch.setattr(model_download, "_guarded_fetcher", lambda _source: None)
     monkeypatch.setenv("HF_HUB_CACHE", str(cache))
     entries = {
         filename: models.ModelCacheEntry(cache, LAYOUT_REPO, LAYOUT_REVISION, filename)
@@ -700,11 +704,7 @@ def test_layout_prefetch_tracks_exact_files_and_does_not_redownload_when_warm(
 
     assert fetches == ["preprocessor_config.json", "model.safetensors"]
     records = registry_module.ComponentRegistry().list()
-    expected = (
-        set() if hasattr(models, "make_model_file_fetcher") else {entries[name].identity for name in fetches}
-    )
-    assert {record.identity for record in records} == expected
-    assert all(record.claims == (APP_ID,) for record in records)
+    assert not records
     assert existing.read_bytes() == b"preexisting configuration"
 
 
@@ -729,11 +729,10 @@ def test_preflight_download_includes_page_layout_files(
         revision: str | None,
         *,
         sidecars: tuple[str, ...] = (),
-        file_fetcher: Callable[[str, str, str | None], Path] | None = None,
     ) -> Path:
+        assert not guarded
         assert bool(sidecars) == (repo != LAYOUT_REPO)
-        assert file_fetcher is (guarded_fetch if guarded else None)
-        return (file_fetcher or guarded_fetch)(repo, filename, revision)
+        return guarded_fetch(repo, filename, revision)
 
     monkeypatch.setattr(
         model_download, "_guarded_fetcher", lambda _source: guarded_fetch if guarded else None
@@ -754,18 +753,17 @@ def test_preflight_download_includes_page_layout_files(
     assert [(name, revision) for repo, name, revision in calls if repo == LAYOUT_REPO] == [
         (name, LAYOUT_REVISION) for name in LAYOUT_MODEL_FILES
     ]
-    assert len(calls) == 2 + len(LAYOUT_MODEL_FILES)
+    expected_sidecars = 2 * len(model_download.OCR_MODEL_SIDECARS) if guarded else 0
+    assert len(calls) == 2 + len(LAYOUT_MODEL_FILES) + expected_sidecars
 
 
 def test_layout_uses_guarded_fetcher_before_reuse_claims(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from importlib import import_module
 
     from pdomain_ocr_simple_gui.constants import APP_ID
     from pdomain_ocr_simple_gui.model_catalog import LAYOUT_MODEL_FILES, LAYOUT_REPO, LAYOUT_REVISION
 
-    book_tools = import_module("pdomain_book_tools.hf")
     ops = pytest.importorskip("pdomain_ops.suite.model_components")
     events: list[str] = []
 
@@ -778,30 +776,89 @@ def test_layout_uses_guarded_fetcher_before_reuse_claims(
         assert (app, source) == (APP_ID, "runtime")
         return guarded
 
-    def download(
-        repo: str,
-        filename: str,
-        revision: str | None,
-        *,
-        sidecars: tuple[str, ...],
-        file_fetcher: Callable[[str, str, str | None], Path],
-    ) -> Path:
-        assert not sidecars
-        return file_fetcher(repo, filename, revision)
-
     def claim(app: str, source: str, entries: tuple[object, ...], action: Callable[[], None]) -> None:
         assert (app, source, len(entries)) == (APP_ID, "runtime", len(LAYOUT_MODEL_FILES))
         events.append("claim")
         action()
 
     monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path))
-    monkeypatch.setattr(book_tools, "ModelFileFetcher", object(), raising=False)
+    monkeypatch.setattr(model_download, "_model_components", _installed_model_components)
     monkeypatch.setattr(ops, "make_model_file_fetcher", factory, raising=False)
     monkeypatch.setattr(ops, "track_model_download", claim)
-    monkeypatch.setattr("pdomain_book_tools.hf.download.hf_download", download)
     monkeypatch.setattr(model_cache, "_try_cached_path", lambda *_args, **_kwargs: None)
     with monkeypatch.context() as macos:
         macos.setattr(sys, "platform", "darwin")
         model_download.ensure_layout_models()
 
     assert events == [*LAYOUT_MODEL_FILES, "claim"]
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux", "win32"])
+@pytest.mark.parametrize("source", ["installer", "runtime"])
+def test_installed_resolver_records_new_downloads_without_adopting_old_files(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, platform: str, source: str
+) -> None:
+    from importlib import import_module
+
+    from pdomain_ocr_simple_gui.constants import APP_ID
+    from pdomain_ocr_simple_gui.model_catalog import LAYOUT_MODEL_FILES, LAYOUT_REPO, LAYOUT_REVISION
+
+    registry_module = pytest.importorskip("pdomain_ops.suite.components")
+    models = import_module("pdomain_ops.suite.model_components")
+    hub = import_module("huggingface_hub.file_download")
+    constants = import_module("huggingface_hub.constants")
+    cache = tmp_path / "hub"
+    monkeypatch.setenv("PD_SUITE_DATA_DIR", str(tmp_path / "suite"))
+    monkeypatch.setattr(model_download, "_model_components", _installed_model_components)
+    monkeypatch.setenv("HF_HUB_CACHE", str(cache))
+    monkeypatch.setattr(constants, "HF_HUB_CACHE", str(cache))
+    revision = "b" * 40
+    detection = models.ModelCacheEntry(
+        cache, model_cache.DEFAULT_HF_REPO, revision, model_cache.DEFAULT_DET_FILENAME
+    )
+    detection.path.parent.mkdir(parents=True)
+    detection.path.write_bytes(b"external file")
+    calls: list[tuple[str, str]] = []
+
+    def download(*, repo_id: str, filename: str, revision: str, cache_dir: Path = cache) -> str:
+        calls.append((repo_id, filename))
+        entry = models.ModelCacheEntry(Path(cache_dir), repo_id, revision, filename)
+        entry.path.parent.mkdir(parents=True, exist_ok=True)
+        entry.path.write_bytes(b"downloaded model")
+        return str(entry.path)
+
+    def cached(
+        filename: str, *, repo: str = model_cache.DEFAULT_HF_REPO, revision: str | None = None
+    ) -> Path | None:
+        entry = models.ModelCacheEntry(cache, repo, revision or "b" * 40, filename)
+        return entry.path if entry.path.is_file() else None
+
+    monkeypatch.setattr(hub, "hf_hub_download", download)
+    monkeypatch.setattr("huggingface_hub.hf_hub_download", download)
+    monkeypatch.setattr(model_download, "_resolve_download_revision", lambda: revision)
+    monkeypatch.setattr(model_cache, "_try_cached_path", cached)
+    monkeypatch.setattr(sys, "platform", platform)
+    model_download.reset_model_download_state()
+    try:
+        job = model_download.wait_for_model_download(include_layout=True) if source == "runtime" else None
+        if job is None:
+            done = threading.Event()
+            _ = model_download.ensure_model_download(done.set, source="installer", include_layout=True)
+            assert done.wait(2)
+            job = model_download.snapshot()
+        assert job.state == "succeeded", job.error
+    finally:
+        model_download.reset_model_download_state()
+
+    registry = registry_module.ComponentRegistry()
+    records = registry.list()
+    assert {record.source for record in records} == {source}
+    assert all(record.installed_by == APP_ID and record.claims == (APP_ID,) for record in records)
+    assert not any(record.identity == detection.identity for record in records)
+    assert detection.path.read_bytes() == b"external file"
+    assert all(
+        models.ModelCacheEntry(cache, LAYOUT_REPO, LAYOUT_REVISION, name).identity
+        in {record.identity for record in records}
+        for name in LAYOUT_MODEL_FILES
+    )
+    assert (model_cache.DEFAULT_HF_REPO, model_cache.DEFAULT_RECO_FILENAME) in calls

@@ -3,6 +3,7 @@ param(
     [switch]$Yes,
     [switch]$RemoveData,
     [switch]$RemoveModels,
+    [string]$ModelCleanupToken,
     [switch]$RemoveSuite,
     [switch]$PruneCache,
     [switch]$KeepVcRuntime,
@@ -331,13 +332,13 @@ function Get-DesktopRemovalSummary {
         return 'OCR Simple GUI was removed. Only the app folders that were safe to delete were removed. The others were kept.'
     }
     if ($RemoveData -and $RemoveModels) {
-        return "OCR Simple GUI was removed. This app's projects, uploads, outputs, settings, and downloaded OCR models were deleted."
+        return "OCR Simple GUI was removed. This app's projects, uploads, outputs, and settings were deleted. Verified OCR model cache entries were removed."
     }
     if ($RemoveData) {
         return "OCR Simple GUI was removed. This app's projects, uploads, outputs, and settings were deleted. Downloaded OCR models were kept."
     }
     if ($RemoveModels) {
-        return 'OCR Simple GUI was removed. Downloaded OCR models were deleted. Projects, scans, and outputs were kept.'
+        return 'OCR Simple GUI was removed. Verified OCR model cache entries were removed. Projects, scans, and outputs were kept.'
     }
     return 'OCR Simple GUI was removed. Projects, scans, outputs, and model caches were kept.'
 }
@@ -396,6 +397,72 @@ function Test-DesktopCliUsesRuntime {
     return @($Paths | Where-Object { Test-Path -LiteralPath $_ -ErrorAction Stop }).Count -gt 0
 }
 
+function Get-DesktopModelSelectionCode {
+    @'
+import hashlib
+import json
+from pathlib import Path
+from pdomain_ops.suite.model_components import preview_cached_models
+
+def select_models(registry, app, cache):
+    entries = sorted(preview_cached_models(registry, app, cache), key=lambda item: item.entry.identity)
+    manifest = [str(cache), [(item.entry.identity, item.fingerprint) for item in entries]]
+    token = hashlib.sha256(json.dumps(manifest, ensure_ascii=True).encode()).hexdigest()
+    return entries, token
+'@
+}
+
+function Get-DesktopModelExecutionCode {
+    @'
+from pdomain_ops.suite.model_components import remove_model_entry
+
+def remove_models():
+    def siblings_absent():
+        return action('siblings') == 'absent'
+
+    data = json.loads((scratch / 'models.json').read_text(encoding='utf-8-sig'))
+    items, token = select_models(registry, app, Path(data['cache']))
+    if token != data['token'] or not siblings_absent():
+        print('Kept OCR model cache entries because ownership or files changed after confirmation.')
+        return
+    removed = 0
+    for item in items:
+        try:
+            if remove_model_entry(registry, app, item, siblings_safe=siblings_absent):
+                removed += 1
+        except (OSError, ValueError, subprocess.SubprocessError):
+            continue
+    if removed:
+        print(f'Removed {removed} verified OCR model cache entries. Shared blobs were kept.')
+    if removed != len(items):
+        print('Kept OCR model cache entries that changed or could not be removed.')
+'@
+}
+
+function Get-DesktopModelRemovalSelection {
+    param([string]$ToolDir)
+    $Python = Join-Path $ToolDir 'Scripts/python.exe'
+    $Code = (Get-DesktopModelSelectionCode) + [Environment]::NewLine + @'
+from pdomain_ops.suite.components import ComponentRegistry
+from pdomain_ocr_simple_gui.cache_configuration import apply_saved_model_cache_location, effective_model_paths
+
+apply_saved_model_cache_location()
+cache = Path(effective_model_paths()['huggingface']).resolve()
+items, token = select_models(ComponentRegistry(), 'pdomain-ocr-simple-gui', cache)
+print(json.dumps({'cache': str(cache), 'token': token, 'paths': [str(item.path) for item in items]}))
+'@
+    $Encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Code))
+    try {
+        if (-not (Test-Path -LiteralPath $Python -PathType Leaf) -or
+            (Test-DesktopCliUsesRuntime (Split-Path -Parent $ToolDir))) { return }
+        $Output = & $Python -I -c "import base64;exec(base64.b64decode('$Encoded'))" 2>$null
+        if ($LASTEXITCODE -ne 0) { return }
+        $Selection = ($Output | Out-String) | ConvertFrom-Json
+        if ($Selection.token -cmatch '^[0-9a-f]{64}$' -and $Selection.paths -and
+            $Selection.cache -and [IO.Path]::IsPathRooted($Selection.cache)) { return $Selection }
+    } catch { return }
+}
+
 function Get-DesktopRuntimeRemovalPackage {
     param([string]$ToolDir)
     if (-not (Get-Command Get-DesktopRuntimePackage -ErrorAction SilentlyContinue) -or
@@ -452,10 +519,10 @@ function Invoke-VcRuntimeUninstall {
     }
 }
 
-function Initialize-DesktopRuntimeCleanup {
-    param([string]$Python, [string]$Scratch, $Selection, [string]$ToolRoot)
+function Initialize-DesktopSharedCleanup {
+    param([string]$Python, [string]$Scratch, $RuntimeSelection, $ModelSelection)
     if (-not (Test-Path -LiteralPath $Python -PathType Leaf) -or
-        -not (Get-Command Get-DesktopRuntimePackage -ErrorAction SilentlyContinue)) { return }
+        (-not $ModelSelection -and -not (Get-Command Get-DesktopRuntimePackage -ErrorAction SilentlyContinue))) { return }
     $null = New-Item -ItemType Directory -Path $Scratch
     $Code = @'
 import shutil
@@ -476,21 +543,33 @@ for package in (suite.parent, suite):
 for module in (components, paths, runtime_components):
     source = Path(module.__file__)
     shutil.copy2(source, suite / source.name)
+if sys.argv[2] == 'models':
+    from pdomain_ops.suite import component_files, model_components
+
+    for module in (component_files, model_components):
+        source = Path(module.__file__)
+        shutil.copy2(source, suite / source.name)
 for package in (filelock, platformdirs):
     source = Path(package.__file__).parent
     shutil.copytree(source, destination / source.name, ignore=shutil.ignore_patterns('__pycache__'))
 print(base)
 '@
     $Encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Code))
-    $Base = (& $Python -I -c "import base64;exec(base64.b64decode('$Encoded'))" $Scratch | Out-String).Trim()
+    $Mode = if ($ModelSelection) { 'models' } else { 'runtime' }
+    $Base = (& $Python -I -c "import base64;exec(base64.b64decode('$Encoded'))" $Scratch $Mode | Out-String).Trim()
     if ($LASTEXITCODE -ne 0 -or -not $Base) { return }
-    if ($Selection) {
-        $Definitions = foreach ($Name in @('Assert-PlainPath', 'Test-DesktopCliUsesRuntime', 'Get-DesktopRuntimePackage',
-            'Get-DesktopRuntimeFingerprint', 'Invoke-VcRuntimeUninstall')) {
+    if ($RuntimeSelection -or $ModelSelection) {
+        $Functions = @('Test-DesktopCliUsesRuntime')
+        if ($RuntimeSelection) {
+            $Functions += @('Assert-PlainPath', 'Get-DesktopRuntimePackage', 'Get-DesktopRuntimeFingerprint', 'Invoke-VcRuntimeUninstall')
+        }
+        $Definitions = foreach ($Name in $Functions) {
             'function ' + $Name + ' {' + (Get-Command $Name -CommandType Function).Definition + '}'
         }
         $Action = {
-            if ($Action -eq 'probe') {
+            if ($Action -eq 'siblings') {
+                if (Test-DesktopCliUsesRuntime $ToolRoot) { 'installed' } else { 'absent' }
+            } elseif ($Action -eq 'probe') {
                 ConvertTo-Json -InputObject @(Get-DesktopRuntimePackage | Sort-Object PackageId,Version -Unique) -Compress
             } elseif ($Action -eq 'remove') {
                 $Selection = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'selection.json') -Raw | ConvertFrom-Json
@@ -499,12 +578,17 @@ print(base)
         }.ToString()
         (@('param([string]$Action, [string]$ToolRoot)', '$ErrorActionPreference = "Stop"') + $Definitions + $Action) -join [Environment]::NewLine |
             Set-Content -LiteralPath (Join-Path $Scratch 'runtime.ps1') -Encoding UTF8
-        ConvertTo-Json -InputObject $Selection -Depth 4 | Set-Content -LiteralPath (Join-Path $Scratch 'selection.json') -Encoding UTF8
+        if ($RuntimeSelection) {
+            ConvertTo-Json -InputObject $RuntimeSelection -Depth 4 | Set-Content -LiteralPath (Join-Path $Scratch 'selection.json') -Encoding UTF8
+        }
+        if ($ModelSelection) {
+            ConvertTo-Json -InputObject $ModelSelection -Depth 4 | Set-Content -LiteralPath (Join-Path $Scratch 'models.json') -Encoding UTF8
+        }
     }
     return $Base
 }
 
-function Complete-DesktopRuntimeCleanup {
+function Complete-DesktopSharedCleanup {
     param([string]$Base, [string]$Scratch, [string]$ToolRoot)
     if (-not $Base) { return }
     $Code = @'
@@ -521,17 +605,18 @@ app = 'pdomain-ocr-simple-gui'
 registry = ComponentRegistry()
 selection = scratch / 'selection.json'
 
-def cleanup():
+shell = [sys.argv[2], '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+         '-File', str(scratch / 'runtime.ps1')]
+
+def action(name):
+    return subprocess.run([*shell, name, sys.argv[3]], capture_output=True, check=True,
+                          timeout=600, text=True).stdout.strip()
+
+def remove_runtime_package():
     if not selection.is_file():
         return
     data = json.loads(selection.read_text(encoding='utf-8-sig'))
     package = RuntimeRegistration.from_json(json.dumps(data['Package']))
-    shell = [sys.argv[2], '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-             '-File', str(scratch / 'runtime.ps1')]
-
-    def action(name):
-        return subprocess.run([*shell, name, sys.argv[3]], capture_output=True, check=True,
-                              timeout=600, text=True).stdout.strip()
 
     def probe():
         packages = json.loads(action('probe'))
@@ -554,8 +639,19 @@ def cleanup():
     except (OSError, ValueError, subprocess.SubprocessError):
         print('Could not finish removing the Visual C++ runtime.')
 
-registry.release(app, uninstall=lambda: None, cleanup=cleanup)
+def cleanup():
+    remove_runtime_package()
+    if (scratch / 'models.json').is_file():
+        try:
+            remove_models()
+        except (OSError, ValueError, ImportError, subprocess.SubprocessError):
+            print('Could not finish removing the verified OCR model cache entries.')
 '@
+    if (Test-Path -LiteralPath (Join-Path $Scratch 'models.json') -PathType Leaf) {
+        $Code += [Environment]::NewLine + (Get-DesktopModelSelectionCode)
+        $Code += [Environment]::NewLine + (Get-DesktopModelExecutionCode)
+    }
+    $Code += [Environment]::NewLine + 'registry.release(app, uninstall=lambda: None, cleanup=cleanup)'
     $Encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Code))
     & $Base -I -c "import base64;exec(base64.b64decode('$Encoded'))" $Scratch (Get-Process -Id $PID).Path $ToolRoot
 }
@@ -664,6 +760,30 @@ function Invoke-DesktopUvRemoval {
     }
 }
 
+function Write-DesktopUvRemovalOptions {
+    foreach ($Option in @('RemoveUv', 'RemoveUvPython', 'RemoveUvCache')) {
+        $Flags = @{}
+        $Flags[$Option] = $true
+        try { $Plan = Get-DesktopUvRemovalPlan @Flags }
+        catch { continue }
+        switch ($Option) {
+            'RemoveUv' {
+                if ($Plan.Binaries) { Write-Output 'uv-removal-eligible' }
+            }
+            'RemoveUvPython' {
+                if ($Plan.Executable -and (Test-Path -LiteralPath $Plan.Python -PathType Container)) {
+                    Write-Output 'uv-python-removal-eligible'
+                }
+            }
+            'RemoveUvCache' {
+                if ($Plan.Executable -and (Test-Path -LiteralPath $Plan.Cache -PathType Container)) {
+                    Write-Output 'uv-cache-removal-eligible'
+                }
+            }
+        }
+    }
+}
+
 function Get-DesktopDependencyWarning {
     param([string]$Name, [string]$Origin)
     switch ($Origin) {
@@ -679,6 +799,7 @@ function Invoke-DesktopUninstall {
         [switch]$Yes,
         [switch]$RemoveData,
         [switch]$RemoveModels,
+        [string]$ModelCleanupToken,
         [switch]$RemoveSuite,
         [switch]$PruneCache,
         [switch]$KeepVcRuntime,
@@ -687,6 +808,10 @@ function Invoke-DesktopUninstall {
         [switch]$RemoveUvPython,
         [switch]$RemoveUvCache
     )
+    if ($PruneCache -and $RemoveUvCache) { throw 'Please choose either uv cache prune or full cache removal. Nothing was removed.' }
+    if ($ModelCleanupToken -and (-not $RemoveModels -or $ModelCleanupToken -cnotmatch '^[0-9a-f]{64}$')) {
+        throw 'Model cleanup confirmation is invalid. Nothing was removed.'
+    }
     $Locations = Get-DesktopInstallLocations
     $InstallRoot = $Locations.InstallRoot
     $ProgramsRoot = $Locations.ProgramsRoot
@@ -698,14 +823,27 @@ function Invoke-DesktopUninstall {
     $RuntimeSummary = if ($RemoveVcRuntime -and -not $RuntimeSelection) {
         'Kept the Visual C++ runtime because setup could not confirm exclusive ownership of its registered package.'
     }
+    $ModelSelection = if ($RemoveModels) { Get-DesktopModelRemovalSelection -ToolDir $Plan.tool_dir }
+    $ModelSummary = @()
+    if ($RemoveModels -and -not $ModelSelection) {
+        $ModelSummary = @('No verified model cache entries could be removed. Shared and unrecorded files were kept.')
+    } elseif ($ModelCleanupToken -and $ModelCleanupToken -cne $ModelSelection.token) {
+        $ModelSummary = @('Model cache entries changed after preview. They were kept.')
+        $ModelSelection = $null
+    }
     if (-not $Yes) {
         $Prompt = 'Remove OCR Simple GUI? Projects, scans, outputs, and model caches will be kept.'
-        if ($RemoveData -and $RemoveModels) {
-            $Prompt = "Remove OCR Simple GUI and delete this app's data files, settings, and downloaded OCR models?"
-        } elseif ($RemoveData) {
+        if ($RemoveData) {
             $Prompt = "Remove OCR Simple GUI and delete this app's data files and settings? Downloaded OCR models will be kept."
-        } elseif ($RemoveModels) {
-            $Prompt = 'Remove OCR Simple GUI and delete downloaded OCR models? Projects, scans, and outputs will be kept.'
+        }
+        if ($ModelSelection) {
+            Write-Host 'Only these verified OCR snapshot entries are eligible for removal. Shared model blobs will be kept.'
+            foreach ($Path in $ModelSelection.paths) { Write-Host "  $Path" }
+            $Prompt = if ($RemoveData) {
+                "Remove OCR Simple GUI, its data files and settings, and the displayed model entries?"
+            } else {
+                'Remove OCR Simple GUI and the displayed model entries? Projects, scans, and outputs will be kept.'
+            }
         }
         $Prompt += ' GPU drivers will be kept.'
         if ($RuntimeSelection) {
@@ -730,6 +868,7 @@ function Invoke-DesktopUninstall {
     $Preparation = $Plan.removal_state
     $SuiteRemoved = $false
     $Pruned = $false
+    $DeletedModels = $false
     if ($Preparation -or (Test-Path -LiteralPath $Plan.tool_dir)) {
         $EarlyKind = Get-DesktopCachePruneKind -ToolDir $Plan.tool_dir -Preparation $Preparation
         if ($PruneCache -and -not $EarlyKind.Eligible -and (Test-Path -LiteralPath $Plan.tool_dir)) {
@@ -766,7 +905,7 @@ function Invoke-DesktopUninstall {
                 try {
                     $Base = $null
                     try {
-                        $Base = Initialize-DesktopRuntimeCleanup -Python $Python -Scratch $Scratch -Selection $RuntimeSelection -ToolRoot $env:UV_TOOL_DIR
+                        $Base = Initialize-DesktopSharedCleanup -Python $Python -Scratch $Scratch -RuntimeSelection $RuntimeSelection -ModelSelection $ModelSelection
                     } catch {
                         if ($RuntimeSelection) { $RuntimeSummary = 'Kept the Visual C++ runtime because cleanup preparation failed.' }
                     }
@@ -778,12 +917,23 @@ function Invoke-DesktopUninstall {
                     if (Test-Path -LiteralPath $Plan.tool_dir) { throw 'The tool environment remains after uv removal. Installation controls were kept for Retry.' }
                     if ($Base) {
                         try {
-                            $RuntimeSummary = Complete-DesktopRuntimeCleanup -Base $Base -Scratch $Scratch -ToolRoot $env:UV_TOOL_DIR
-                            if ($LASTEXITCODE -ne 0) { throw 'Runtime cleanup process failed.' }
+                            $SharedSummary = @(Complete-DesktopSharedCleanup -Base $Base -Scratch $Scratch -ToolRoot $env:UV_TOOL_DIR)
+                            if ($LASTEXITCODE -ne 0) { throw 'Shared cleanup process failed.' }
+                            if ($RuntimeSelection) {
+                                $RuntimeSummary = @($SharedSummary | Where-Object { $_ -match 'Visual C\+\+' })
+                            }
+                            if ($ModelSelection) {
+                                $ModelSummary = @($SharedSummary | Where-Object { $_ -match 'OCR model cache entries' })
+                                $DeletedModels = @($ModelSummary | Where-Object { $_ -match '^Removed [1-9][0-9]* verified' }).Count -gt 0
+                            }
                         } catch {
                             if ($RuntimeSelection) { $RuntimeSummary = 'Could not finish removing the Visual C++ runtime.' }
+                            if ($ModelSelection) { $ModelSummary = @('Could not finish removing the verified OCR model cache entries.') }
                         }
-                    } elseif ($RuntimeSelection) { $RuntimeSummary = 'Kept the Visual C++ runtime because cleanup preparation failed.' }
+                    } else {
+                        if ($RuntimeSelection) { $RuntimeSummary = 'Kept the Visual C++ runtime because cleanup preparation failed.' }
+                        if ($ModelSelection) { $ModelSummary = @('Kept OCR model cache entries because cleanup preparation failed.') }
+                    }
                 } finally {
                     if (Test-Path -LiteralPath $Scratch -PathType Container) { Remove-Item -LiteralPath $Scratch -Recurse -Force }
                 }
@@ -832,36 +982,25 @@ function Invoke-DesktopUninstall {
         Write-Output 'The tool environment is already absent. Shared suite integration was kept because its ownership cannot be checked.'
     }
     $DeletedData = $false
-    $DeletedModels = $false
     $SkippedData = @()
     if ($Preparation) { $SkippedData = @(Get-ListedPaths -Preparation $Preparation -Name 'skipped_data_paths') }
     $KeptDuringDelete = New-Object System.Collections.Generic.List[string]
     $DeletedRoots = New-Object System.Collections.Generic.List[string]
     $TrimmedRoots = New-Object System.Collections.Generic.List[string]
-    if ($RemoveData -or $RemoveModels) {
+    if ($RemoveData) {
         if (-not $Preparation -or $Preparation.prepared -eq $false) {
             Write-Output 'Checked files were kept because the app could not list them.'
+        } elseif (-not $Preparation.PSObject.Properties['retained_model_paths']) {
+            Write-Output 'App data was kept because setup could not verify the boundaries of the shared model caches.'
         } else {
-            if ($RemoveData) {
-                $DataPaths = @(Get-ListedPaths -Preparation $Preparation -Name 'data_paths')
-                $Protected = @()
-                if (-not $RemoveModels) { $Protected = @(Get-ListedPaths -Preparation $Preparation -Name 'model_paths') }
-                if ($DataPaths.Count -eq 0) {
-                    Write-Output "No app data folder was safe to delete. Projects, uploads, and outputs were kept."
-                } else {
-                    Remove-CheckedDesktopPaths -Paths $DataPaths -InstallRoot $InstallRoot -Protected $Protected -Kept $KeptDuringDelete -Deleted $DeletedRoots -Trimmed $TrimmedRoots
-                    $DeletedData = $DeletedRoots.Count -gt 0
-                }
-            }
-            if ($RemoveModels) {
-                $ModelPaths = @(Get-ListedPaths -Preparation $Preparation -Name 'model_paths')
-                $DeletedModelRoots = New-Object System.Collections.Generic.List[string]
-                if ($ModelPaths.Count -eq 0) {
-                    Write-Output 'No OCR model folder was safe to delete. Downloaded models were kept.'
-                } else {
-                    Remove-CheckedDesktopPaths -Paths $ModelPaths -InstallRoot $InstallRoot -Kept $KeptDuringDelete -Deleted $DeletedModelRoots
-                    $DeletedModels = $DeletedModelRoots.Count -gt 0
-                }
+            $DataPaths = @(Get-ListedPaths -Preparation $Preparation -Name 'data_paths')
+            $Protected = @(Get-ListedPaths -Preparation $Preparation -Name 'retained_model_paths') +
+                @(Get-ListedPaths -Preparation $Preparation -Name 'model_paths')
+            if ($DataPaths.Count -eq 0) {
+                Write-Output 'No app data folder was safe to delete. Projects, uploads, and outputs were kept.'
+            } else {
+                Remove-CheckedDesktopPaths -Paths $DataPaths -InstallRoot $InstallRoot -Protected $Protected -Kept $KeptDuringDelete -Deleted $DeletedRoots -Trimmed $TrimmedRoots
+                $DeletedData = $DeletedRoots.Count -gt 0
             }
         }
     }
@@ -873,6 +1012,7 @@ function Invoke-DesktopUninstall {
     $PartialData = ($DeletedData -and ($SkippedData.Count -gt 0)) -or ($DeletedData -and ($KeptDuringDelete.Count -gt 0)) -or ($TrimmedRoots.Count -gt 0)
     Write-Output (Get-DesktopRemovalSummary -RemoveData:$DeletedData -RemoveModels:$DeletedModels -PartialData:$PartialData)
     if ($RuntimeSummary) { Write-Output $RuntimeSummary }
+    if ($ModelSummary) { Write-Output $ModelSummary }
     if ($UvSummary) { Write-Output $UvSummary }
     foreach ($Skipped in $SkippedData) { Write-Output "Kept because it was not safe to delete: $Skipped" }
     if ($SuiteRemoved) { Write-Output 'The shared pdomain suite registry was removed.' }
@@ -898,6 +1038,13 @@ function Write-DesktopSuiteStatus {
     if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) { throw 'The installed app could not be checked, so the shared suite will be kept.' }
     $Runtime = Get-DesktopRuntimeRemovalPackage -ToolDir $Plan.tool_dir
     if ($Runtime) { Write-Output "vc-runtime-eligible $($Runtime.Package.Version)" }
+    $Models = Get-DesktopModelRemovalSelection -ToolDir $Plan.tool_dir
+    if ($Models) {
+        Write-Output 'models-eligible'
+        Write-Output "model-cleanup $($Models.token) $(@($Models.paths).Count)"
+        foreach ($Path in $Models.paths) { Write-Output "model-path $Path" }
+    }
+    Write-DesktopUvRemovalOptions
     $OriginalToolDir = $env:UV_TOOL_DIR
     try {
         $env:UV_TOOL_DIR = Split-Path -Parent $Plan.tool_dir
@@ -917,5 +1064,5 @@ function Write-DesktopSuiteStatus {
 if ($MyInvocation.InvocationName -ne '.') {
     if ($SuiteStatus) { Write-DesktopSuiteStatus; return }
     if (-not $ManifestPath) { $ManifestPath = Join-Path $env:LOCALAPPDATA 'Programs/pdomain-ocr-simple-gui/install-manifest.json' }
-    Invoke-DesktopUninstall -ManifestPath $ManifestPath -Yes:$Yes -RemoveData:$RemoveData -RemoveModels:$RemoveModels -RemoveSuite:$RemoveSuite -PruneCache:$PruneCache -KeepVcRuntime:$KeepVcRuntime -RemoveVcRuntime:$RemoveVcRuntime -RemoveUv:$RemoveUv -RemoveUvPython:$RemoveUvPython -RemoveUvCache:$RemoveUvCache
+    Invoke-DesktopUninstall -ManifestPath $ManifestPath -Yes:$Yes -RemoveData:$RemoveData -RemoveModels:$RemoveModels -ModelCleanupToken $ModelCleanupToken -RemoveSuite:$RemoveSuite -PruneCache:$PruneCache -KeepVcRuntime:$KeepVcRuntime -RemoveVcRuntime:$RemoveVcRuntime -RemoveUv:$RemoveUv -RemoveUvPython:$RemoveUvPython -RemoveUvCache:$RemoveUvCache
 }

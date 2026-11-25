@@ -826,6 +826,105 @@ def test_remove_data_preserves_unselected_model_cache_below_data_root(tmp_path: 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+@pytest.mark.parametrize("prepared_inventory", [False, True])
+async def test_legacy_model_consent_never_deletes_untracked_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: str, prepared_inventory: bool
+) -> None:
+    from installer.unix import native
+
+    manifest = tmp_path / "installation-manifest.json"
+    state = tmp_path / "native/removal-state.json"
+    state.parent.mkdir()
+    data = tmp_path / "data"
+    hub = data / "huggingface/hub"
+    legacy = hub / "models--pdomain--pdomain-ocr-models"
+    shared = hub / "models--other--shared-model"
+    for model in (legacy, shared):
+        model.mkdir(parents=True)
+        _ = (model / "weights").write_text("keep")
+    project = data / "project"
+    project.touch()
+    native.save_removal_state(
+        manifest, {"uv_tool_dir": str(tmp_path / "tools"), "uv_tool_bin_dir": str(tmp_path / "bin")}
+    )
+    saved: dict[str, native.JSONValue] = {
+        "prepared": True,
+        "tool_removed": True,
+        "finalizer_completed": True,
+        "base_python": "/base/python",
+        "finalize_script": "/private/finalize.py",
+        "plan_path": "/private/plan.json",
+        "data_paths": [str(data)],
+        "model_paths": [str(legacy)],
+    }
+    if prepared_inventory:
+        saved["retained_model_paths"] = [str(hub)]
+    native.save_removal_state(state, saved)
+    monkeypatch.setattr(native, "installation_manifest", lambda: manifest)
+    monkeypatch.setattr(sys, "platform", platform)
+    output: list[str] = []
+
+    await native.uninstall(output.append, components=frozenset({"models", "data"}))
+
+    assert (legacy / "weights").read_text() == "keep"
+    assert (shared / "weights").read_text() == "keep"
+    assert project.exists() is (not prepared_inventory)
+    assert any("Kept OCR models" in line for line in output)
+
+
+@pytest.mark.parametrize("source", ["installer", "runtime"])
+def test_registry_model_cleanup_only_removes_exact_unshared_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    from pdomain_ops.suite.components import ComponentRegistry
+    from pdomain_ops.suite.model_components import ModelCacheEntry
+
+    from installer.unix.shared_cleanup import SharedCleanup
+    from pdomain_ocr_simple_gui.constants import APP_ID
+
+    home = tmp_path / "home"
+    tools = home / ".local/share/uv/tools"
+    tools.mkdir(parents=True)
+    bin_dir = home / ".local/bin"
+    hub = home / "model-cache"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_DATA_HOME", str(home / ".local/share"))
+    monkeypatch.setenv("PD_SUITE_DATA_DIR", str(home / "suite"))
+    monkeypatch.setenv("HF_HUB_CACHE", str(hub))
+    monkeypatch.setenv("PD_OCR_SIMPLE_GUI_CONFIG_ROOT", str(home / "settings"))
+    exact, shared, changed, untracked = (
+        ModelCacheEntry(hub, "owner/models", "d" * 40, f"{name}.pt")
+        for name in ("exact", "shared", "changed", "untracked")
+    )
+    exact.path.parent.mkdir(parents=True)
+    registry = ComponentRegistry()
+    for entry in (exact, shared, changed):
+        _ = registry.acquire(
+            "model",
+            entry.identity,
+            APP_ID,
+            source,
+            probe=entry.fingerprint,
+            install=lambda file=entry.path: file.write_bytes(b"managed"),
+        )
+    _ = registry.acquire("model", shared.identity, "pdomain-ocr-cli", "runtime", probe=shared.fingerprint)
+    _ = changed.path.write_bytes(b"replaced model")
+    _ = untracked.path.write_bytes(b"untracked model")
+    cleanup = SharedCleanup(bin_dir / "uv", tools, bin_dir)
+
+    assert cleanup._siblings_safe(departing_tool=APP_ID)
+    consent, paths = cleanup.preview()["models"]
+    assert paths == (str(exact.path),)
+    cleanup.prepare({"models": consent})()
+
+    assert not exact.path.exists()
+    assert shared.path.read_bytes() == b"managed"
+    assert changed.path.read_bytes() == b"replaced model"
+    assert untracked.path.read_bytes() == b"untracked model"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("clean_cache", [False, True])
 async def test_selected_managed_python_uses_exact_inventory_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_cache: bool

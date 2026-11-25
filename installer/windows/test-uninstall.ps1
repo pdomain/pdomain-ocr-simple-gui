@@ -94,9 +94,20 @@ try {
     }
     $OriginalPath = $env:PATH
     $OriginalCache = $env:UV_CACHE_DIR
+    $OriginalManagedPython = $env:UV_PYTHON_INSTALL_DIR
     try {
         $env:PATH = $UvLocations.Bin
+        $env:UV_CACHE_DIR = $null
+        $env:UV_PYTHON_INSTALL_DIR = $null
+        $Options = @(Write-DesktopUvRemovalOptions)
+        if ('uv-removal-eligible' -notin $Options -or 'uv-python-removal-eligible' -notin $Options -or
+            'uv-cache-removal-eligible' -notin $Options) { throw 'Standard existing uv locations were not offered.' }
         $env:UV_CACHE_DIR = Join-Path $Scratch 'custom-cache'
+        $env:UV_PYTHON_INSTALL_DIR = Join-Path $Scratch 'custom-python'
+        $Options = @(Write-DesktopUvRemovalOptions)
+        if ($Options.Count -ne 1 -or $Options[0] -cne 'uv-removal-eligible') {
+            throw 'A custom uv location blocked unrelated cleanup or was wrongly offered.'
+        }
         $Rejected = $false
         try { $null = Get-DesktopUvRemovalPlan -RemoveUvCache } catch { $Rejected = $_.Exception.Message -like '*custom cache*' }
         if (-not $Rejected) { throw 'Custom cache path was accepted for automatic cleanup.' }
@@ -113,6 +124,7 @@ try {
     } finally {
         $env:PATH = $OriginalPath
         $env:UV_CACHE_DIR = $OriginalCache
+        $env:UV_PYTHON_INSTALL_DIR = $OriginalManagedPython
     }
     $Manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $ManifestPath
     $script:SharedRemovalCalls = 0
@@ -239,7 +251,12 @@ try {
     Reset-RemovalFixture
     $null = New-Item -ItemType Directory -Force -Path $SafeData, $SafeModel
     function Invoke-DesktopPreparation {
-        return [pscustomobject]@{ prepared = $true; retained_paths = @($SafeData); data_paths = @($SafeData); model_paths = @($SafeModel) }
+        return [pscustomobject]@{
+            prepared = $true
+            retained_paths = @($SafeData)
+            data_paths = @($SafeData)
+            retained_model_paths = @($SafeModel)
+        }
     }
     Invoke-DesktopUninstall -ManifestPath $ManifestPath -Yes
     if (-not (Test-Path -LiteralPath $SafeData) -or -not (Test-Path -LiteralPath $SafeModel) -or -not (Test-Path -LiteralPath $Shared)) {
@@ -261,11 +278,18 @@ try {
     $null = New-Item -ItemType Directory -Force -Path $SafeData
     Set-Content -LiteralPath (Join-Path $SafeData 'page.txt') -Value 'scan'
     $Messages = Invoke-DesktopUninstall -ManifestPath $ManifestPath -Yes -RemoveModels
-    if ((Test-Path -LiteralPath $SafeModel) -or -not (Test-Path -LiteralPath $SafeData) -or -not (Test-Path -LiteralPath $Shared)) {
-        throw 'Model removal was not limited to model_paths.'
+    if (-not (Test-Path -LiteralPath $SafeModel) -or -not (Test-Path -LiteralPath $SafeData) -or -not (Test-Path -LiteralPath $Shared)) {
+        throw 'Model removal deleted a cache folder without tracked ownership.'
     }
-    if (-not (($Messages | Out-String).Contains('Deleted:')) -or -not (($Messages | Out-String).Contains('Downloaded OCR models were deleted'))) {
-        throw 'Model removal did not report what it deleted.'
+    if (($Messages | Out-String) -notlike '*No verified model cache entries*') {
+        throw 'Model removal did not explain why unverified files stayed.'
+    }
+    Reset-RemovalFixture
+    $Rejected = $false
+    try { Invoke-DesktopUninstall -ManifestPath $ManifestPath -Yes -PruneCache -RemoveUvCache }
+    catch { $Rejected = $_.Exception.Message -like '*choose either*' }
+    if (-not $Rejected -or -not (Test-Path -LiteralPath $ManifestPath) -or -not (Test-Path -LiteralPath $ToolDir)) {
+        throw 'Combining full and partial uv cache cleanup must stop before removing the app.'
     }
     $script:SuiteArgs = @()
     function Invoke-DesktopPreparation {
@@ -277,6 +301,7 @@ try {
             retained_paths = @()
             data_paths = @()
             model_paths = @()
+            retained_model_paths = @()
         }
     }
     function Fake-SuitePython {
@@ -348,6 +373,7 @@ try {
         retained_paths = @()
         data_paths = @($SafeData)
         model_paths = @()
+        retained_model_paths = @()
         virtual_env = $true
     }
     $Manifest.removal_state = $State
@@ -375,10 +401,10 @@ try {
             prepared = $true
             retained_paths = @()
             data_paths = @($NestedData)
-            model_paths = @($NestedModels)
+            retained_model_paths = @($NestedModels)
         }
     }
-    $Nested = Invoke-DesktopUninstall -ManifestPath $ManifestPath -Yes -RemoveData
+    $Nested = Invoke-DesktopUninstall -ManifestPath $ManifestPath -Yes -RemoveData -RemoveModels
     $NestedText = $Nested | Out-String
     if (-not (Test-Path -LiteralPath (Join-Path $NestedModels 'weights.pt')) -or (Test-Path -LiteralPath (Join-Path $NestedData 'page.txt'))) {
         throw 'Data removal deleted OCR models inside the data folder or left the other file.'
@@ -402,6 +428,7 @@ try {
             retained_paths = @()
             data_paths = @($LinkedData)
             model_paths = @()
+            retained_model_paths = @()
         }
     }
     $Linked = Invoke-DesktopUninstall -ManifestPath $ManifestPath -Yes -RemoveData

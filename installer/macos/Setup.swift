@@ -55,7 +55,7 @@ final class Setup: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if removing {
             install.title = "Uninstall"
             updates.title = "Also remove app data and settings at the listed paths"
-            models.title = "Also remove downloaded OCR models at the listed paths"
+            models.title = "No verified OCR model files to remove"
         }
         title.font = .systemFont(ofSize: 22, weight: .semibold)
         for button in [models, updates] { button.state = removing ? .off : .on; button.isEnabled = false }
@@ -218,7 +218,7 @@ final class Setup: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private var modelsCanBeRemoved: Bool {
-        registryExact ? registryTokens["models"] != nil : !cached
+        registryExact && registryTokens["models"] != nil
     }
 
     private func canRemoveDependency(_ group: String) -> Bool {
@@ -276,7 +276,6 @@ final class Setup: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     }
                 }
             } else {
-                if models.state == .on && !cached { arguments.append("--remove-models") }
                 if uv.state == .on && removalOptions.contains("uv") { arguments.append("--remove-uv") }
                 if python.state == .on && removalOptions.contains("python") { arguments.append("--remove-python") }
             }
@@ -368,7 +367,7 @@ final class Setup: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 let group = String(fields[1])
                 registryTokens[group] = String(fields[2])
                 switch group {
-                case "models": models.title = "Also remove the listed registry model files"
+                case "models": models.title = "Also remove the listed OCR model files"
                 case "uv": uv.title = "Also remove the listed registry uv files"
                 case "python": python.title = "Also remove the listed registry Python runtime"
                 default: break

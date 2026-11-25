@@ -5,14 +5,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-import sys
 import threading
 import time
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from importlib import import_module
-from inspect import Parameter, signature
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal, Protocol, cast
 
@@ -50,8 +48,6 @@ class _ModelComponents(Protocol):
 
 
 def _model_components() -> _ModelComponents | None:
-    if sys.platform != "darwin":
-        return None
     module = "pdomain_ops.suite.model_components"
     try:
         return cast("_ModelComponents", cast("object", import_module(module)))
@@ -64,26 +60,9 @@ def _model_components() -> _ModelComponents | None:
 _ModelFileFetcher = Callable[[str, str, str | None], Path]
 
 
-class _GuardedDownload(Protocol):
-    def __call__(
-        self,
-        repo: str,
-        filename: str,
-        revision: str | None,
-        *,
-        sidecars: tuple[str, ...],
-        file_fetcher: _ModelFileFetcher,
-    ) -> Path: ...
-
-
 def _guarded_fetcher(source: _DownloadSource) -> _ModelFileFetcher | None:
     components = _model_components()
-    if components is None or not hasattr(import_module("pdomain_book_tools.hf"), "ModelFileFetcher"):
-        return None
-    from pdomain_book_tools.hf.download import hf_download
-
-    parameter = signature(hf_download).parameters.get("file_fetcher")
-    if parameter is None or parameter.kind not in (Parameter.POSITIONAL_OR_KEYWORD, Parameter.KEYWORD_ONLY):
+    if components is None:
         return None
     factory: object = getattr(components, "make_model_file_fetcher", None)
     if not callable(factory):
@@ -99,12 +78,23 @@ def _download_model_file(
     *,
     sidecars: tuple[str, ...] = (),
 ) -> Path:
+    if fetcher is not None:
+        from huggingface_hub.errors import EntryNotFoundError
+        from pdomain_book_tools.hf.download import suppress_hf_unauth_warning
+
+        # Book Tools 0.31.3 cannot accept a file fetcher. Preserve its optional
+        # sidecar handling while publishing each file through the shared registry.
+        with suppress_hf_unauth_warning():
+            path = fetcher(repo, filename, revision)
+            for extension in sidecars:
+                sidecar = str(PurePosixPath(filename).with_suffix(extension))
+                try:
+                    _ = fetcher(repo, sidecar, revision)
+                except EntryNotFoundError:
+                    continue
+        return path
     from pdomain_book_tools.hf.download import hf_download
 
-    if fetcher is not None:
-        return cast("_GuardedDownload", hf_download)(
-            repo, filename, revision, sidecars=sidecars, file_fetcher=fetcher
-        )
     if sidecars:
         return hf_download(repo, filename, revision, sidecars=sidecars)
     return hf_download(repo, filename, revision)
@@ -189,7 +179,7 @@ def _track_models(
 
 
 def claim_cached_models(*, source: _DownloadSource = "runtime", include_layout: bool = False) -> None:
-    """Claim reusable snapshots already recorded in the shared Mac registry."""
+    """Claim reusable snapshots already recorded in the shared registry."""
     _track_models(source, lambda: None, include_layout=include_layout)
 
 

@@ -466,7 +466,7 @@ def _broad_profile_keys(home: Path) -> set[str]:
     return keys
 
 
-def _shared_model_cache_keys() -> set[str]:
+def _shared_model_cache_paths() -> set[Path]:
     """Shared provider caches. Deleting one would remove other programs' models."""
     from pdomain_ocr_simple_gui.cache_configuration import effective_model_paths
 
@@ -480,13 +480,13 @@ def _shared_model_cache_keys() -> set[str]:
         torch_hub,
         torch_hub.parent,
     )
-    keys: set[str] = set()
+    paths: set[Path] = set()
     for candidate in candidates:
         try:
-            keys.add(_path_key(candidate.resolve()))
-        except OSError:
+            paths.add(candidate.resolve())
+        except (OSError, RuntimeError):
             continue
-    return keys
+    return paths
 
 
 def _safe_deletion_path(path: Path, *, home: Path, broad: set[str], shared: set[str]) -> str | None:
@@ -602,7 +602,8 @@ def removal_locations(locations: _Locations) -> dict[str, object]:
     """Preview the same safe paths used by uninstall preparation."""
     home = Path.home()
     broad = _broad_profile_keys(home)
-    shared = _shared_model_cache_keys()
+    cache_roots = _shared_model_cache_paths()
+    shared = {_path_key(path) for path in cache_roots}
     retained = [
         str(locations.config_root),
         str(locations.data_root),
@@ -614,11 +615,14 @@ def removal_locations(locations: _Locations) -> dict[str, object]:
         str(locations.jobs_root),
     ]
     data_paths, skipped_data_paths = _data_deletion_paths(locations, home=home, broad=broad, shared=shared)
+    if saved := _saved_model_cache_location(locations):
+        cache_roots.add(Path(saved).expanduser().resolve())
     return {
         "retained_paths": retained,
         "data_paths": data_paths,
         "skipped_data_paths": skipped_data_paths,
         "model_paths": _model_deletion_paths(locations, home=home, broad=broad, shared=shared),
+        "retained_model_paths": _deepest_first([str(path) for path in cache_roots]),
         "effective_env_overrides": dict(locations.overrides),
     }
 
