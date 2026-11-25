@@ -8,6 +8,7 @@ import http.client
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -75,6 +76,19 @@ def verify_retained(saved: Mapping[str, str]) -> None:
             raise AcceptanceError(f"Retained file missing or changed: {path}")
 
 
+def compute_message(config: Mapping[str, JSONValue], torch: Mapping[str, JSONValue]) -> str:
+    if config.get("platform") != "darwin" or torch.get("mach") != "arm64":
+        raise AcceptanceError("Expected an Apple Silicon macOS application and interpreter")
+    available = torch.get("mps_available")
+    built = torch.get("mps_built")
+    if not isinstance(available, bool) or not isinstance(built, bool) or (available and not built):
+        raise AcceptanceError("Installed PyTorch did not report usable compute flags")
+    device = "mps" if available else "cpu"
+    if config.get("detected_device") != device:
+        raise AcceptanceError(f"Expected the application's compute device to be {device}")
+    return "Metal (MPS) is available" if available else "OCR Simple GUI detected CPU only"
+
+
 def run_ocr(repo: Path, output: Path, origin: str) -> dict[str, JSONValue]:
     target = output / "ocr"
     log = command(
@@ -111,6 +125,7 @@ class Configuration:
     work: Path
     output: Path
     home: Path = field(default_factory=Path.home)
+    window_smoke: bool = False
 
     @property
     def application(self) -> Path:
@@ -157,6 +172,13 @@ class NativeAcceptance:
                 raise AcceptanceError("screencapture produced no image")
         except (OSError, subprocess.SubprocessError, AcceptanceError) as error:
             self.checks[path.stem] = f"unavailable: {error}"
+            if self.config.window_smoke and name in {
+                "install-options",
+                "install-complete",
+                "uninstall-options",
+                "uninstall-complete",
+            }:
+                raise
         else:
             self.checks[path.stem] = str(path.relative_to(self.config.output))
 
@@ -173,6 +195,31 @@ class NativeAcceptance:
                 self.checks[log_key] = f"unavailable: {error}"
             else:
                 self.checks[log_key] = str(log_path.relative_to(self.config.output))
+
+    def required_screenshot(self, name: str) -> None:
+        path = self.screenshot_dir / f"{name}.png"
+        _ = command(["/usr/sbin/screencapture", "-x", str(path)])
+        with path.open("rb") as image:
+            header = image.read(24)
+        if (
+            len(header) != 24
+            or header[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+            or 0 in struct.unpack(">II", header[16:24])
+        ):
+            raise AcceptanceError(f"Screen capture did not produce a valid PNG: {path}")
+        _ = command(
+            ["/usr/bin/sips", "-s", "format", "jpeg", str(path), "--out", str(path.with_suffix(".jpeg"))]
+        )
+        path.with_suffix(".jpeg").unlink()
+        if name == "screen-capture-preflight":
+            path.unlink()
+            self.checks[name] = True
+        else:
+            self.checks[name] = str(path.relative_to(self.config.output))
+
+    def native_control(self, operation: str, *arguments: str, timeout: float = 45) -> str:
+        helper = str(self.config.repo / "scripts/macos_native_controls.applescript")
+        return command(["/usr/bin/osascript", helper, operation, *arguments], timeout=timeout)
 
     def control(self, button: str, marker: str, *, name: str, timeout: int = 30) -> None:
         helper = str(self.config.repo / "scripts/macos_native_controls.applescript")
@@ -207,9 +254,10 @@ class NativeAcceptance:
         if self.config.work.exists() and any(self.config.work.iterdir()):
             raise AcceptanceError("Native test work directory must be empty")
         verify_open_environment_support()
-        helper = str(self.config.repo / "scripts/macos_native_controls.applescript")
-        _ = command(["/usr/bin/osascript", helper, "preflight"], timeout=15)
+        _ = self.native_control("preflight", timeout=15)
         self.checks["native_gui_preflight"] = True
+        if self.config.window_smoke:
+            self.required_screenshot("screen-capture-preflight")
         self.config.work.mkdir(parents=True, exist_ok=True)
         self.environment = {
             "UV_TOOL_DIR": str(self.config.work / "tools"),
@@ -224,7 +272,8 @@ class NativeAcceptance:
             "PD_OCR_SIMPLE_GUI_STATE_ROOT": str(self.config.work / "state"),
             "PD_OCR_SIMPLE_GUI_CACHE_ROOT": str(self.config.work / "cache"),
             "PD_SUITE_DATA_DIR": str(self.config.work / "suite"),
-            "PDOMAIN_GPU_BACKEND": "cpu",
+            "PDOMAIN_GPU_BACKEND": "" if self.config.window_smoke else "cpu",
+            "PGDP_GPU_BACKEND": "",
             "PDOMAIN_OCR_FAKE_DISPATCHER": "",
             "PDOMAIN_API_TOKEN": "",
             "OMP_NUM_THREADS": "2",
@@ -233,6 +282,7 @@ class NativeAcceptance:
             "DOCTR_CACHE_DIR": str(self.config.work / "models/doctr"),
             "HF_HOME": str(self.config.work / "models/huggingface"),
             "TORCH_HOME": str(self.config.work / "models/torch"),
+            "UV_CACHE_DIR": str(self.config.work / "uv-cache"),
             "PATH": os.environ["PATH"],
             "UV_NO_MODIFY_PATH": "1",
             "PD_OCR_NATIVE_USER_APPLICATIONS": "1",
@@ -253,9 +303,14 @@ class NativeAcceptance:
         self.config.check_fresh_installation()
         self.checks["native_install_cancel"] = True
         self.open_bundle(self.config.installer)
+        if self.config.window_smoke:
+            _ = self.native_control("wait", "Install", "Install OCR Simple GUI", "30")
+            _ = self.native_control("disable-setup-option", "Download DocTR", "20")
+            _ = self.native_control("disable-setup-option", "Automatically check for updates", "20")
         self.control("Install", "Install OCR Simple GUI", name="install-options")
         self.capture_progress("Installing OCR Simple GUI", name="install-progress", timeout=120)
-        self.capture_progress("Downloading OCR models", name="model-download-progress", timeout=1800)
+        if not self.config.window_smoke:
+            self.capture_progress("Downloading OCR models", name="model-download-progress", timeout=1800)
         self.control("Close", "Installation complete.", name="install-complete", timeout=1800)
         manifest = read_object(self.config.manifest)
         if manifest.get("uv_tool_dir") != str(self.config.work / "tools"):
@@ -272,6 +327,11 @@ class NativeAcceptance:
             if not path.exists():
                 raise AcceptanceError(f"Installed native control is missing: {path}")
         self.checks["native_gui_install"] = True
+        if self.config.window_smoke:
+            preferences = read_object(self.config.work / "config/preferences.json").get("app")
+            if not isinstance(preferences, dict) or preferences.get("auto_check_updates") is not False:
+                raise AcceptanceError("Installer did not save the selected update preference in scratch")
+            self.checks["update_preference_saved"] = True
 
     def wait_for_backend(self) -> InstanceRecord:
         deadline = time.monotonic() + 240
@@ -286,7 +346,7 @@ class NativeAcceptance:
                 return record
         raise AcceptanceError("Installed application did not publish a verified ready backend")
 
-    def verify_cpu(self, record: InstanceRecord) -> None:
+    def read_config(self, record: InstanceRecord) -> dict[str, JSONValue]:
         parsed = urlsplit(record.origin)
         if parsed.hostname is None:
             raise AcceptanceError("Missing instance host")
@@ -296,11 +356,136 @@ class NativeAcceptance:
             response = connection.getresponse()
             decoder: Callable[..., JSONValue] = json.loads
             value = decoder(response.read())
-            if response.status != 200 or not isinstance(value, dict) or value.get("detected_device") != "cpu":
-                raise AcceptanceError("Native app did not select CPU; OCR will not run")
+            if response.status != 200 or not isinstance(value, dict):
+                raise AcceptanceError("Native app did not report a valid /api/config response")
+            return value
         finally:
             connection.close()
+
+    def verify_cpu(self, record: InstanceRecord) -> None:
+        if self.read_config(record).get("detected_device") != "cpu":
+            raise AcceptanceError("Native app did not select CPU; OCR will not run")
         self.checks["native_cpu_selected"] = True
+
+    def verify_native_locations(self) -> None:
+        home = self.config.work / "location-probe-home"
+        home.mkdir()
+        output = self.config.output / "macos-locations.json"
+        environment = {
+            name: value
+            for name, value in os.environ.items()
+            if not name.startswith(("PD_OCR_SIMPLE_GUI_", "XDG_"))
+        }
+        environment["HOME"] = str(home)
+        _ = command(
+            [
+                str(self.config.tool / "bin/python"),
+                "-I",
+                "-c",
+                """
+import json
+import sys
+from pathlib import Path
+from pdomain_ocr_simple_gui.locations import get_locations
+
+locations = get_locations()
+keys = ("config_root", "data_root", "state_root", "cache_root", "preferences_path")
+Path(sys.argv[1]).write_text(json.dumps({key: str(getattr(locations, key)) for key in keys}, indent=2))
+""",
+                str(output),
+            ],
+            env=environment,
+        )
+        support = home / "Library/Application Support/pdomain-ocr-simple-gui"
+        expected = {
+            "config_root": str(support),
+            "data_root": str(support),
+            "state_root": str(support),
+            "cache_root": str(home / "Library/Caches/pdomain-ocr-simple-gui"),
+            "preferences_path": str(support / "preferences.json"),
+        }
+        if read_object(output) != expected:
+            raise AcceptanceError("Installed app did not use the expected macOS Library layout")
+        self.checks["default_macos_locations"] = output.name
+
+    def native_window_smoke(self, record: InstanceRecord) -> None:
+        report = self.config.output / "macos-compute.json"
+        _ = command(
+            [
+                str(self.config.tool / "bin/python"),
+                "-I",
+                "-c",
+                """
+import json
+import platform
+import sys
+from pathlib import Path
+import torch
+
+report = {
+    "mach": platform.machine(),
+    "mps_built": torch.backends.mps.is_built(),
+    "mps_available": torch.backends.mps.is_available(),
+}
+Path(sys.argv[1]).write_text(json.dumps(report, indent=2))
+""",
+                str(report),
+            ],
+            timeout=120,
+        )
+        config = self.read_config(record)
+        torch = read_object(report)
+        message = compute_message(config, torch)
+        _ = report.write_text(
+            json.dumps(
+                {**torch, "platform": config["platform"], "detected_device": config["detected_device"]},
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        self.checks["native_compute_report"] = report.name
+        self.verify_native_locations()
+
+        fixtures = self.config.work / "native-picker-fixtures"
+        fixtures.mkdir()
+        file_name = "window-fixture.png"
+        folder_name = "native-folder"
+        _ = shutil.copyfile(self.config.repo / "tests/e2e/fixtures/known_good_page.png", fixtures / file_name)
+        (fixtures / folder_name).mkdir()
+        _ = self.native_control("assert-app-window", timeout=50)
+        self.required_screenshot("01-app-window")
+        _ = self.native_control("open-picker", "file", str(fixtures), file_name, folder_name, timeout=75)
+        self.required_screenshot("02-file-picker")
+        _ = self.native_control("cancel-picker")
+        _ = self.native_control("open-picker", "folder", str(fixtures), file_name, folder_name, timeout=75)
+        self.required_screenshot("03-folder-picker")
+        _ = self.native_control("cancel-picker")
+        _ = self.native_control("compute-settings", message, timeout=60)
+        self.required_screenshot("04-compute-settings")
+        captures = [
+            self.screenshot_dir / f"0{index}-{name}.png"
+            for index, name in enumerate(
+                ("app-window", "file-picker", "folder-picker", "compute-settings"),
+                start=1,
+            )
+        ]
+        if len({hashlib.sha256(path.read_bytes()).digest() for path in captures}) != len(captures):
+            raise AcceptanceError("Native window screenshots did not show distinct states")
+
+        _ = self.native_control("close-app-window")
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            if not self.config.record.exists():
+                try:
+                    _ = request_instance(record, "status", timeout=1)
+                except OSError:
+                    break
+            time.sleep(0.2)
+        else:
+            raise AcceptanceError("Native backend did not exit after the application window closed")
+        self.checks["native_window_close_stopped_backend"] = True
+        self.record = None
 
     def lifecycle(self, record: InstanceRecord) -> None:
         def tabs(expected: int) -> None:
@@ -385,6 +570,10 @@ class NativeAcceptance:
         raise AcceptanceError("App still had an active operation when uninstall started")
 
     def uninstall(self) -> None:
+        if self.config.window_smoke:
+            data = self.config.work / "data"
+            data.mkdir(exist_ok=True)
+            _ = (data / "retained-ocr-output.txt").write_text("Test OCR output\n", encoding="utf-8")
         saved = snapshot_files([self.config.work / "data", self.config.work / "config"])
         model_sizes = {
             str(path): path.stat().st_size
@@ -454,9 +643,12 @@ class NativeAcceptance:
             self.open_bundle(self.config.application)
             record = self.wait_for_backend()
             self.checks["native_bundle_launch"] = True
-            self.verify_cpu(record)
-            self.checks["real_cpu_ocr"] = run_ocr(self.config.repo, self.config.output, record.origin)
-            self.lifecycle(record)
+            if self.config.window_smoke:
+                self.native_window_smoke(record)
+            else:
+                self.verify_cpu(record)
+                self.checks["real_cpu_ocr"] = run_ocr(self.config.repo, self.config.output, record.origin)
+                self.lifecycle(record)
             self.uninstall()
             passed = True
         except Exception as error:
@@ -477,11 +669,15 @@ def main() -> None:
     _ = parser.add_argument("--installer", type=Path, required=True)
     _ = parser.add_argument("--work-dir", type=Path, required=True)
     _ = parser.add_argument("--out-dir", type=Path, default=Path("acceptance-out/native"))
+    _ = parser.add_argument(
+        "--window-smoke", action="store_true", help="Drive the installed native window without OCR"
+    )
 
     class Arguments(argparse.Namespace):
         installer: Path = Path()
         work_dir: Path = Path()
         out_dir: Path = Path()
+        window_smoke: bool = False
 
     args = parser.parse_args(namespace=Arguments())
     config = Configuration(
@@ -489,6 +685,7 @@ def main() -> None:
         installer=Path(args.installer).resolve(),
         work=Path(args.work_dir).resolve(),
         output=Path(args.out_dir).resolve(),
+        window_smoke=args.window_smoke,
     )
     NativeAcceptance(config).run()
 

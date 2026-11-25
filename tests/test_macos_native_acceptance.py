@@ -180,3 +180,42 @@ def test_failed_native_command_does_not_create_an_ocr_pass_result(
     with pytest.raises(native.AcceptanceError, match="interrupted process"):
         _ = native.run_ocr(tmp_path, tmp_path / "out", "http://127.0.0.1:8004")
     assert not (tmp_path / "out/ocr/results.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("available", "device", "message"),
+    [(True, "mps", "Metal (MPS) is available"), (False, "cpu", "detected CPU only")],
+)
+def test_native_compute_message_matches_actual_device(available: bool, device: str, message: str) -> None:
+    config: dict[str, native.JSONValue] = {"platform": "darwin", "detected_device": device}
+    torch: dict[str, native.JSONValue] = {"mach": "arm64", "mps_built": True, "mps_available": available}
+    assert message in native.compute_message(config, torch)
+
+
+@pytest.mark.parametrize(("platform", "device"), [("win32", "cpu"), ("darwin", "mps")])
+def test_native_compute_rejects_wrong_platform_or_device(platform: str, device: str) -> None:
+    config: dict[str, native.JSONValue] = {"platform": platform, "detected_device": device}
+    torch: dict[str, native.JSONValue] = {"mach": "arm64", "mps_built": True, "mps_available": False}
+    with pytest.raises(native.AcceptanceError, match=r"compute|macOS"):
+        _ = native.compute_message(config, torch)
+
+
+def test_native_window_rejects_invalid_screenshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    config = native.Configuration(
+        repo=tmp_path,
+        installer=tmp_path / "installer.app",
+        work=tmp_path / "work",
+        output=tmp_path / "out",
+        window_smoke=True,
+    )
+    acceptance = native.NativeAcceptance(config)
+    acceptance.screenshot_dir = tmp_path
+
+    def invalid_capture(argv: list[str]) -> str:
+        _ = Path(argv[-1]).write_bytes(b"not a PNG")
+        return ""
+
+    monkeypatch.setattr(native, "command", invalid_capture)
+    with pytest.raises(native.AcceptanceError, match="valid PNG"):
+        acceptance.required_screenshot("01-app-window")
+    assert "01-app-window" not in acceptance.checks
