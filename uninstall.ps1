@@ -11,7 +11,8 @@ param(
     [switch]$RemoveUv,
     [switch]$RemoveUvPython,
     [switch]$RemoveUvCache,
-    [switch]$SuiteStatus
+    [switch]$SuiteStatus,
+    [switch]$DeferBootstrapperRemoval
 )
 $ErrorActionPreference = 'Stop'
 $RuntimeHelper = Join-Path $PSScriptRoot 'runtime-registration.ps1'
@@ -72,7 +73,12 @@ function Get-DesktopUninstallPlan {
 }
 
 function Remove-DesktopOwnedFiles {
-    param([Parameter(Mandatory = $true)]$Plan)
+    param([Parameter(Mandatory = $true)]$Plan, [switch]$DeferBootstrapperRemoval)
+    $Bootstrapper = Join-Path $Plan.install_root 'OCR-Simple-GUI.exe'
+    if (-not $DeferBootstrapperRemoval -and (Test-Path -LiteralPath $Bootstrapper)) {
+        Assert-PlainPath -Path $Bootstrapper
+        Remove-Item -LiteralPath $Bootstrapper -Force
+    }
     foreach ($Shortcut in $Plan.shortcut_paths) {
         if (Test-Path -LiteralPath $Shortcut) { Remove-Item -LiteralPath $Shortcut -Force }
     }
@@ -82,6 +88,9 @@ function Remove-DesktopOwnedFiles {
     }
     $Menu = Split-Path -Parent $Plan.shortcut_paths[0]
     if ((Test-Path -LiteralPath $Menu) -and @(Get-ChildItem -LiteralPath $Menu -Force).Count -eq 0) { Remove-Item -LiteralPath $Menu }
+    if (-not $DeferBootstrapperRemoval -and @(Get-ChildItem -LiteralPath $Plan.install_root -Force).Count -eq 0) {
+        Remove-Item -LiteralPath $Plan.install_root
+    }
 }
 
 function Get-DesktopInstallLocations {
@@ -812,7 +821,8 @@ function Invoke-DesktopUninstall {
         [switch]$RemoveVcRuntime,
         [switch]$RemoveUv,
         [switch]$RemoveUvPython,
-        [switch]$RemoveUvCache
+        [switch]$RemoveUvCache,
+        [switch]$DeferBootstrapperRemoval
     )
     if ($PruneCache -and $RemoveUvCache) { throw 'Please choose either uv cache prune or full cache removal. Nothing was removed.' }
     if ($ModelCleanupToken -and (-not $RemoveModels -or $ModelCleanupToken -cnotmatch '^[0-9a-f]{64}$')) {
@@ -1014,7 +1024,7 @@ function Invoke-DesktopUninstall {
         Invoke-DesktopUvRemoval -Plan $UvRemovalPlan -RemoveUv:$RemoveUv -RemoveUvPython:$RemoveUvPython -RemoveUvCache:$RemoveUvCache
     }
     Unregister-DesktopUninstallEntry -InstallRoot $InstallRoot
-    Remove-DesktopOwnedFiles -Plan $Plan
+    Remove-DesktopOwnedFiles -Plan $Plan -DeferBootstrapperRemoval:$DeferBootstrapperRemoval
     $PartialData = ($DeletedData -and ($SkippedData.Count -gt 0)) -or ($DeletedData -and ($KeptDuringDelete.Count -gt 0)) -or ($TrimmedRoots.Count -gt 0)
     Write-Output (Get-DesktopRemovalSummary -RemoveData:$DeletedData -RemoveModels:$DeletedModels -PartialData:$PartialData)
     if ($RuntimeSummary) { Write-Output $RuntimeSummary }
@@ -1070,5 +1080,5 @@ function Write-DesktopSuiteStatus {
 if ($MyInvocation.InvocationName -ne '.') {
     if ($SuiteStatus) { Write-DesktopSuiteStatus; return }
     if (-not $ManifestPath) { $ManifestPath = Join-Path $env:LOCALAPPDATA 'Programs/pdomain-ocr-simple-gui/install-manifest.json' }
-    Invoke-DesktopUninstall -ManifestPath $ManifestPath -Yes:$Yes -RemoveData:$RemoveData -RemoveModels:$RemoveModels -ModelCleanupToken $ModelCleanupToken -RemoveSuite:$RemoveSuite -PruneCache:$PruneCache -KeepVcRuntime:$KeepVcRuntime -RemoveVcRuntime:$RemoveVcRuntime -RemoveUv:$RemoveUv -RemoveUvPython:$RemoveUvPython -RemoveUvCache:$RemoveUvCache
+    Invoke-DesktopUninstall -ManifestPath $ManifestPath -Yes:$Yes -RemoveData:$RemoveData -RemoveModels:$RemoveModels -ModelCleanupToken $ModelCleanupToken -RemoveSuite:$RemoveSuite -PruneCache:$PruneCache -KeepVcRuntime:$KeepVcRuntime -RemoveVcRuntime:$RemoveVcRuntime -RemoveUv:$RemoveUv -RemoveUvPython:$RemoveUvPython -RemoveUvCache:$RemoveUvCache -DeferBootstrapperRemoval:$DeferBootstrapperRemoval
 }

@@ -70,7 +70,7 @@ try {
     Remove-Item -LiteralPath $ToolDir -Recurse -Force
     $script:RuntimeRemovalCalls = 0
     function Invoke-VcRuntimeUninstall { $script:RuntimeRemovalCalls++; throw 'Runtime removal cancelled.' }
-    $Messages = Invoke-DesktopUninstall -ManifestPath $ManifestPath -Yes | Out-String
+    $Messages = Invoke-DesktopUninstall -ManifestPath $ManifestPath -Yes -DeferBootstrapperRemoval | Out-String
     if ($script:RuntimeRemovalCalls -ne 0 -or $Messages -notlike '*Microsoft runtime*kept*') { throw 'Default removal must keep the runtime.' }
     if ((Test-Path -LiteralPath $ManifestPath) -or -not (Test-Path -LiteralPath $Unrelated) -or -not (Test-Path -LiteralPath (Join-Path $InstallRoot 'OCR-Simple-GUI.exe'))) { throw 'Already-removed cleanup did not preserve unrelated files and the executing wrapper.' }
     $Manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $ManifestPath
@@ -264,11 +264,16 @@ try {
     if (-not (Test-Path -LiteralPath $SafeData) -or -not (Test-Path -LiteralPath $SafeModel) -or -not (Test-Path -LiteralPath $Shared)) {
         throw 'Default removal deleted optional data or models.'
     }
+    if ((Test-Path -LiteralPath (Join-Path $InstallRoot 'OCR-Simple-GUI.exe')) -or -not (Test-Path -LiteralPath $Unrelated)) {
+        throw 'Standalone removal must delete the owned executable and preserve unrelated files.'
+    }
+    Remove-Item -LiteralPath $Unrelated
     Reset-RemovalFixture
     Invoke-DesktopUninstall -ManifestPath $ManifestPath -Yes -RemoveData
     if ((Test-Path -LiteralPath $SafeData) -or -not (Test-Path -LiteralPath $SafeModel) -or -not (Test-Path -LiteralPath $Shared)) {
         throw 'Data removal was not limited to data_paths.'
     }
+    if (Test-Path -LiteralPath $InstallRoot) { throw 'Standalone removal left an empty owned installation directory.' }
     # The summary above is checked on the next removal. Re-read the data sentence from a fresh run.
     Reset-RemovalFixture
     $null = New-Item -ItemType Directory -Force -Path $SafeData

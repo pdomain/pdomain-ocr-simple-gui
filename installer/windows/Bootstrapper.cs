@@ -457,9 +457,15 @@ internal sealed class SetupForm : Form
         string runtime = removeVcRuntime.Checked ? " Windows may ask for administrator permission." : "";
         status.Text = "Will remove " + String.Join(", ", removals) + ". " + suite + data + models + tools + cache + runtime + " GPU drivers stay.";
     }
+    private static bool RunsInstalledBootstrapper()
+    {
+        return String.Equals(Path.GetFullPath(Application.ExecutablePath),
+            Path.Combine(Program.InstallRoot, "OCR-Simple-GUI.exe"), StringComparison.OrdinalIgnoreCase);
+    }
     private string RemovalArguments()
     {
         string arguments = "-Yes -ManifestPath \"" + Path.Combine(Program.InstallRoot, "install-manifest.json") + "\"";
+        if (RunsInstalledBootstrapper()) arguments += " -DeferBootstrapperRemoval";
         if (deleteData) arguments += " -RemoveData";
         if (deleteModels) arguments += " -RemoveModels -ModelCleanupToken " + modelCleanupToken;
         if (deleteSuite) arguments += " -RemoveSuite";
@@ -606,7 +612,7 @@ internal sealed class SetupForm : Form
         if (uninstall)
         {
             string exe = Application.ExecutablePath;
-            if (String.Equals(Path.GetFullPath(exe), Path.Combine(Program.InstallRoot, "OCR-Simple-GUI.exe"), StringComparison.OrdinalIgnoreCase))
+            if (RunsInstalledBootstrapper())
             {
                 string escaped = exe.Replace("'", "''");
                 string cleanup = "Wait-Process -Id " + Process.GetCurrentProcess().Id + " -ErrorAction SilentlyContinue; Remove-Item -LiteralPath '" + escaped + "' -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath '" + Program.InstallRoot.Replace("'", "''") + "' -ErrorAction SilentlyContinue";
