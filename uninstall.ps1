@@ -466,6 +466,8 @@ print(json.dumps({'cache': str(cache), 'token': token, 'paths': [str(item.path) 
 function Get-DesktopRuntimeRemovalPackage {
     param([string]$ToolDir)
     if (-not (Get-Command Get-DesktopRuntimePackage -ErrorAction SilentlyContinue) -or
+        -not (Get-Command Start-ElevatedInstaller -CommandType Function -ErrorAction SilentlyContinue) -or
+        -not (Get-Command Test-UacCancelled -CommandType Function -ErrorAction SilentlyContinue) -or
         $env:PD_SIMPLE_GUI_SKIP_VC_RUNTIME -eq '1') { return }
     $Python = Join-Path $ToolDir 'Scripts/python.exe'
     if (-not (Test-Path -LiteralPath $Python -PathType Leaf) -or (Test-DesktopCliUsesRuntime (Split-Path -Parent $ToolDir))) { return }
@@ -498,16 +500,14 @@ function Invoke-VcRuntimeUninstall {
     $Lock = [IO.File]::OpenRead($Path)
     try {
         if ((Get-DesktopRuntimeFingerprint $Entry[0]) -cne $Selection.Fingerprint) { return 'kept' }
-        $Process = Start-Process -FilePath $Path -ArgumentList '/uninstall /passive /norestart' -Verb RunAs -Wait -PassThru
+        $ExitCode = Start-ElevatedInstaller -FilePath $Path -Arguments '/uninstall /passive /norestart'
     } catch {
-        for ($Exception = $_.Exception; $Exception; $Exception = $Exception.InnerException) {
-            if ($Exception -is [System.ComponentModel.Win32Exception] -and $Exception.NativeErrorCode -eq 1223) { return 'kept' }
-        }
+        if (Test-UacCancelled -Exception $_.Exception) { return 'kept' }
         throw
     } finally {
         $Lock.Dispose()
     }
-    switch ($Process.ExitCode) {
+    switch ($ExitCode) {
         0 {
             if (@(Get-DesktopRuntimePackage | Where-Object { $_.PackageId -ceq $Selection.Package.PackageId }).Count -eq 0) { return 'removed' }
             return 'kept'
@@ -515,7 +515,7 @@ function Invoke-VcRuntimeUninstall {
         1602 { return 'kept' }
         3010 { return 'restart-required' }
         1641 { return 'restart-required' }
-        default { throw "Microsoft Visual C++ x64 removal returned exit code $($Process.ExitCode)." }
+        default { throw "Microsoft Visual C++ x64 removal returned exit code $ExitCode." }
     }
 }
 
@@ -561,7 +561,8 @@ print(base)
     if ($RuntimeSelection -or $ModelSelection) {
         $Functions = @('Test-DesktopCliUsesRuntime')
         if ($RuntimeSelection) {
-            $Functions += @('Assert-PlainPath', 'Get-DesktopRuntimePackage', 'Get-DesktopRuntimeFingerprint', 'Invoke-VcRuntimeUninstall')
+            $Functions += @('Assert-PlainPath', 'Get-DesktopRuntimePackage', 'Get-DesktopRuntimeFingerprint',
+                'Start-ElevatedInstaller', 'Test-UacCancelled', 'Invoke-VcRuntimeUninstall')
         }
         $Definitions = foreach ($Name in $Functions) {
             'function ' + $Name + ' {' + (Get-Command $Name -CommandType Function).Definition + '}'
@@ -847,7 +848,7 @@ function Invoke-DesktopUninstall {
         }
         $Prompt += ' GPU drivers will be kept.'
         if ($RuntimeSelection) {
-            $Prompt += ' ' + (Get-DesktopDependencyWarning -Name 'the shared Microsoft Visual C++ Redistributable (x64)' -Origin $Plan.dependencies.vc_runtime)
+            $Prompt += ' Microsoft provides the Visual C++ runtime, and many Windows apps use it. Removing it can stop other apps from working. Keep it unless you need to remove it. Windows may ask for administrator permission.'
         } else {
             $Prompt += ' The Microsoft runtime will be kept.'
         }

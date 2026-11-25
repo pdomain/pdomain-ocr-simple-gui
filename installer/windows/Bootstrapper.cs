@@ -94,6 +94,8 @@ internal sealed class SetupForm : Form
         uninstall = removing;
         operationStep = uninstall ? "Uninstall" : "Setup";
         Text = uninstall ? "Remove OCR Simple GUI" : "Install OCR Simple GUI";
+        using (Stream icon = typeof(SetupForm).Assembly.GetManifestResourceStream("setup.ico"))
+            Icon = new Icon(icon);
         Size = new Size(760, 640); MinimumSize = new Size(600, 520); StartPosition = FormStartPosition.CenterScreen;
         status.Height = uninstall ? 144 : 110;
         status.Text = uninstall ? "Checking which files and shared components can be removed." : "Checking which OCR dependencies are installed.";
@@ -300,7 +302,8 @@ internal sealed class SetupForm : Form
             "Other apps may use the following items. Remove them anyway?\r\n\r\n" + String.Join("\r\n", warnings),
             Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return false;
         if (removeVcRuntime.Enabled && removeVcRuntime.Checked && MessageBox.Show(this,
-            "Removing the Microsoft Visual C++ Redistributable can stop other Windows apps from starting. Remove it along with OCR Simple GUI?",
+            "Microsoft provides the Visual C++ runtime, and many Windows apps use it. Removing it can stop other apps from working. Keep it unless you need to remove it.\r\n\r\n" +
+            "Windows may ask for administrator permission. Remove the runtime along with OCR Simple GUI?",
             "Remove the Visual C++ runtime?", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             removeVcRuntime.Checked = false;
         return true;

@@ -4,20 +4,25 @@ $Source = Get-Content (Join-Path $PSScriptRoot 'Bootstrapper.cs') -Raw
 foreach ($Contract in @(
     'CreateNoWindow = true', 'UseShellExecute = false', 'BeginOutputReadLine', 'BeginErrorReadLine', 'Retry',
     '--launch', '--uninstall', 'payload.zip', '-RemoveData', '-RemoveModels', '-RemoveSuite', '-PruneCache', '-SuiteStatus',
-    "Also delete this app's projects, uploads, outputs, and settings", 'Also delete downloaded OCR models',
-    'Also remove the shared pdomain suite. No other pdomain apps are installed.',
-    'Prune python library cache (uv) - next install will take longer', 'virtual-env', 'tool-install'
+    "Also delete this app's projects, uploads, outputs, and settings", 'eligible OCR model files',
+    'Remove the shared pdomain app registry and interface preferences',
+    'Prune unused packages from the uv cache', 'virtual-env', 'tool-install'
     'Text = "Remove the Microsoft Visual C++ Redistributable (x64)", Checked = false',
     'deleteVcRuntime = removeVcRuntime.Enabled && removeVcRuntime.Checked;'
     'if (deleteVcRuntime) arguments += " -RemoveVcRuntime";'
     '-PrepareVcRuntime', 'Install Visual C++ Runtime', 'runtime-restart-required', 'vc-runtime-eligible',
     'Pre-download DocTR OCR and page layout model files',
+    'GetManifestResourceStream("setup.ico")', 'Microsoft provides the Visual C++ runtime',
     '-DependencyStatus', '-SkipModels', '-RemoveUv', '-RemoveUvPython', '-RemoveUvCache',
     'Already installed', 'Installed by OCR Simple GUI', 'Already present before setup', 'Origin unknown',
     'Python for OCR Simple GUI (uv downloads it if needed)',
     'Columns.Add("Step"', 'Columns.Add("Message"', 'PD_OCR_SETUP_STEP: '
 )) {
     if (-not $Source.Contains($Contract)) { throw "Missing bootstrapper contract: $Contract" }
+}
+$Build = Get-Content (Join-Path $PSScriptRoot 'build.ps1') -Raw
+foreach ($Contract in @('"/win32icon:$Icon"', '"/resource:$Icon,setup.ico"', 'Start-ElevatedInstaller', 'Test-UacCancelled')) {
+    if (-not $Build.Contains($Contract)) { throw "Missing Windows build contract: $Contract" }
 }
 $Install = Get-Content (Join-Path $Root 'install.ps1') -Raw
 if (-not $Install.Contains('PD_SIMPLE_GUI_INSTALL_WHEEL')) { throw 'Local wheel input missing' }
