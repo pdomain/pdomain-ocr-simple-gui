@@ -27,7 +27,7 @@ The `ci` dependency graph runs that frozen frontend install once. It includes
 pre-commit, read-only Python lint/format checks, configured basedpyright,
 frontend typecheck/build, ordinary pytest, behavior coverage, smoke, packaging
 tests, frontend format/lint checks, Vitest, knip, and fast browser e2e. It then
-builds release artifacts and runs the Agentic Docs strict check.
+builds release artifacts and runs the Agent Practice Docs strict check.
 
 `ci-slow` is the release preflight. It runs `ci`, then the real-OCR acceptance
 test (`just real-ocr-acceptance`, `tests/e2e/test_real_ocr_acceptance.py`).

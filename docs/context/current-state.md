@@ -13,7 +13,7 @@ Kind: context
 - **Kind:** context
 - **Status:** active
 - **Read when:** starting repository work or checking current operational risks.
-- **Search terms:** current state, shipped architecture, CI, risks, Agentic Docs,
+- **Search terms:** current state, shipped architecture, CI, risks, Agent Practice Docs,
   issue migration.
 
 ## What matters now
