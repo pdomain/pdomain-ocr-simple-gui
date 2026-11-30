@@ -467,7 +467,7 @@ ci:
 _task-ci: setup frontend-install pre-commit-check lint-check typecheck _task-frontend-typecheck _task-frontend-build test behavior-coverage smoke _task-packaging-test _task-frontend-format-check _task-frontend-lint-check _task-frontend-test _task-frontend-knip _task-e2e-fast _task-build
     #!/usr/bin/env bash
     set -euo pipefail
-    agentic-docs check --strict --repo .
+    agent-practice-docs check --strict --repo .
     echo "NOTE: just ci does not run the real-OCR browser acceptance test; just ci-slow (the release preflight) does."
 
 # Release preflight: the full gate plus the real-OCR acceptance test.

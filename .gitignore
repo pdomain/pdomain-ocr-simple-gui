@@ -84,4 +84,4 @@ frontend/node_modules
 # Transient snapshot from `just frontend-install` regression guard
 frontend/pnpm-workspace.yaml.preinstall
 /.docgraph/
-/.agentic-docs/
+/.agent-practice-docs/
