@@ -83,6 +83,7 @@ artifacts = ["src/pdomain_ocr_simple_gui/frontend/**/*"]
 # symlinks to the uv-managed interpreter, which uv refuses to unpack.
 exclude = [
     ".docgraph/**",
+    ".agentic-docs/**",
     ".worktrees/**",
     ".venv*/**",
     "node_modules/**",
