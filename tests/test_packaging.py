@@ -105,6 +105,7 @@ def _write_generated_packaging_state(project_root: Path) -> set[str]:
     """Create generated state whose presence in an archive is a packaging leak."""
     generated_files = {
         ".docgraph/index.db": "generated index\n",
+        ".agentic-docs/index.db": "generated index\n",
         ".worktrees/fixture/README": "generated worktree state\n",
         ".venv/pyvenv.cfg": "generated environment\n",
         ".venv-container/pyvenv.cfg": "generated environment\n",
@@ -159,6 +160,7 @@ def _assert_no_generated_members(*, members: set[str], archive_name: str) -> Non
     """Assert that *archive_name* has no generated state or tool caches."""
     prohibited_markers = (
         ".docgraph/",
+        ".agentic-docs/",
         ".worktrees/",
         ".venv/",
         ".venv-container/",
