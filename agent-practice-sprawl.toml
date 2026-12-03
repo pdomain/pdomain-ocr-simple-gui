@@ -424,11 +424,6 @@ reason = "existing import exposed when split by directory; retire in redesign"
 since = 2026-12-02
 
 [[exception]]
-edge = "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.statecharts : src/pdomain_ocr_simple_gui/statecharts/job_lifecycle.py"
-reason = "existing import exposed when split by directory; retire in redesign"
-since = 2026-12-02
-
-[[exception]]
 edge = "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.testing : src/pdomain_ocr_simple_gui/testing/fake_dispatcher.py"
 reason = "existing import exposed when split by directory; retire in redesign"
 since = 2026-12-02
