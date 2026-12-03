@@ -1,0 +1,1134 @@
+{
+  "graph_rule": 1,
+  "sections": {
+    "arch-api-break": {},
+    "arch-crossing": {},
+    "arch-dead-code": {
+      "src/pdomain_ocr_simple_gui/instance.py::cls": {
+        "value": 1
+      }
+    },
+    "arch-dead-shim": {
+      "frontend/shims/jsx-dev-runtime.ts::<module>": {
+        "value": 1
+      },
+      "frontend/src/jsx-dev-runtime-shim.ts::<module>": {
+        "value": 1
+      }
+    },
+    "arch-divergent": {},
+    "arch-middle-man": {
+      "src/pdomain_ocr_simple_gui/app.py::_SharedPrefsAdapter": {
+        "value": 1
+      }
+    },
+    "arch-passthrough": {
+      "frontend/src/components/SourcePicker.tsx::<module>": {
+        "value": 2
+      },
+      "installer/install_engine.py::<module>": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/app.py::<module>": {
+        "value": 3
+      },
+      "src/pdomain_ocr_simple_gui/app_preferences.py::<module>": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/auth.py::<module>": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/layout_pass.py::<module>": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/recent_projects.py::<module>": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/statecharts/job_lifecycle.py::<module>": {
+        "value": 1
+      }
+    },
+    "arch-repeated-literal": {
+      "literal::/api/lifecycle/bootstrap": {
+        "value": 2
+      },
+      "literal::/usr/bin/open": {
+        "value": 2
+      },
+      "literal::/usr/bin/osascript": {
+        "value": 2
+      },
+      "literal::HF_HOME": {
+        "value": 2
+      },
+      "literal::HF_HUB_CACHE": {
+        "value": 2
+      },
+      "literal::HUGGINGFACE_HUB_CACHE": {
+        "value": 2
+      },
+      "literal::PDOMAIN_API_TOKEN": {
+        "value": 2
+      },
+      "literal::PD_SIMPLE_GUI_INSTALL_ROOT": {
+        "value": 2
+      },
+      "literal::PD_SUITE_DATA_DIR": {
+        "value": 2
+      },
+      "literal::XDG_CACHE_HOME": {
+        "value": 3
+      },
+      "literal::XDG_DATA_HOME": {
+        "value": 3
+      }
+    },
+    "arch-shim": {
+      "src/pdomain_ocr_simple_gui/routes/downloads.py::<module>": {
+        "value": 1
+      }
+    },
+    "arch-single-impl": {},
+    "arch-unstable-interface": {},
+    "arch-unused-dependency": {
+      "pyproject.toml::aiofiles": {
+        "value": 1
+      },
+      "pyproject.toml::pdomain-book-contracts": {
+        "value": 1
+      },
+      "pyproject.toml::pydantic-settings": {
+        "value": 1
+      },
+      "pyproject.toml::python-multipart": {
+        "value": 1
+      },
+      "pyproject.toml::python-statemachine": {
+        "value": 1
+      }
+    },
+    "arch-version-pair": {},
+    "boundary-edges": {},
+    "boundary-edges-full": {},
+    "clones": {
+      "install.sh <> installer/macos/build.sh": {
+        "value": 9
+      },
+      "install.sh <> installer/macos/install-native.sh": {
+        "value": 33
+      },
+      "installer/unix/native.py <> src/pdomain_ocr_simple_gui/routes/locations.py": {
+        "value": 11
+      },
+      "scripts/local-check.sh <> scripts/local-frontend-install.sh": {
+        "value": 10
+      },
+      "scripts/local-run.sh <> scripts/local-upgrade-deps.sh": {
+        "value": 19
+      },
+      "src/pdomain_ocr_simple_gui/desktop.py <> src/pdomain_ocr_simple_gui/desktop.py": {
+        "value": 9
+      },
+      "src/pdomain_ocr_simple_gui/desktop_runtime.py <> src/pdomain_ocr_simple_gui/routes/lifecycle.py": {
+        "value": 10
+      },
+      "src/pdomain_ocr_simple_gui/model_download.py <> src/pdomain_ocr_simple_gui/routes/model_cache.py": {
+        "value": 10
+      },
+      "src/pdomain_ocr_simple_gui/routes/jobs.py <> src/pdomain_ocr_simple_gui/routes/pages.py": {
+        "value": 9
+      },
+      "src/pdomain_ocr_simple_gui/uninstall_support.py <> src/pdomain_ocr_simple_gui/uninstall_support.py": {
+        "value": 15
+      }
+    },
+    "edges": {
+      "installer -> installer.unix : installer/unix/native.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.output : src/pdomain_ocr_simple_gui/output/artifacts.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.output : src/pdomain_ocr_simple_gui/output/config.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.routes : src/pdomain_ocr_simple_gui/routes/config.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.routes : src/pdomain_ocr_simple_gui/routes/downloads.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.routes : src/pdomain_ocr_simple_gui/routes/jobs.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.routes : src/pdomain_ocr_simple_gui/routes/lifecycle.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.routes : src/pdomain_ocr_simple_gui/routes/locations.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.routes : src/pdomain_ocr_simple_gui/routes/model_cache.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.routes : src/pdomain_ocr_simple_gui/routes/pages.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.routes : src/pdomain_ocr_simple_gui/routes/prefs.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.routes : src/pdomain_ocr_simple_gui/routes/updates.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.routes : src/pdomain_ocr_simple_gui/routes/uploads.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.routes : src/pdomain_ocr_simple_gui/routes/words.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.runtime : src/pdomain_ocr_simple_gui/runtime/mode.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.runtime : src/pdomain_ocr_simple_gui/runtime/ocr_engines.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.sources : src/pdomain_ocr_simple_gui/sources/__init__.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.sources : src/pdomain_ocr_simple_gui/sources/local_path.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.sources : src/pdomain_ocr_simple_gui/sources/uploaded_files.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.output -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/locations.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.output -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/storage.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.output -> pdomain_ocr_simple_gui.runtime : src/pdomain_ocr_simple_gui/runtime/mode.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/activity_gate.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/app.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/auth.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/cache_configuration.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/constants.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/desktop_runtime.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/desktop_update_worker.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/job_creation.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/job_service.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/lifecycle.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/locations.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/migration.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/model_catalog.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/model_download.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/models.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/page_words.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/pathsafety.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/pipeline.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/recent_projects.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/statecharts/job_lifecycle.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/storage.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/viewer_images.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui.output : src/pdomain_ocr_simple_gui/output/artifacts.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui.runtime : src/pdomain_ocr_simple_gui/runtime/container_detect.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui.runtime : src/pdomain_ocr_simple_gui/runtime/mode.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui.runtime : src/pdomain_ocr_simple_gui/runtime/ocr_engines.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui.sources : src/pdomain_ocr_simple_gui/sources/uploaded_files.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.sources -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/locations.py": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.sources -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/pathsafety.py": {
+        "value": 1
+      },
+      "scripts -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/app.py": {
+        "value": 1
+      },
+      "scripts -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/instance.py": {
+        "value": 1
+      }
+    },
+    "exceptions": {},
+    "fork-or-upstream": {},
+    "functions": {
+      "frontend/src/api/modelDownload.ts::readJob": {
+        "value": 21
+      },
+      "frontend/src/appSettingsPanels.tsx::UpdatePanelContent": {
+        "value": 27
+      },
+      "frontend/src/appSettingsPanels.tsx::queryFn#2": {
+        "value": 16
+      },
+      "frontend/src/components/JobConfigInline.tsx::JobConfigInline": {
+        "value": 34
+      },
+      "frontend/src/components/SourcePicker.tsx::SourcePicker": {
+        "value": 18
+      },
+      "frontend/src/components/StorageSettings.tsx::StorageSettings": {
+        "value": 21
+      },
+      "frontend/src/components/StorageSettings.tsx::readLocations": {
+        "value": 19
+      },
+      "frontend/src/pages/ModelDownloadPage.tsx::ModelDownload": {
+        "value": 16
+      },
+      "frontend/src/pages/ResultsPage.tsx::ResultsPage": {
+        "value": 25
+      },
+      "installer/unix/native.py::_record_components": {
+        "value": 25
+      },
+      "installer/unix/native.py::integrate": {
+        "value": 40
+      },
+      "installer/unix/native.py::mac_dialog": {
+        "value": 24
+      },
+      "installer/unix/native.py::main": {
+        "value": 19
+      },
+      "installer/unix/native.py::show_removal_preview": {
+        "value": 30
+      },
+      "installer/unix/native.py::uninstall": {
+        "value": 68
+      },
+      "installer/unix/shared_cleanup.py::_dependencies": {
+        "value": 19
+      },
+      "scripts/release-common.sh::pd_release_main": {
+        "value": 27
+      },
+      "src/pdomain_ocr_simple_gui/locations.py::get_locations": {
+        "value": 22
+      },
+      "src/pdomain_ocr_simple_gui/migration.py::_update_preferences": {
+        "value": 17
+      },
+      "src/pdomain_ocr_simple_gui/uninstall_support.py::_environment_owns_suite": {
+        "value": 17
+      },
+      "src/pdomain_ocr_simple_gui/uninstall_support.py::_guard_project_files": {
+        "value": 22
+      },
+      "src/pdomain_ocr_simple_gui/uninstall_support.py::_remove_updates": {
+        "value": 16
+      },
+      "src/pdomain_ocr_simple_gui/uninstall_support.py::execute_cleanup_plan": {
+        "value": 18
+      },
+      "src/pdomain_ocr_simple_gui/uninstall_support.py::plan_suite_cleanup": {
+        "value": 21
+      }
+    },
+    "module-capability": {},
+    "module-cluster": {
+      "frontend::clusters": {
+        "value": 1
+      },
+      "installer.unix::clusters": {
+        "value": 0
+      },
+      "installer::clusters": {
+        "value": 0
+      },
+      "pdomain_ocr_simple_gui.output::clusters": {
+        "value": 0
+      },
+      "pdomain_ocr_simple_gui.routes::clusters": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.runtime::clusters": {
+        "value": 0
+      },
+      "pdomain_ocr_simple_gui.sources::clusters": {
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui::clusters": {
+        "value": 1
+      },
+      "scripts::clusters": {
+        "value": 0
+      },
+      "tests.frontend::clusters": {
+        "value": 0
+      },
+      "tests.installer::clusters": {
+        "value": 0
+      },
+      "tests.pdomain_ocr_simple_gui.routes::clusters": {
+        "value": 0
+      },
+      "tests.pdomain_ocr_simple_gui.runtime::clusters": {
+        "value": 0
+      },
+      "tests.pdomain_ocr_simple_gui::clusters": {
+        "value": 0
+      },
+      "tests.scripts::clusters": {
+        "value": 0
+      }
+    },
+    "module-cochange": {
+      "install.sh <> installer/install_engine.py": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/pipeline.py <> src/pdomain_ocr_simple_gui/routes/pages.py": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/routes/jobs.py <> src/pdomain_ocr_simple_gui/storage.py": {
+        "value": 1
+      }
+    },
+    "module-consumer": {},
+    "module-prefixes": {},
+    "module-surface": {
+      "frontend::export": {
+        "value": 117
+      },
+      "pdomain_ocr_simple_gui.routes::route": {
+        "value": 29
+      },
+      "pdomain_ocr_simple_gui::export": {
+        "value": 27
+      },
+      "pdomain_ocr_simple_gui::route": {
+        "value": 3
+      }
+    },
+    "reimplementation": {
+      "installer/unix/native.py::save_removal_state#atomic-write": {
+        "value": 1
+      },
+      "scripts/export_openapi.py::main#json-io": {
+        "value": 1
+      },
+      "scripts/macos_native_acceptance.py::snapshot_files#file-hash": {
+        "value": 1
+      },
+      "scripts/macos_native_acceptance.py::verify_retained#file-hash": {
+        "value": 1
+      },
+      "scripts/windows_acceptance.py::main#json-io": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/__main__.py::_build_installed_app#json-io": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/app.py::_build_suite_app#json-io": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/app_preferences.py::_write_payload#atomic-write": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/app_preferences.py::_write_payload#json-io": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/desktop_update_worker.py::_write_json#json-io": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/locations.py::write_configured_data_root#atomic-write": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/locations.py::write_configured_data_root#json-io": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/migration.py::_hash#file-hash": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/migration.py::_rebase_projects#json-io": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/output/artifacts.py::read_job_output_mode#json-io": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/startup_page.py::_write#json-io": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/storage.py::_read_json_object#json-io": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/storage.py::write_page_artifacts#json-io": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/uninstall_support.py::_clear_matching_marker#json-io": {
+        "value": 1
+      }
+    },
+    "smell-async": {
+      "installer/unix/native.py::_owned_python_installation": {
+        "value": 1
+      },
+      "installer/unix/native.py::_python_inventory": {
+        "value": 1
+      },
+      "installer/unix/native.py::_record_components": {
+        "value": 5
+      },
+      "installer/unix/native.py::_remove_dependencies": {
+        "value": 3
+      },
+      "installer/unix/native.py::_show_dependency_removal_preview": {
+        "value": 1
+      },
+      "installer/unix/native.py::dependency_status": {
+        "value": 1
+      },
+      "installer/unix/native.py::install": {
+        "value": 1
+      },
+      "installer/unix/native.py::uninstall": {
+        "value": 3
+      },
+      "src/pdomain_ocr_simple_gui/job_service.py::rerun_page": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/pipeline.py::collect_images": {
+        "value": 3
+      },
+      "src/pdomain_ocr_simple_gui/routes/locations.py::migrate_data": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/routes/locations.py::preview_migration": {
+        "value": 1
+      },
+      "tests/test_unix_native.py::<module>": {
+        "value": 1
+      }
+    },
+    "smell-changelog-comment": {},
+    "smell-cognitive-complexity": {
+      "installer/install_engine.py::run": {
+        "value": 1
+      },
+      "installer/unix/native.py::_record_components": {
+        "value": 1
+      },
+      "installer/unix/native.py::_remove_dependencies": {
+        "value": 1
+      },
+      "installer/unix/native.py::_remove_prepared_paths": {
+        "value": 1
+      },
+      "installer/unix/native.py::_show_dependency_removal_preview": {
+        "value": 1
+      },
+      "installer/unix/native.py::integrate": {
+        "value": 1
+      },
+      "installer/unix/native.py::linux_dialog": {
+        "value": 1
+      },
+      "installer/unix/native.py::mac_dialog": {
+        "value": 1
+      },
+      "installer/unix/native.py::main": {
+        "value": 1
+      },
+      "installer/unix/native.py::show_removal_preview": {
+        "value": 1
+      },
+      "installer/unix/native.py::uninstall": {
+        "value": 1
+      },
+      "installer/unix/shared_cleanup.py::_dependencies": {
+        "value": 1
+      },
+      "installer/unix/shared_cleanup.py::prepare": {
+        "value": 1
+      },
+      "scripts/macos_native_acceptance.py::lifecycle": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/app.py::create_app": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/lifecycle.py::request_quit": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/locations.py::get_locations": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/migration.py::_update_preferences": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/migration.py::build_migration_plan": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/model_download.py::<module>": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/model_download.py::_download_files": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/page_words.py::_read_legacy_words": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/pipeline.py::extract_words": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/pipeline.py::run_project": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/uninstall_support.py::_environment_owns_suite": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/uninstall_support.py::_guard_project_files": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/uninstall_support.py::_remove_updates": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/uninstall_support.py::_stop_verified_instance": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/uninstall_support.py::execute_cleanup_plan": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/uninstall_support.py::main": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/uninstall_support.py::plan_suite_cleanup": {
+        "value": 1
+      }
+    },
+    "smell-cognitive-complexity-full": {
+      "frontend/src/api/recentProjects.ts::readRecentProjects": {
+        "value": 1
+      },
+      "frontend/src/components/JobConfigInline.tsx::JobConfigInline": {
+        "value": 1
+      }
+    },
+    "smell-commented-out-code": {
+      "install.sh::<module>": {
+        "value": 2
+      },
+      "installer/build_appimage.sh::<module>": {
+        "value": 2
+      },
+      "uninstall.sh::<module>": {
+        "value": 1
+      }
+    },
+    "smell-commented-out-code-full": {},
+    "smell-complex-boolean": {
+      "frontend/src/appSettingsPanels.tsx::queryFn": {
+        "value": 1
+      },
+      "frontend/src/components/StorageSettings.tsx::previewMove": {
+        "value": 1
+      },
+      "frontend/src/components/StorageSettings.tsx::readLocations": {
+        "value": 1
+      },
+      "scripts/windows_acceptance.py::external_server_url": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/instance.py::validate_origin": {
+        "value": 1
+      }
+    },
+    "smell-deep-nesting": {
+      "installer/unix/native.py::show_removal_preview": {
+        "value": 1
+      },
+      "installer/unix/native.py::uninstall": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/lifecycle.py::request_quit": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/migration.py::_update_preferences": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/routes/updates.py::_monitor_update": {
+        "value": 1
+      }
+    },
+    "smell-doc-signature-mismatch": {
+      "installer/install_engine.py::_subprocess_run": {
+        "value": 1
+      },
+      "installer/install_engine.py::plan_steps": {
+        "value": 1
+      },
+      "installer/install_engine.py::run": {
+        "value": 1
+      },
+      "scripts/git_master_sources.py::flip_sources": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/__main__.py::_browser_url": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/__main__.py::_open_browser_when_ready": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/__main__.py::_should_open_browser": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/ports.py::bind_listening_socket": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/ports.py::resolve_start_port": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/scripts/purge_test_jobs.py::purge": {
+        "value": 1
+      }
+    },
+    "smell-file-complexity": {
+      "frontend/src/App.tsx::<module>": {
+        "value": 1
+      },
+      "frontend/src/appSettingsPanels.tsx::<module>": {
+        "value": 1
+      },
+      "frontend/src/components/JobConfigInline.tsx::<module>": {
+        "value": 1
+      },
+      "frontend/src/components/SourcePicker.tsx::<module>": {
+        "value": 1
+      },
+      "frontend/src/components/StorageSettings.tsx::<module>": {
+        "value": 1
+      },
+      "frontend/src/statecharts/jobCreationMachine.ts::<module>": {
+        "value": 1
+      },
+      "installer/unix/native.py::<module>": {
+        "value": 1
+      },
+      "installer/unix/shared_cleanup.py::<module>": {
+        "value": 1
+      },
+      "scripts/behavior_coverage.py::<module>": {
+        "value": 1
+      },
+      "scripts/macos_native_acceptance.py::<module>": {
+        "value": 1
+      },
+      "scripts/windows_acceptance.py::<module>": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/desktop.py::<module>": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/desktop_runtime.py::<module>": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/layout_pass.py::<module>": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/lifecycle.py::<module>": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/locations.py::<module>": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/migration.py::<module>": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/model_download.py::<module>": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/pipeline.py::<module>": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/scripts/purge_test_jobs.py::<module>": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/startup_page.py::<module>": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/storage.py::<module>": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/uninstall_support.py::<module>": {
+        "value": 1
+      }
+    },
+    "smell-furb": {
+      "src/pdomain_ocr_simple_gui/model_download.py::_watch_download_bytes": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/model_download.py::note_download_bytes": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/sources/local_path.py::get_allowlist": {
+        "value": 1
+      }
+    },
+    "smell-hedging-comment": {},
+    "smell-narrating-comment": {
+      "frontend/src/App.tsx::<module>": {
+        "value": 1
+      }
+    },
+    "smell-numbered-name": {},
+    "smell-or-true": {
+      "install.sh::<module>": {
+        "value": 3
+      },
+      "install.sh::_try_appimage": {
+        "value": 2
+      },
+      "installer/build_appimage.sh::<module>": {
+        "value": 1
+      },
+      "installer/macos/install-native.sh::<module>": {
+        "value": 1
+      },
+      "scripts/ci-against-master.sh::restore": {
+        "value": 1
+      },
+      "scripts/install-test.sh::<module>": {
+        "value": 1
+      },
+      "scripts/local-check.sh::<module>": {
+        "value": 2
+      },
+      "scripts/local-frontend-install.sh::<module>": {
+        "value": 1
+      },
+      "scripts/release-common.sh::pd_release_main": {
+        "value": 1
+      },
+      "scripts/update-pdomain-deps.sh::<module>": {
+        "value": 1
+      }
+    },
+    "smell-perf": {
+      "tests/test_routes_jobs.py::<module>": {
+        "value": 1
+      }
+    },
+    "smell-placeholder": {
+      "src/pdomain_ocr_simple_gui/job_service.py::_ignore_progress": {
+        "value": 1
+      }
+    },
+    "smell-skipped-test": {},
+    "smell-suppression": {
+      "installer/install_engine.py::_query_cuda_version": {
+        "value": 2
+      },
+      "installer/install_engine.py::_query_nvidia_driver": {
+        "value": 2
+      },
+      "installer/install_engine.py::_subprocess_run": {
+        "value": 1
+      },
+      "installer/install_engine.py::detect_nvidia": {
+        "value": 4
+      },
+      "installer/install_engine.py::plan_steps": {
+        "value": 1
+      },
+      "installer/install_engine.py::run": {
+        "value": 11
+      },
+      "installer/unix/native.py::_is_last_suite_app": {
+        "value": 1
+      },
+      "installer/wizard.py::<module>": {
+        "value": 1
+      },
+      "installer/wizard.py::_run_cli": {
+        "value": 1
+      },
+      "installer/wizard.py::_run_native": {
+        "value": 2
+      },
+      "scripts/windows_acceptance.py::probe_server": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/__main__.py::_browser_url": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/__main__.py::_register_and_announce": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/app.py::create_app.get_self_icon": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/app.py::lifespan": {
+        "value": 2
+      },
+      "src/pdomain_ocr_simple_gui/auth.py::require_token": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/desktop.py::main": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/desktop.py::show_launch_error": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/desktop_update_worker.py::_launch_and_verify": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/desktop_update_worker.py::_stage": {
+        "value": 3
+      },
+      "src/pdomain_ocr_simple_gui/models.py::<module>": {
+        "value": 2
+      },
+      "src/pdomain_ocr_simple_gui/output/config.py::<module>": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/routes/downloads.py::download_job": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/routes/updates.py::_monitor_update": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/runtime/container_detect.py::detect_containerized": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/runtime/ocr_engines.py::_load_torch_status": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/runtime/ocr_engines.py::detect_tesseract": {
+        "value": 3
+      },
+      "src/pdomain_ocr_simple_gui/scripts/purge_test_jobs.py::_main": {
+        "value": 6
+      },
+      "src/pdomain_ocr_simple_gui/scripts/purge_test_jobs.py::_parse_args": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/scripts/purge_test_jobs.py::_print_category": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/scripts/purge_test_jobs.py::_read_project_meta": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/sources/__init__.py::<module>": {
+        "value": 3
+      },
+      "src/pdomain_ocr_simple_gui/startup_page.py::start": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/statecharts/job_lifecycle.py::<module>": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/statecharts/job_lifecycle.py::transition_job_state": {
+        "value": 1
+      }
+    },
+    "smell-swallowed-exception": {
+      "installer/install_engine.py::_query_cuda_version": {
+        "value": 1
+      },
+      "installer/install_engine.py::_query_nvidia_driver": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/__main__.py::_register_and_announce": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/runtime/ocr_engines.py::_load_torch_status": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/scripts/purge_test_jobs.py::_read_project_meta": {
+        "value": 1
+      },
+      "tests/test_layout_reorg.py::<module>": {
+        "value": 1
+      }
+    },
+    "smell-swallowed-exception-full": {},
+    "smell-test-without-assertion": {
+      "frontend/src/runtime/__tests__/ConfigContext.test.tsx::<module>": {
+        "value": 1
+      },
+      "tests/e2e/test_click_paths_app_shell.py::<module>": {
+        "value": 2
+      },
+      "tests/e2e/test_click_paths_clear_source.py::<module>": {
+        "value": 1
+      },
+      "tests/e2e/test_click_paths_config_error.py::<module>": {
+        "value": 1
+      },
+      "tests/e2e/test_click_paths_config_form.py::<module>": {
+        "value": 1
+      },
+      "tests/e2e/test_click_paths_downloads.py::<module>": {
+        "value": 2
+      },
+      "tests/e2e/test_click_paths_job_failures.py::<module>": {
+        "value": 1
+      },
+      "tests/e2e/test_click_paths_local_path.py::<module>": {
+        "value": 1
+      },
+      "tests/e2e/test_click_paths_page_viewer.py::<module>": {
+        "value": 7
+      },
+      "tests/e2e/test_click_paths_recent_projects.py::<module>": {
+        "value": 1
+      },
+      "tests/e2e/test_click_paths_results.py::<module>": {
+        "value": 10
+      },
+      "tests/e2e/test_click_paths_upload_dragdrop.py::<module>": {
+        "value": 1
+      },
+      "tests/e2e/test_desktop_panels.py::<module>": {
+        "value": 3
+      },
+      "tests/e2e/test_preview.py::<module>": {
+        "value": 1
+      },
+      "tests/test_entrypoint.py::<module>": {
+        "value": 1
+      },
+      "tests/test_hf_xet_dep_probe.py::<module>": {
+        "value": 1
+      },
+      "tests/test_port_selection.py::<module>": {
+        "value": 1
+      },
+      "tests/test_security_project_id.py::<module>": {
+        "value": 2
+      },
+      "tests/test_security_source_allowlist.py::<module>": {
+        "value": 4
+      },
+      "tests/test_storage.py::<module>": {
+        "value": 1
+      },
+      "tests/test_suite.py::<module>": {
+        "value": 1
+      }
+    },
+    "smell-todo-without-owner": {
+      "frontend/src/App.tsx::<module>": {
+        "value": 1
+      }
+    },
+    "smell-too-many-parameters": {
+      "installer/unix/native.py::install_entries": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/job_service.py::create_job": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/lifecycle.py::__init__": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/output/config.py::resolve_output_dir": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/routes/updates.py::_monitor_update": {
+        "value": 1
+      }
+    },
+    "smell-too-many-returns": {
+      "frontend/src/__tests__/App.test.tsx::<module>": {
+        "value": 1
+      },
+      "frontend/src/__tests__/AppSettingsPanels.test.tsx::<module>": {
+        "value": 1
+      },
+      "frontend/src/components/__tests__/JobConfigInline.test.tsx::<module>": {
+        "value": 1
+      },
+      "frontend/src/pages/__tests__/HomePage.test.tsx::<module>": {
+        "value": 1
+      },
+      "frontend/src/pages/__tests__/PageViewPage.test.tsx::<module>": {
+        "value": 2
+      },
+      "frontend/src/pages/__tests__/ResultsPage.test.tsx::<module>": {
+        "value": 1
+      },
+      "install.sh::_try_appimage": {
+        "value": 1
+      },
+      "installer/unix/shared_cleanup.py::_dependencies": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/lifecycle.py::_automatic_exit_reason": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/scripts/purge_test_jobs.py::_drop_from_prefs": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/uninstall_support.py::_environment_owns_suite": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/uninstall_support.py::_safe_deletion_path": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/uninstall_support.py::execute_cleanup_plan": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/uninstall_support.py::plan_suite_cleanup": {
+        "value": 1
+      }
+    },
+    "smell-vague-name": {},
+    "vendor-or-clean-room": {}
+  },
+  "version": 1
+}

@@ -1,0 +1,165 @@
+[growth]
+mode = "observe"
+dup_min_lines = 8
+source = ["**/*.c", "**/*.cc", "**/*.cjs", "**/*.cpp", "**/*.cts", "**/*.go", "**/*.h", "**/*.hpp", "**/*.java", "**/*.js", "**/*.jsx", "**/*.mjs", "**/*.mts", "**/*.py", "**/*.rb", "**/*.rs", "**/*.sh", "**/*.ts", "**/*.tsx"]
+tests = ["tests/**", "**/tests/**", "**/test_*.py", "**/*_test.py", "**/*.test.*", "**/*.spec.*"]
+generated = ["docs/**/templates/**"]
+vendor = []
+
+[hygiene]
+require_files = ["AGENTS.md"]
+pytest_timeout = true
+max_unpushed_commits = 30
+
+[[module]]
+name = "tests"
+paths = ["tests/**", "**/tests/**", "**/test_*.py", "**/*_test.py", "**/*.test.*", "**/*.spec.*"]
+budget_lines = 21401
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
+
+[[module]]
+name = "tests.frontend"
+paths = []
+tests = ["frontend/**"]
+budget_lines = 8247
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%, capped at 2000 lines. Owner to review."
+owns = "Tests the frontend module."
+capabilities = []
+consumers = []
+
+[[module]]
+name = "tests.installer"
+paths = []
+tests = ["tests/packaging/test_install_engine.py"]
+budget_lines = 543
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%, capped at 2000 lines. Owner to review."
+owns = "Tests the installer module."
+capabilities = []
+consumers = []
+
+[[module]]
+name = "tests.pdomain_ocr_simple_gui"
+paths = []
+tests = ["tests/test_app_preferences.py", "tests/test_desktop_update_worker.py", "tests/test_fake_dispatcher.py", "tests/test_migration.py", "tests/test_models.py", "tests/test_pathsafety.py", "tests/test_pipeline.py", "tests/test_purge_test_jobs.py", "tests/test_startup_page.py", "tests/test_storage.py", "tests/test_uninstall_support.py"]
+budget_lines = 4331
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%, capped at 2000 lines. Owner to review."
+owns = "Tests the pdomain_ocr_simple_gui module."
+capabilities = []
+consumers = []
+
+[[module]]
+name = "tests.pdomain_ocr_simple_gui.routes"
+paths = []
+tests = ["tests/test_uploads.py"]
+budget_lines = 115
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%, capped at 2000 lines. Owner to review."
+owns = "Tests the pdomain_ocr_simple_gui.routes module."
+capabilities = []
+consumers = []
+
+[[module]]
+name = "tests.pdomain_ocr_simple_gui.runtime"
+paths = []
+tests = ["tests/test_container_detect.py", "tests/test_ocr_engines.py"]
+budget_lines = 234
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%, capped at 2000 lines. Owner to review."
+owns = "Tests the pdomain_ocr_simple_gui.runtime module."
+capabilities = []
+consumers = []
+
+[[module]]
+name = "tests.scripts"
+paths = []
+tests = ["tests/test_behavior_coverage.py", "tests/test_git_master_sources.py", "tests/test_macos_native_acceptance.py"]
+budget_lines = 479
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%, capped at 2000 lines. Owner to review."
+owns = "Tests the scripts module."
+capabilities = []
+consumers = []
+
+[[module]]
+name = "frontend"
+paths = ["frontend/**"]
+budget_lines = 7097
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
+owns = ""
+capabilities = ["ui"]
+consumers = []
+
+[[module]]
+name = "installer.unix"
+paths = ["installer/unix/**"]
+budget_lines = 1973
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
+owns = ""
+capabilities = ["subprocess", "ui"]
+consumers = ["installer"]
+
+[[module]]
+name = "installer"
+paths = ["installer/**"]
+budget_lines = 1202
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
+owns = ""
+capabilities = ["subprocess"]
+consumers = []
+
+[[module]]
+name = "scripts"
+paths = ["scripts/**"]
+budget_lines = 2656
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
+owns = ""
+capabilities = ["browser", "network", "subprocess"]
+consumers = []
+
+[[module]]
+name = "pdomain_ocr_simple_gui.output"
+paths = ["src/pdomain_ocr_simple_gui/output/**"]
+budget_lines = 153
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
+owns = ""
+capabilities = []
+consumers = ["pdomain_ocr_simple_gui", "pdomain_ocr_simple_gui.routes"]
+
+[[module]]
+name = "pdomain_ocr_simple_gui.routes"
+paths = ["src/pdomain_ocr_simple_gui/routes/**"]
+budget_lines = 1932
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
+owns = ""
+capabilities = ["network", "subprocess"]
+consumers = ["pdomain_ocr_simple_gui"]
+
+[[module]]
+name = "pdomain_ocr_simple_gui.runtime"
+paths = ["src/pdomain_ocr_simple_gui/runtime/**"]
+budget_lines = 232
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
+owns = ""
+capabilities = []
+consumers = ["pdomain_ocr_simple_gui", "pdomain_ocr_simple_gui.output", "pdomain_ocr_simple_gui.routes"]
+
+[[module]]
+name = "pdomain_ocr_simple_gui.sources"
+paths = ["src/pdomain_ocr_simple_gui/sources/**"]
+budget_lines = 195
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
+owns = ""
+capabilities = []
+consumers = ["pdomain_ocr_simple_gui", "pdomain_ocr_simple_gui.routes"]
+
+[[module]]
+name = "pdomain_ocr_simple_gui"
+paths = ["src/pdomain_ocr_simple_gui/**", "src/**"]
+budget_lines = 8253
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
+owns = ""
+capabilities = ["network", "subprocess"]
+consumers = ["pdomain_ocr_simple_gui.output", "pdomain_ocr_simple_gui.routes", "pdomain_ocr_simple_gui.sources", "scripts"]
+
+[[module]]
+name = "unassigned"
+paths = []
+budget_lines = 812
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
