@@ -442,3 +442,204 @@ since = 2026-12-02
 edge = "pdomain_ocr_simple_gui.statecharts -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/models.py"
 reason = "existing import exposed when split by directory; retire in redesign"
 since = 2026-12-02
+
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.desktop_shell : src/pdomain_ocr_simple_gui/desktop_shell/desktop_runtime.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.desktop_shell : src/pdomain_ocr_simple_gui/desktop_shell/desktop_update_worker.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.desktop_shell : src/pdomain_ocr_simple_gui/desktop_shell/instance.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.desktop_shell : src/pdomain_ocr_simple_gui/desktop_shell/lifecycle.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.desktop_shell : src/pdomain_ocr_simple_gui/desktop_shell/ports.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.desktop_shell : src/pdomain_ocr_simple_gui/desktop_shell/startup_page.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.jobs : src/pdomain_ocr_simple_gui/jobs/job_creation.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.jobs : src/pdomain_ocr_simple_gui/jobs/job_service.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.jobs : src/pdomain_ocr_simple_gui/jobs/job_status.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.jobs : src/pdomain_ocr_simple_gui/jobs/layout_pass.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.jobs : src/pdomain_ocr_simple_gui/jobs/page_words.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.jobs : src/pdomain_ocr_simple_gui/jobs/pipeline.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.jobs : src/pdomain_ocr_simple_gui/jobs/viewer_images.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.uninstall : src/pdomain_ocr_simple_gui/uninstall/support.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui.desktop_shell -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/constants.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui.jobs -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/locations.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui.jobs -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/model_catalog.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui.jobs -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/model_download.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui.jobs -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/models.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui.jobs -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/storage.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui.jobs -> pdomain_ocr_simple_gui.output : src/pdomain_ocr_simple_gui/output/artifacts.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui.jobs -> pdomain_ocr_simple_gui.output : src/pdomain_ocr_simple_gui/output/config.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui.jobs -> pdomain_ocr_simple_gui.runtime : src/pdomain_ocr_simple_gui/runtime/mode.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui.jobs -> pdomain_ocr_simple_gui.runtime : src/pdomain_ocr_simple_gui/runtime/ocr_engines.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui.jobs -> pdomain_ocr_simple_gui.sources : src/pdomain_ocr_simple_gui/sources/__init__.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui.jobs -> pdomain_ocr_simple_gui.sources : src/pdomain_ocr_simple_gui/sources/local_path.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui.jobs -> pdomain_ocr_simple_gui.sources : src/pdomain_ocr_simple_gui/sources/uploaded_files.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui.jobs -> pdomain_ocr_simple_gui.statecharts : src/pdomain_ocr_simple_gui/statecharts/job_lifecycle.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui.desktop_shell : src/pdomain_ocr_simple_gui/desktop_shell/desktop_runtime.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui.desktop_shell : src/pdomain_ocr_simple_gui/desktop_shell/desktop_update_worker.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui.desktop_shell : src/pdomain_ocr_simple_gui/desktop_shell/lifecycle.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui.jobs : src/pdomain_ocr_simple_gui/jobs/job_creation.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui.jobs : src/pdomain_ocr_simple_gui/jobs/job_service.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui.jobs : src/pdomain_ocr_simple_gui/jobs/page_words.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui.jobs : src/pdomain_ocr_simple_gui/jobs/pipeline.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui.jobs : src/pdomain_ocr_simple_gui/jobs/viewer_images.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui.uninstall -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/cache_configuration.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui.uninstall -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/locations.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui.uninstall -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/models.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02
+
+[[exception]]
+edge = "pdomain_ocr_simple_gui.uninstall -> pdomain_ocr_simple_gui.desktop_shell : src/pdomain_ocr_simple_gui/desktop_shell/instance.py"
+reason = "existing import exposed when split by directory; retire in redesign"
+since = 2026-12-02

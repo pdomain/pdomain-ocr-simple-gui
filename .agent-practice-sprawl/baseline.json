@@ -38,9 +38,6 @@
       "src/pdomain_ocr_simple_gui/auth.py::<module>": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/layout_pass.py::<module>": {
-        "value": 1
-      },
       "src/pdomain_ocr_simple_gui/recent_projects.py::<module>": {
         "value": 1
       },
@@ -129,7 +126,9 @@
       "src/pdomain_ocr_simple_gui/desktop.py <> src/pdomain_ocr_simple_gui/desktop.py": {
         "value": 9
       },
-      "src/pdomain_ocr_simple_gui/desktop_runtime.py <> src/pdomain_ocr_simple_gui/routes/lifecycle.py": {
+      "src/pdomain_ocr_simple_gui/desktop_shell/desktop_runtime.py <> src/pdomain_ocr_simple_gui/routes/lifecycle.py": {
+        "accepted": "2026-12-02",
+        "reason": "Same 10-line clone as before; desktop_runtime.py moved into desktop_shell/ on 2026-12-02.",
         "value": 10
       },
       "src/pdomain_ocr_simple_gui/model_download.py <> src/pdomain_ocr_simple_gui/routes/model_cache.py": {
@@ -138,7 +137,9 @@
       "src/pdomain_ocr_simple_gui/routes/jobs.py <> src/pdomain_ocr_simple_gui/routes/pages.py": {
         "value": 9
       },
-      "src/pdomain_ocr_simple_gui/uninstall_support.py <> src/pdomain_ocr_simple_gui/uninstall_support.py": {
+      "src/pdomain_ocr_simple_gui/uninstall/support.py <> src/pdomain_ocr_simple_gui/uninstall/support.py": {
+        "accepted": "2026-12-02",
+        "reason": "Same 15-line clone as before; uninstall_support.py moved to uninstall/support.py on 2026-12-02.",
         "value": 15
       }
     },
@@ -514,6 +515,71 @@
         "reason": "existing import exposed when split by directory; retire in redesign",
         "value": 1
       },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.desktop_shell : src/pdomain_ocr_simple_gui/desktop_shell/desktop_runtime.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.desktop_shell : src/pdomain_ocr_simple_gui/desktop_shell/desktop_update_worker.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.desktop_shell : src/pdomain_ocr_simple_gui/desktop_shell/instance.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.desktop_shell : src/pdomain_ocr_simple_gui/desktop_shell/lifecycle.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.desktop_shell : src/pdomain_ocr_simple_gui/desktop_shell/ports.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.desktop_shell : src/pdomain_ocr_simple_gui/desktop_shell/startup_page.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.jobs : src/pdomain_ocr_simple_gui/jobs/job_creation.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.jobs : src/pdomain_ocr_simple_gui/jobs/job_service.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.jobs : src/pdomain_ocr_simple_gui/jobs/job_status.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.jobs : src/pdomain_ocr_simple_gui/jobs/layout_pass.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.jobs : src/pdomain_ocr_simple_gui/jobs/page_words.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.jobs : src/pdomain_ocr_simple_gui/jobs/pipeline.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.jobs : src/pdomain_ocr_simple_gui/jobs/viewer_images.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
       "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.statecharts : src/pdomain_ocr_simple_gui/statecharts/job_lifecycle.py": {
         "accepted": "2026-12-02",
         "reason": "existing import exposed when split by directory; retire in redesign",
@@ -524,6 +590,121 @@
         "reason": "existing import exposed when split by directory; retire in redesign",
         "value": 1
       },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.uninstall : src/pdomain_ocr_simple_gui/uninstall/support.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.desktop_shell -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/constants.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.jobs -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/locations.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.jobs -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/model_catalog.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.jobs -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/model_download.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.jobs -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/models.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.jobs -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/storage.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.jobs -> pdomain_ocr_simple_gui.output : src/pdomain_ocr_simple_gui/output/artifacts.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.jobs -> pdomain_ocr_simple_gui.output : src/pdomain_ocr_simple_gui/output/config.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.jobs -> pdomain_ocr_simple_gui.runtime : src/pdomain_ocr_simple_gui/runtime/mode.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.jobs -> pdomain_ocr_simple_gui.runtime : src/pdomain_ocr_simple_gui/runtime/ocr_engines.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.jobs -> pdomain_ocr_simple_gui.sources : src/pdomain_ocr_simple_gui/sources/__init__.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.jobs -> pdomain_ocr_simple_gui.sources : src/pdomain_ocr_simple_gui/sources/local_path.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.jobs -> pdomain_ocr_simple_gui.sources : src/pdomain_ocr_simple_gui/sources/uploaded_files.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.jobs -> pdomain_ocr_simple_gui.statecharts : src/pdomain_ocr_simple_gui/statecharts/job_lifecycle.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui.desktop_shell : src/pdomain_ocr_simple_gui/desktop_shell/desktop_runtime.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui.desktop_shell : src/pdomain_ocr_simple_gui/desktop_shell/desktop_update_worker.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui.desktop_shell : src/pdomain_ocr_simple_gui/desktop_shell/lifecycle.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui.jobs : src/pdomain_ocr_simple_gui/jobs/job_creation.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui.jobs : src/pdomain_ocr_simple_gui/jobs/job_service.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui.jobs : src/pdomain_ocr_simple_gui/jobs/page_words.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui.jobs : src/pdomain_ocr_simple_gui/jobs/pipeline.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui.jobs : src/pdomain_ocr_simple_gui/jobs/viewer_images.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
       "pdomain_ocr_simple_gui.scripts -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/_testjobs.py": {
         "accepted": "2026-12-02",
         "reason": "existing import exposed when split by directory; retire in redesign",
@@ -532,6 +713,26 @@
       "pdomain_ocr_simple_gui.statecharts -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/models.py": {
         "accepted": "2026-12-02",
         "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.uninstall -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/cache_configuration.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.uninstall -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/locations.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.uninstall -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/models.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.uninstall -> pdomain_ocr_simple_gui.desktop_shell : src/pdomain_ocr_simple_gui/desktop_shell/instance.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when the code moved into subpackages; retire in redesign",
         "value": 1
       }
     },
@@ -594,19 +795,19 @@
       "src/pdomain_ocr_simple_gui/migration.py::_update_preferences": {
         "value": 17
       },
-      "src/pdomain_ocr_simple_gui/uninstall_support.py::_environment_owns_suite": {
+      "src/pdomain_ocr_simple_gui/uninstall/support.py::_environment_owns_suite": {
         "value": 17
       },
-      "src/pdomain_ocr_simple_gui/uninstall_support.py::_guard_project_files": {
+      "src/pdomain_ocr_simple_gui/uninstall/support.py::_guard_project_files": {
         "value": 22
       },
-      "src/pdomain_ocr_simple_gui/uninstall_support.py::_remove_updates": {
+      "src/pdomain_ocr_simple_gui/uninstall/support.py::_remove_updates": {
         "value": 16
       },
-      "src/pdomain_ocr_simple_gui/uninstall_support.py::execute_cleanup_plan": {
+      "src/pdomain_ocr_simple_gui/uninstall/support.py::execute_cleanup_plan": {
         "value": 18
       },
-      "src/pdomain_ocr_simple_gui/uninstall_support.py::plan_suite_cleanup": {
+      "src/pdomain_ocr_simple_gui/uninstall/support.py::plan_suite_cleanup": {
         "value": 21
       }
     },
@@ -743,7 +944,10 @@
       "src/pdomain_ocr_simple_gui/app_preferences.py::_write_payload#json-io": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/desktop_update_worker.py::_write_json#json-io": {
+      "src/pdomain_ocr_simple_gui/desktop_shell/desktop_update_worker.py::_write_json#json-io": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/desktop_shell/startup_page.py::_write#json-io": {
         "value": 1
       },
       "src/pdomain_ocr_simple_gui/locations.py::write_configured_data_root#atomic-write": {
@@ -761,16 +965,13 @@
       "src/pdomain_ocr_simple_gui/output/artifacts.py::read_job_output_mode#json-io": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/startup_page.py::_write#json-io": {
-        "value": 1
-      },
       "src/pdomain_ocr_simple_gui/storage.py::_read_json_object#json-io": {
         "value": 1
       },
       "src/pdomain_ocr_simple_gui/storage.py::write_page_artifacts#json-io": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/uninstall_support.py::_clear_matching_marker#json-io": {
+      "src/pdomain_ocr_simple_gui/uninstall/support.py::_clear_matching_marker#json-io": {
         "value": 1
       }
     },
@@ -799,10 +1000,10 @@
       "installer/unix/native.py::uninstall": {
         "value": 3
       },
-      "src/pdomain_ocr_simple_gui/job_service.py::rerun_page": {
+      "src/pdomain_ocr_simple_gui/jobs/job_service.py::rerun_page": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/pipeline.py::collect_images": {
+      "src/pdomain_ocr_simple_gui/jobs/pipeline.py::collect_images": {
         "value": 3
       },
       "src/pdomain_ocr_simple_gui/routes/locations.py::migrate_data": {
@@ -862,7 +1063,16 @@
       "src/pdomain_ocr_simple_gui/app.py::create_app": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/lifecycle.py::request_quit": {
+      "src/pdomain_ocr_simple_gui/desktop_shell/lifecycle.py::request_quit": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/jobs/page_words.py::_read_legacy_words": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/jobs/pipeline.py::extract_words": {
+        "value": 1
+      },
+      "src/pdomain_ocr_simple_gui/jobs/pipeline.py::run_project": {
         "value": 1
       },
       "src/pdomain_ocr_simple_gui/locations.py::get_locations": {
@@ -880,34 +1090,25 @@
       "src/pdomain_ocr_simple_gui/model_download.py::_download_files": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/page_words.py::_read_legacy_words": {
+      "src/pdomain_ocr_simple_gui/uninstall/support.py::_environment_owns_suite": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/pipeline.py::extract_words": {
+      "src/pdomain_ocr_simple_gui/uninstall/support.py::_guard_project_files": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/pipeline.py::run_project": {
+      "src/pdomain_ocr_simple_gui/uninstall/support.py::_remove_updates": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/uninstall_support.py::_environment_owns_suite": {
+      "src/pdomain_ocr_simple_gui/uninstall/support.py::_stop_verified_instance": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/uninstall_support.py::_guard_project_files": {
+      "src/pdomain_ocr_simple_gui/uninstall/support.py::execute_cleanup_plan": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/uninstall_support.py::_remove_updates": {
+      "src/pdomain_ocr_simple_gui/uninstall/support.py::main": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/uninstall_support.py::_stop_verified_instance": {
-        "value": 1
-      },
-      "src/pdomain_ocr_simple_gui/uninstall_support.py::execute_cleanup_plan": {
-        "value": 1
-      },
-      "src/pdomain_ocr_simple_gui/uninstall_support.py::main": {
-        "value": 1
-      },
-      "src/pdomain_ocr_simple_gui/uninstall_support.py::plan_suite_cleanup": {
+      "src/pdomain_ocr_simple_gui/uninstall/support.py::plan_suite_cleanup": {
         "value": 1
       }
     },
@@ -944,7 +1145,7 @@
       "scripts/windows_acceptance.py::external_server_url": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/instance.py::validate_origin": {
+      "src/pdomain_ocr_simple_gui/desktop_shell/instance.py::validate_origin": {
         "value": 1
       }
     },
@@ -955,7 +1156,7 @@
       "installer/unix/native.py::uninstall": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/lifecycle.py::request_quit": {
+      "src/pdomain_ocr_simple_gui/desktop_shell/lifecycle.py::request_quit": {
         "value": 1
       },
       "src/pdomain_ocr_simple_gui/migration.py::_update_preferences": {
@@ -987,10 +1188,10 @@
       "src/pdomain_ocr_simple_gui/__main__.py::_should_open_browser": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/ports.py::bind_listening_socket": {
+      "src/pdomain_ocr_simple_gui/desktop_shell/ports.py::bind_listening_socket": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/ports.py::resolve_start_port": {
+      "src/pdomain_ocr_simple_gui/desktop_shell/ports.py::resolve_start_port": {
         "value": 1
       },
       "src/pdomain_ocr_simple_gui/scripts/purge_test_jobs.py::purge": {
@@ -1034,15 +1235,6 @@
       "src/pdomain_ocr_simple_gui/desktop.py::<module>": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/desktop_runtime.py::<module>": {
-        "value": 1
-      },
-      "src/pdomain_ocr_simple_gui/layout_pass.py::<module>": {
-        "value": 1
-      },
-      "src/pdomain_ocr_simple_gui/lifecycle.py::<module>": {
-        "value": 1
-      },
       "src/pdomain_ocr_simple_gui/locations.py::<module>": {
         "value": 1
       },
@@ -1052,19 +1244,10 @@
       "src/pdomain_ocr_simple_gui/model_download.py::<module>": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/pipeline.py::<module>": {
-        "value": 1
-      },
       "src/pdomain_ocr_simple_gui/scripts/purge_test_jobs.py::<module>": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/startup_page.py::<module>": {
-        "value": 1
-      },
       "src/pdomain_ocr_simple_gui/storage.py::<module>": {
-        "value": 1
-      },
-      "src/pdomain_ocr_simple_gui/uninstall_support.py::<module>": {
         "value": 1
       }
     },
@@ -1124,7 +1307,7 @@
       }
     },
     "smell-placeholder": {
-      "src/pdomain_ocr_simple_gui/job_service.py::_ignore_progress": {
+      "src/pdomain_ocr_simple_gui/jobs/job_service.py::_ignore_progress": {
         "value": 1
       }
     },
@@ -1184,11 +1367,14 @@
       "src/pdomain_ocr_simple_gui/desktop.py::show_launch_error": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/desktop_update_worker.py::_launch_and_verify": {
+      "src/pdomain_ocr_simple_gui/desktop_shell/desktop_update_worker.py::_launch_and_verify": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/desktop_update_worker.py::_stage": {
+      "src/pdomain_ocr_simple_gui/desktop_shell/desktop_update_worker.py::_stage": {
         "value": 3
+      },
+      "src/pdomain_ocr_simple_gui/desktop_shell/startup_page.py::start": {
+        "value": 1
       },
       "src/pdomain_ocr_simple_gui/models.py::<module>": {
         "value": 2
@@ -1225,9 +1411,6 @@
       },
       "src/pdomain_ocr_simple_gui/sources/__init__.py::<module>": {
         "value": 3
-      },
-      "src/pdomain_ocr_simple_gui/startup_page.py::start": {
-        "value": 1
       },
       "src/pdomain_ocr_simple_gui/statecharts/job_lifecycle.py::<module>": {
         "value": 1
@@ -1331,10 +1514,10 @@
       "installer/unix/native.py::install_entries": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/job_service.py::create_job": {
+      "src/pdomain_ocr_simple_gui/desktop_shell/lifecycle.py::__init__": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/lifecycle.py::__init__": {
+      "src/pdomain_ocr_simple_gui/jobs/job_service.py::create_job": {
         "value": 1
       },
       "src/pdomain_ocr_simple_gui/output/config.py::resolve_output_dir": {
@@ -1369,22 +1552,22 @@
       "installer/unix/shared_cleanup.py::_dependencies": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/lifecycle.py::_automatic_exit_reason": {
+      "src/pdomain_ocr_simple_gui/desktop_shell/lifecycle.py::_automatic_exit_reason": {
         "value": 1
       },
       "src/pdomain_ocr_simple_gui/scripts/purge_test_jobs.py::_drop_from_prefs": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/uninstall_support.py::_environment_owns_suite": {
+      "src/pdomain_ocr_simple_gui/uninstall/support.py::_environment_owns_suite": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/uninstall_support.py::_safe_deletion_path": {
+      "src/pdomain_ocr_simple_gui/uninstall/support.py::_safe_deletion_path": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/uninstall_support.py::execute_cleanup_plan": {
+      "src/pdomain_ocr_simple_gui/uninstall/support.py::execute_cleanup_plan": {
         "value": 1
       },
-      "src/pdomain_ocr_simple_gui/uninstall_support.py::plan_suite_cleanup": {
+      "src/pdomain_ocr_simple_gui/uninstall/support.py::plan_suite_cleanup": {
         "value": 1
       }
     },
