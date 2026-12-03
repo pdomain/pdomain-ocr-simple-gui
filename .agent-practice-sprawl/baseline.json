@@ -407,24 +407,6 @@
       },
       "scripts::clusters": {
         "value": 0
-      },
-      "tests.frontend::clusters": {
-        "value": 0
-      },
-      "tests.installer::clusters": {
-        "value": 0
-      },
-      "tests.pdomain_ocr_simple_gui.routes::clusters": {
-        "value": 0
-      },
-      "tests.pdomain_ocr_simple_gui.runtime::clusters": {
-        "value": 0
-      },
-      "tests.pdomain_ocr_simple_gui::clusters": {
-        "value": 0
-      },
-      "tests.scripts::clusters": {
-        "value": 0
       }
     },
     "module-cochange": {
