@@ -18,8 +18,12 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from pdomain_ocr_simple_gui.auth import require_token
-from pdomain_ocr_simple_gui.desktop_runtime import SESSION_COOKIE_NAME, BrowserSession, DesktopRuntime
-from pdomain_ocr_simple_gui.lifecycle import LifecycleRejectedError, WrongInstanceError
+from pdomain_ocr_simple_gui.desktop_shell.desktop_runtime import (
+    SESSION_COOKIE_NAME,
+    BrowserSession,
+    DesktopRuntime,
+)
+from pdomain_ocr_simple_gui.desktop_shell.lifecycle import LifecycleRejectedError, WrongInstanceError
 
 if TYPE_CHECKING:
     from starlette.types import Scope

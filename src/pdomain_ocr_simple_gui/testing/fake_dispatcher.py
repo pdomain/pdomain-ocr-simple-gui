@@ -1,7 +1,7 @@
 """Deterministic fake OCR dispatcher for testing.
 
 ``FakeStageDispatcher`` implements the ``OCRDispatcher`` protocol from
-``pdomain_ocr_simple_gui.pipeline`` without loading any model weights.  Every
+``pdomain_ocr_simple_gui.jobs.pipeline`` without loading any model weights.  Every
 call to ``run_ocr_batch`` returns one page dict per input image, each
 containing the configured text and a minimal non-empty word-bounding-box tree
 so that downstream code (sidecar builder, word overlays, ``extract_text``) all

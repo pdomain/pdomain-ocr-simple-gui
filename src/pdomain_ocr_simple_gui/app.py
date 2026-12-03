@@ -251,7 +251,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             "PDOMAIN_API_TOKEN is not set — API auth is DISABLED. Set this env var to enable capability token protection.",
         )
 
-    from pdomain_ocr_simple_gui.desktop_runtime import DesktopRuntime
+    from pdomain_ocr_simple_gui.desktop_shell.desktop_runtime import DesktopRuntime
 
     runtime: object = getattr(app.state, "desktop_runtime", None)
     stop_monitor = asyncio.Event()
@@ -297,8 +297,8 @@ def create_app() -> FastAPI:
     _app.add_middleware(BaseHTTPMiddleware, dispatch=suite_token_middleware)
 
     from pdomain_ocr_simple_gui.activity_gate import StorageActivityMiddleware, StorageGate
-    from pdomain_ocr_simple_gui.desktop_runtime import LifecycleActivityMiddleware
-    from pdomain_ocr_simple_gui.job_service import JobService, batch_capacity
+    from pdomain_ocr_simple_gui.desktop_shell.desktop_runtime import LifecycleActivityMiddleware
+    from pdomain_ocr_simple_gui.jobs.job_service import JobService, batch_capacity
 
     _app.add_middleware(LifecycleActivityMiddleware)
     _app.state.storage_gate = StorageGate()

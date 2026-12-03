@@ -226,8 +226,8 @@ def _noop() -> None:
 
 def _download_activity(request: Request) -> Callable[[], None]:
     """Hold desktop shutdown until the model download worker finishes."""
-    from pdomain_ocr_simple_gui.desktop_runtime import DesktopRuntime
-    from pdomain_ocr_simple_gui.lifecycle import LifecycleRejectedError
+    from pdomain_ocr_simple_gui.desktop_shell.desktop_runtime import DesktopRuntime
+    from pdomain_ocr_simple_gui.desktop_shell.lifecycle import LifecycleRejectedError
 
     app = request.scope.get("app")
     state = getattr(app, "state", None)

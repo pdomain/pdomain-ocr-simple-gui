@@ -10,7 +10,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import Response
 
 from pdomain_ocr_simple_gui.auth import require_token
-from pdomain_ocr_simple_gui.job_creation import CreateJobRequest, prepare_job
+from pdomain_ocr_simple_gui.jobs.job_creation import CreateJobRequest, prepare_job
 from pdomain_ocr_simple_gui.models import ProjectStatus
 from pdomain_ocr_simple_gui.output import artifacts
 from pdomain_ocr_simple_gui.recent_projects import add_recent_project, remove_recent_project

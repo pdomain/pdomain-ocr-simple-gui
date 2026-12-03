@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from pdomain_ocr_simple_gui.page_words import load_page_words
+from pdomain_ocr_simple_gui.jobs.page_words import load_page_words
 from pdomain_ocr_simple_gui.storage import validate_project_id
 
 router = APIRouter()

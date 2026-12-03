@@ -21,13 +21,13 @@ from pydantic import BaseModel, ValidationError
 from pdomain_ocr_simple_gui.activity_gate import StorageBusyError, StorageGate
 from pdomain_ocr_simple_gui.auth import require_token
 from pdomain_ocr_simple_gui.constants import APP_ID
-from pdomain_ocr_simple_gui.desktop_runtime import DesktopRuntime
-from pdomain_ocr_simple_gui.lifecycle import LifecycleRejectedError
+from pdomain_ocr_simple_gui.desktop_shell.desktop_runtime import DesktopRuntime
+from pdomain_ocr_simple_gui.desktop_shell.lifecycle import LifecycleRejectedError
 from pdomain_ocr_simple_gui.locations import get_locations
 
 if TYPE_CHECKING:
-    from pdomain_ocr_simple_gui.desktop_update_worker import Candidate
-    from pdomain_ocr_simple_gui.lifecycle import ActivityToken
+    from pdomain_ocr_simple_gui.desktop_shell.desktop_update_worker import Candidate
+    from pdomain_ocr_simple_gui.desktop_shell.lifecycle import ActivityToken
 
 router = APIRouter(prefix="/api/updates", tags=["updates"])
 logger = logging.getLogger(__name__)
@@ -88,7 +88,7 @@ def _manifest() -> Path | None:
 
 
 def _candidate(manifest: Path) -> Candidate:
-    from pdomain_ocr_simple_gui.desktop_update_worker import read_candidate
+    from pdomain_ocr_simple_gui.desktop_shell.desktop_update_worker import read_candidate
 
     return read_candidate(manifest)
 
@@ -216,7 +216,7 @@ def _monitor_update(
                     sys.executable,
                     "-I",
                     "-m",
-                    "pdomain_ocr_simple_gui.desktop_update_worker",
+                    "pdomain_ocr_simple_gui.desktop_shell.desktop_update_worker",
                     "--state-dir",
                     str(directory),
                     "--manifest",

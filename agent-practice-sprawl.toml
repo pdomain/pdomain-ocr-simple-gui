@@ -123,7 +123,7 @@ budget_lines = 151
 reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
 owns = "The job lifecycle statechart and its behavior ids."
 capabilities = []
-consumers = ["pdomain_ocr_simple_gui", "pdomain_ocr_simple_gui.routes"]
+consumers = ["pdomain_ocr_simple_gui", "pdomain_ocr_simple_gui.jobs", "pdomain_ocr_simple_gui.routes"]
 
 [[module]]
 name = "pdomain_ocr_simple_gui.testing"
@@ -135,13 +135,40 @@ capabilities = []
 consumers = ["pdomain_ocr_simple_gui"]
 
 [[module]]
+name = "pdomain_ocr_simple_gui.jobs"
+paths = ["src/pdomain_ocr_simple_gui/jobs/**"]
+budget_lines = 1644
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
+owns = "OCR job admission, creation and status, the OCR pipeline, and page word and image reads."
+capabilities = []
+consumers = ["pdomain_ocr_simple_gui", "pdomain_ocr_simple_gui.routes"]
+
+[[module]]
+name = "pdomain_ocr_simple_gui.desktop_shell"
+paths = ["src/pdomain_ocr_simple_gui/desktop_shell/**"]
+budget_lines = 1500
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
+owns = "Desktop process support: instance records, ports, the startup page, browser leases and updates."
+capabilities = ["network", "subprocess"]
+consumers = ["pdomain_ocr_simple_gui", "pdomain_ocr_simple_gui.routes", "pdomain_ocr_simple_gui.uninstall"]
+
+[[module]]
+name = "pdomain_ocr_simple_gui.uninstall"
+paths = ["src/pdomain_ocr_simple_gui/uninstall/**"]
+budget_lines = 1018
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
+owns = "Preparing and finalizing native uninstalls."
+capabilities = []
+consumers = ["pdomain_ocr_simple_gui"]
+
+[[module]]
 name = "pdomain_ocr_simple_gui.output"
 paths = ["src/pdomain_ocr_simple_gui/output/**"]
 budget_lines = 153
 reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
 owns = "Writing OCR results to output files."
 capabilities = []
-consumers = ["pdomain_ocr_simple_gui", "pdomain_ocr_simple_gui.routes"]
+consumers = ["pdomain_ocr_simple_gui", "pdomain_ocr_simple_gui.jobs", "pdomain_ocr_simple_gui.routes"]
 
 [[module]]
 name = "pdomain_ocr_simple_gui.routes"
@@ -159,7 +186,7 @@ budget_lines = 232
 reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
 owns = "Runtime detection: containers and available OCR engines."
 capabilities = []
-consumers = ["pdomain_ocr_simple_gui", "pdomain_ocr_simple_gui.output", "pdomain_ocr_simple_gui.routes"]
+consumers = ["pdomain_ocr_simple_gui", "pdomain_ocr_simple_gui.jobs", "pdomain_ocr_simple_gui.output", "pdomain_ocr_simple_gui.routes"]
 
 [[module]]
 name = "pdomain_ocr_simple_gui.sources"
@@ -168,16 +195,16 @@ budget_lines = 195
 reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
 owns = "Reading input images from local paths and uploads."
 capabilities = []
-consumers = ["pdomain_ocr_simple_gui", "pdomain_ocr_simple_gui.routes"]
+consumers = ["pdomain_ocr_simple_gui", "pdomain_ocr_simple_gui.jobs", "pdomain_ocr_simple_gui.routes"]
 
 [[module]]
 name = "pdomain_ocr_simple_gui"
 paths = ["src/pdomain_ocr_simple_gui/**", "src/**"]
-budget_lines = 7485
+budget_lines = 3418
 reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
-owns = "The FastAPI app, CLI and desktop entry points, storage, jobs and install support."
+owns = "The FastAPI app, CLI and desktop entry points, storage, locations, migration and app settings."
 capabilities = ["network", "subprocess"]
-consumers = ["pdomain_ocr_simple_gui.output", "pdomain_ocr_simple_gui.routes", "pdomain_ocr_simple_gui.scripts", "pdomain_ocr_simple_gui.sources", "pdomain_ocr_simple_gui.statecharts", "scripts"]
+consumers = ["pdomain_ocr_simple_gui.desktop_shell", "pdomain_ocr_simple_gui.jobs", "pdomain_ocr_simple_gui.output", "pdomain_ocr_simple_gui.routes", "pdomain_ocr_simple_gui.scripts", "pdomain_ocr_simple_gui.sources", "pdomain_ocr_simple_gui.statecharts", "pdomain_ocr_simple_gui.uninstall", "scripts"]
 
 [[module]]
 name = "unassigned"

@@ -21,7 +21,7 @@ from pdomain_ops.suite.desktop import (
 from pdomain_ops.suite.update import apply_upgrade
 from uvicorn.config import STARTUP_FAILURE
 
-from pdomain_ocr_simple_gui.ports import (
+from pdomain_ocr_simple_gui.desktop_shell.ports import (
     PORT_ENV_VAR,
     PREFERRED_PORT,
     bind_listening_socket,

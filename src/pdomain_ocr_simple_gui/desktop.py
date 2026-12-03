@@ -18,12 +18,12 @@ from typing import TYPE_CHECKING
 from filelock import FileLock, Timeout
 from pydantic import TypeAdapter, ValidationError
 
-from pdomain_ocr_simple_gui.instance import InstanceStore, new_instance_record, request_instance
-from pdomain_ocr_simple_gui.ports import bind_listening_socket, resolve_start_port
+from pdomain_ocr_simple_gui.desktop_shell.instance import InstanceStore, new_instance_record, request_instance
+from pdomain_ocr_simple_gui.desktop_shell.ports import bind_listening_socket, resolve_start_port
 
 if TYPE_CHECKING:
-    from pdomain_ocr_simple_gui.instance import InstanceRecord
-    from pdomain_ocr_simple_gui.startup_page import StartupPageProcess
+    from pdomain_ocr_simple_gui.desktop_shell.instance import InstanceRecord
+    from pdomain_ocr_simple_gui.desktop_shell.startup_page import StartupPageProcess
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +87,7 @@ def _redirect_startup_when_ready(startup: StartupPageProcess, record: InstanceRe
 def serve_new_instance(store: InstanceStore) -> None:
     """Run one loopback backend while retaining its lifetime lock."""
     from pdomain_ocr_simple_gui.cache_configuration import apply_saved_model_cache_location
-    from pdomain_ocr_simple_gui.startup_page import StartupPageProcess
+    from pdomain_ocr_simple_gui.desktop_shell.startup_page import StartupPageProcess
 
     startup = StartupPageProcess()
     opened_startup = False
@@ -115,8 +115,8 @@ def serve_new_instance(store: InstanceStore) -> None:
         from pdomain_ocr_simple_gui.app import app
         from pdomain_ocr_simple_gui.app_preferences import AppPreferencesStore
         from pdomain_ocr_simple_gui.constants import APP_ID
-        from pdomain_ocr_simple_gui.desktop_runtime import DesktopRuntime
-        from pdomain_ocr_simple_gui.lifecycle import LifecycleController
+        from pdomain_ocr_simple_gui.desktop_shell.desktop_runtime import DesktopRuntime
+        from pdomain_ocr_simple_gui.desktop_shell.lifecycle import LifecycleController
         from pdomain_ocr_simple_gui.locations import get_locations
 
         sock = bind_listening_socket("127.0.0.1", resolve_start_port(None, os.environ))

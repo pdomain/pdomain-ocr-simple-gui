@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Annotated, cast
 
 from fastapi import Depends, HTTPException, Request
 
-from pdomain_ocr_simple_gui.desktop_runtime import OCR_JOB_STOP_SIGNAL
-from pdomain_ocr_simple_gui.job_service import (
+from pdomain_ocr_simple_gui.desktop_shell.desktop_runtime import OCR_JOB_STOP_SIGNAL
+from pdomain_ocr_simple_gui.jobs.job_service import (
     BatchCapacityError,
     JobConflictError,
     JobInputError,

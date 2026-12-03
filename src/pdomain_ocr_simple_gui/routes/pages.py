@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from pdomain_ocr_simple_gui.auth import require_token
+from pdomain_ocr_simple_gui.jobs.viewer_images import prepare_viewer_image, resolve_page_image
 from pdomain_ocr_simple_gui.models import PageResponse, PageResult, ProjectSpec
 from pdomain_ocr_simple_gui.routes.job_context import JobServiceDependency, job_http_errors
 from pdomain_ocr_simple_gui.storage import (
@@ -20,11 +21,10 @@ from pdomain_ocr_simple_gui.storage import (
     validate_project_id,
     write_page_artifacts,
 )
-from pdomain_ocr_simple_gui.viewer_images import prepare_viewer_image, resolve_page_image
 
 if TYPE_CHECKING:
-    from pdomain_ocr_simple_gui.pipeline import JsonObject
-    from pdomain_ocr_simple_gui.viewer_images import ViewerImageFormat
+    from pdomain_ocr_simple_gui.jobs.pipeline import JsonObject
+    from pdomain_ocr_simple_gui.jobs.viewer_images import ViewerImageFormat
 
 logger = logging.getLogger(__name__)
 
