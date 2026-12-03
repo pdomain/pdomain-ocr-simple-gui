@@ -59,8 +59,9 @@ simple-gui-projects/
 # Models cache
 .cache/
 
-# Claude Code session state (per-machine)
-.claude/
+# Claude Code session state (per-machine); the shared permissions file is tracked.
+.claude/*
+!.claude/settings.json
 
 # ship-issue bot temp cache
 .ship-issue-tmp/
@@ -86,3 +87,4 @@ frontend/node_modules
 frontend/pnpm-workspace.yaml.preinstall
 /.docgraph/
 /.agent-practice-docs/
+.env.just

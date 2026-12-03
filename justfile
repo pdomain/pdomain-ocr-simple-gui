@@ -1,5 +1,7 @@
 set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
 set positional-arguments
+# Machine-local settings, such as BUILD_SCRATCH_ROOT. Git ignores this file.
+set dotenv-filename := ".env.just"
 
 # Copy this wrapper and install-hooks with the shell setting to sibling justfiles.
 [private]
@@ -158,14 +160,21 @@ update-hooks:
     if [[ -n "${AI:-}" ]]; then exec just --quiet _ai update-hooks; fi
     uv run pre-commit autoupdate --freeze
 
-test:
+# agent-practice-builds: pytest
+[doc("Run pytest in parallel on tests/. Pass options or paths, such as -k 'one or two'.")]
+test *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    if [[ -n "${AI:-}" ]]; then exec just --quiet _ai test; fi
+    if [[ -n "${AI:-}" ]]; then exec just --quiet _ai test "$@"; fi
     # Imports before test fixtures must not discover the owner's suite registry.
     suite_data="$(mktemp -d)"
     trap 'rm -rf "$suite_data"' EXIT
-    PD_SUITE_DATA_DIR="$suite_data" uv run pytest tests/ -v -n auto
+    # Default to tests/ unless a path is given.
+    targets=(tests/)
+    for arg in "$@"; do
+        if [[ -e "${arg%%::*}" ]]; then targets=(); break; fi
+    done
+    PD_SUITE_DATA_DIR="$suite_data" scripts/with-build-scratch uv run pytest "${targets[@]}" -v -n auto "$@"
 
 behavior-coverage:
     #!/usr/bin/env bash
@@ -412,6 +421,8 @@ clean:
     find . -type d -name "*.egg-info" -exec rm -rf {} + 2>/dev/null || true
     find . -type d -name ".ruff_cache" -exec rm -rf {} + 2>/dev/null || true
     rm -rf dist/ 2>/dev/null || true
+    # Finished test runs under BUILD_SCRATCH_ROOT; runs still in use stay.
+    scripts/clean-build-scratch pdomain-ocr-simple-gui
 
 build:
     #!/usr/bin/env bash
@@ -467,8 +478,29 @@ ci:
 _task-ci: setup frontend-install pre-commit-check lint-check typecheck _task-frontend-typecheck _task-frontend-build test behavior-coverage smoke _task-packaging-test _task-frontend-format-check _task-frontend-lint-check _task-frontend-test _task-frontend-knip _task-e2e-fast _task-build
     #!/usr/bin/env bash
     set -euo pipefail
-    agent-practice-docs check --strict --repo .
+    just --quiet docs
+    just --quiet agent-practice-sprawl --strict
     echo "NOTE: just ci does not run the real-OCR browser acceptance test; just ci-slow (the release preflight) does."
+
+# Same full gate as ci.
+check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ -n "${AI:-}" ]]; then exec just --quiet _ai check; fi
+    just --quiet ci
+
+# Check indexed documentation with Agent Practice Docs.
+docs:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ -n "${AI:-}" ]]; then exec just --quiet _ai docs; fi
+    agent-practice-docs check --strict --repo .
+
+# Compare the code with the Agent Practice Sprawl baseline. Pass check options, such as --format json.
+agent-practice-sprawl *ARGS:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    exec agent-practice-sprawl check --no-update "$@"
 
 # Release preflight: the full gate plus the real-OCR acceptance test.
 ci-slow:
