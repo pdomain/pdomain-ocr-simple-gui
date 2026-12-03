@@ -18,11 +18,65 @@ budget_lines = 35348
 reason = "Set by agent-practice-sprawl init 2026-12-02, then reset to post-fold size plus 15% when the tests.* modules were folded in. Owner to review."
 
 [[module]]
+name = "frontend.api"
+paths = ["frontend/src/api/**"]
+budget_lines = 866
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
+owns = "Typed fetch helpers and hooks for the backend HTTP API."
+capabilities = ["ui"]
+consumers = ["frontend", "frontend.components", "frontend.pages", "frontend.runtime", "frontend.statecharts"]
+
+[[module]]
+name = "frontend.components"
+paths = ["frontend/src/components/**"]
+budget_lines = 2805
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
+owns = "Reusable React components for job setup, settings and the page viewer."
+capabilities = ["ui"]
+consumers = ["frontend", "frontend.pages"]
+
+[[module]]
+name = "frontend.pages"
+paths = ["frontend/src/pages/**"]
+budget_lines = 934
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
+owns = "Routed page components: home, results, page view, model download and help."
+capabilities = ["ui"]
+consumers = ["frontend"]
+
+[[module]]
+name = "frontend.statecharts"
+paths = ["frontend/src/statecharts/**"]
+budget_lines = 626
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
+owns = "XState machines for job creation and the desktop session."
+capabilities = []
+consumers = ["frontend.components", "frontend.pages"]
+
+[[module]]
+name = "frontend.lib"
+paths = ["frontend/src/lib/**"]
+budget_lines = 156
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
+owns = "Small shared helpers: job download links and test ids."
+capabilities = []
+consumers = ["frontend.components", "frontend.pages"]
+
+[[module]]
+name = "frontend.runtime"
+paths = ["frontend/src/runtime/**"]
+budget_lines = 126
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
+owns = "Runtime config context, hooks and OCR engine lists from the backend."
+capabilities = ["ui"]
+consumers = ["frontend", "frontend.components", "frontend.pages", "frontend.statecharts"]
+
+[[module]]
 name = "frontend"
 paths = ["frontend/**"]
-budget_lines = 7097
+budget_lines = 1586
 reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
-owns = ""
+owns = "The React app shell, routing, settings screens and build setup."
 capabilities = ["ui"]
 consumers = []
 
@@ -54,11 +108,38 @@ capabilities = ["browser", "network", "subprocess"]
 consumers = []
 
 [[module]]
+name = "pdomain_ocr_simple_gui.scripts"
+paths = ["src/pdomain_ocr_simple_gui/scripts/**"]
+budget_lines = 395
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
+owns = "Packaged maintenance commands, such as purging test jobs."
+capabilities = []
+consumers = []
+
+[[module]]
+name = "pdomain_ocr_simple_gui.statecharts"
+paths = ["src/pdomain_ocr_simple_gui/statecharts/**"]
+budget_lines = 151
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
+owns = "The job lifecycle statechart and its behavior ids."
+capabilities = []
+consumers = ["pdomain_ocr_simple_gui", "pdomain_ocr_simple_gui.routes"]
+
+[[module]]
+name = "pdomain_ocr_simple_gui.testing"
+paths = ["src/pdomain_ocr_simple_gui/testing/**"]
+budget_lines = 224
+reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
+owns = "The fake OCR dispatcher used by tests and e2e runs."
+capabilities = []
+consumers = ["pdomain_ocr_simple_gui"]
+
+[[module]]
 name = "pdomain_ocr_simple_gui.output"
 paths = ["src/pdomain_ocr_simple_gui/output/**"]
 budget_lines = 153
 reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
-owns = ""
+owns = "Writing OCR results to output files."
 capabilities = []
 consumers = ["pdomain_ocr_simple_gui", "pdomain_ocr_simple_gui.routes"]
 
@@ -67,7 +148,7 @@ name = "pdomain_ocr_simple_gui.routes"
 paths = ["src/pdomain_ocr_simple_gui/routes/**"]
 budget_lines = 1932
 reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
-owns = ""
+owns = "FastAPI route handlers for the HTTP API."
 capabilities = ["network", "subprocess"]
 consumers = ["pdomain_ocr_simple_gui"]
 
@@ -76,7 +157,7 @@ name = "pdomain_ocr_simple_gui.runtime"
 paths = ["src/pdomain_ocr_simple_gui/runtime/**"]
 budget_lines = 232
 reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
-owns = ""
+owns = "Runtime detection: containers and available OCR engines."
 capabilities = []
 consumers = ["pdomain_ocr_simple_gui", "pdomain_ocr_simple_gui.output", "pdomain_ocr_simple_gui.routes"]
 
@@ -85,18 +166,18 @@ name = "pdomain_ocr_simple_gui.sources"
 paths = ["src/pdomain_ocr_simple_gui/sources/**"]
 budget_lines = 195
 reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
-owns = ""
+owns = "Reading input images from local paths and uploads."
 capabilities = []
 consumers = ["pdomain_ocr_simple_gui", "pdomain_ocr_simple_gui.routes"]
 
 [[module]]
 name = "pdomain_ocr_simple_gui"
 paths = ["src/pdomain_ocr_simple_gui/**", "src/**"]
-budget_lines = 8253
+budget_lines = 7485
 reason = "Set by agent-practice-sprawl init 2026-12-02: current size plus 15%. Owner to review."
-owns = ""
+owns = "The FastAPI app, CLI and desktop entry points, storage, jobs and install support."
 capabilities = ["network", "subprocess"]
-consumers = ["pdomain_ocr_simple_gui.output", "pdomain_ocr_simple_gui.routes", "pdomain_ocr_simple_gui.sources", "scripts"]
+consumers = ["pdomain_ocr_simple_gui.output", "pdomain_ocr_simple_gui.routes", "pdomain_ocr_simple_gui.scripts", "pdomain_ocr_simple_gui.sources", "pdomain_ocr_simple_gui.statecharts", "scripts"]
 
 [[module]]
 name = "unassigned"
