@@ -266,9 +266,6 @@
       "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/recent_projects.py": {
         "value": 1
       },
-      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/statecharts/job_lifecycle.py": {
-        "value": 1
-      },
       "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/storage.py": {
         "value": 1
       },
@@ -290,6 +287,9 @@
       "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui.sources : src/pdomain_ocr_simple_gui/sources/uploaded_files.py": {
         "value": 1
       },
+      "pdomain_ocr_simple_gui.routes -> pdomain_ocr_simple_gui.statecharts : src/pdomain_ocr_simple_gui/statecharts/job_lifecycle.py": {
+        "value": 1
+      },
       "pdomain_ocr_simple_gui.sources -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/locations.py": {
         "value": 1
       },
@@ -303,7 +303,238 @@
         "value": 1
       }
     },
-    "exceptions": {},
+    "exceptions": {
+      "frontend -> frontend.api : frontend/src/api/apiFetch.ts": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend -> frontend.api : frontend/src/api/modelDownload.ts": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend -> frontend.components : frontend/src/components/ApiTokenSettings.tsx": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend -> frontend.components : frontend/src/components/CudaSetupGuidance.tsx": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend -> frontend.components : frontend/src/components/DesktopControls.tsx": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend -> frontend.components : frontend/src/components/LifecycleSettings.tsx": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend -> frontend.components : frontend/src/components/ModelCacheSettings.tsx": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend -> frontend.components : frontend/src/components/StorageSettings.tsx": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend -> frontend.pages : frontend/src/pages/HomePage.tsx": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend -> frontend.pages : frontend/src/pages/ModelDownloadPage.tsx": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend -> frontend.pages : frontend/src/pages/PageViewPage.tsx": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend -> frontend.pages : frontend/src/pages/ResultsPage.tsx": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend -> frontend.pages : frontend/src/pages/TesseractHelpPage.tsx": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend -> frontend.runtime : frontend/src/runtime/ConfigContext.tsx": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend -> frontend.runtime : frontend/src/runtime/configHooks.ts": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend.components -> frontend.api : frontend/src/api/apiFetch.ts": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend.components -> frontend.lib : frontend/src/lib/jobDownloads.ts": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend.components -> frontend.lib : frontend/src/lib/testids.ts": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend.components -> frontend.runtime : frontend/src/runtime/ocrEngines.ts": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend.components -> frontend.statecharts : frontend/src/statecharts/desktopSessionMachine.ts": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend.pages -> frontend.api : frontend/src/api/apiFetch.ts": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend.pages -> frontend.api : frontend/src/api/modelDownload.ts": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend.pages -> frontend.api : frontend/src/api/pageEditorApi.ts": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend.pages -> frontend.api : frontend/src/api/recentProjects.ts": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend.pages -> frontend.api : frontend/src/api/useOcrJob.ts": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend.pages -> frontend.api : frontend/src/api/usePageEditor.ts": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend.pages -> frontend.components : frontend/src/components/JobConfigInline.tsx": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend.pages -> frontend.components : frontend/src/components/JobOutputActions.tsx": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend.pages -> frontend.components : frontend/src/components/JobPagesTable.tsx": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend.pages -> frontend.components : frontend/src/components/JobSourceSelection.tsx": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend.pages -> frontend.components : frontend/src/components/PageEditorToolbar.tsx": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend.pages -> frontend.components : frontend/src/components/PageViewerWithZoom.tsx": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend.pages -> frontend.components : frontend/src/components/RecentProjectsList.tsx": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend.pages -> frontend.lib : frontend/src/lib/jobDownloads.ts": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend.pages -> frontend.lib : frontend/src/lib/testids.ts": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend.pages -> frontend.runtime : frontend/src/runtime/configHooks.ts": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend.pages -> frontend.runtime : frontend/src/runtime/ocrEngines.ts": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend.pages -> frontend.statecharts : frontend/src/statecharts/jobCreationMachine.ts": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend.runtime -> frontend.api : frontend/src/api/config.ts": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend.statecharts -> frontend.api : frontend/src/api/apiFetch.ts": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend.statecharts -> frontend.api : frontend/src/api/config.ts": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "frontend.statecharts -> frontend.runtime : frontend/src/runtime/ocrEngines.ts": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.statecharts : src/pdomain_ocr_simple_gui/statecharts/job_lifecycle.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui -> pdomain_ocr_simple_gui.testing : src/pdomain_ocr_simple_gui/testing/fake_dispatcher.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.scripts -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/_testjobs.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      },
+      "pdomain_ocr_simple_gui.statecharts -> pdomain_ocr_simple_gui : src/pdomain_ocr_simple_gui/models.py": {
+        "accepted": "2026-12-02",
+        "reason": "existing import exposed when split by directory; retire in redesign",
+        "value": 1
+      }
+    },
     "fork-or-upstream": {},
     "functions": {
       "frontend/src/api/modelDownload.ts::readJob": {
@@ -381,6 +612,24 @@
     },
     "module-capability": {},
     "module-cluster": {
+      "frontend.api::clusters": {
+        "value": 1
+      },
+      "frontend.components::clusters": {
+        "value": 1
+      },
+      "frontend.lib::clusters": {
+        "value": 0
+      },
+      "frontend.pages::clusters": {
+        "value": 0
+      },
+      "frontend.runtime::clusters": {
+        "value": 1
+      },
+      "frontend.statecharts::clusters": {
+        "value": 0
+      },
       "frontend::clusters": {
         "value": 1
       },
@@ -399,8 +648,17 @@
       "pdomain_ocr_simple_gui.runtime::clusters": {
         "value": 0
       },
+      "pdomain_ocr_simple_gui.scripts::clusters": {
+        "value": 0
+      },
       "pdomain_ocr_simple_gui.sources::clusters": {
         "value": 1
+      },
+      "pdomain_ocr_simple_gui.statecharts::clusters": {
+        "value": 0
+      },
+      "pdomain_ocr_simple_gui.testing::clusters": {
+        "value": 0
       },
       "pdomain_ocr_simple_gui::clusters": {
         "value": 1
@@ -423,14 +681,35 @@
     "module-consumer": {},
     "module-prefixes": {},
     "module-surface": {
+      "frontend.api::export": {
+        "value": 28
+      },
+      "frontend.components::export": {
+        "value": 25
+      },
+      "frontend.lib::export": {
+        "value": 4
+      },
+      "frontend.pages::export": {
+        "value": 7
+      },
+      "frontend.runtime::export": {
+        "value": 11
+      },
+      "frontend.statecharts::export": {
+        "value": 12
+      },
       "frontend::export": {
-        "value": 117
+        "value": 30
       },
       "pdomain_ocr_simple_gui.routes::route": {
         "value": 29
       },
+      "pdomain_ocr_simple_gui.statecharts::export": {
+        "value": 7
+      },
       "pdomain_ocr_simple_gui::export": {
-        "value": 27
+        "value": 20
       },
       "pdomain_ocr_simple_gui::route": {
         "value": 3
