@@ -2,7 +2,7 @@
 Status: draft
 Owner: CT
 Created: 2026-11-15
-Last verified: 2026-11-15
+Last verified: 2026-12-10
 Kind: spec
 ---
 
@@ -134,14 +134,18 @@ the deadline cancels it. A restarted server rejects the old instance ID and forc
 Use one server lock and a monotonic clock for lease changes, activity changes and the shutdown
 decision. Recheck both live connections and activity under that lock immediately before exit.
 
-After the last connection disappears, wait 30 seconds before shutdown. A reconnect cancels the pending
+After the last connection disappears, wait 60 seconds before shutdown. A reconnect cancels the pending
 shutdown. Initial launch allows 120 seconds for a browser to connect. Running OCR, uploads, reruns,
 saves, model downloads and data moves defer automatic shutdown until they finish. No closed-tab event
 is assumed to arrive reliably. The server owns the decision and shuts down gracefully.
 
-Provide a Quit app button. It reports other tabs and refuses to discard active work silently. Closing
-one browser tab is not an instruction to cancel a job. An explicit headless launch remains persistent;
-automatic exit applies to desktop-managed instances. Settings can keep a desktop instance running.
+Browser tabs do not show an in-app Quit button. Closing one browser tab is not an instruction to stop
+the app or cancel a job; closing the last window or tab stops the app about a minute later once active
+work finishes, unless **Keep app running after all windows and tabs close** is on in Settings. Native
+desktop controls, such as the macOS **Quit OCR Simple GUI** menu item, use the backend quit contract,
+which reports other tabs and active work instead of discarding work silently. An explicit headless
+launch remains persistent; automatic exit applies to desktop-managed instances. Settings can keep a
+desktop instance running.
 
 Native launcher commands require the current instance capability in an authorization header. Browser
 lifecycle commands instead require the session cookie and same-origin checks described above; they

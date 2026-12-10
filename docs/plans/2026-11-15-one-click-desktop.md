@@ -2,7 +2,7 @@
 Status: active
 Owner: CT
 Created: 2026-11-15
-Last verified: 2026-11-24
+Last verified: 2026-12-10
 Kind: plan
 ---
 
@@ -92,12 +92,16 @@ instance identity, browser leases, active-operation counts and graceful shutdown
 
 - [x] Test concurrent launch, wrong-instance responses, stale PID/port records and startup failure.
 - [x] Implement authenticated single-instance reuse, browser show requests and observable startup errors.
-- [x] Test two tabs, last-tab 30-second grace, 120-second initial grace, reconnect and active-operation deferral.
+- [x] Test two tabs, last-tab 60-second grace, 120-second initial grace, reconnect and active-operation deferral.
+- [ ] Verify the 60-second last-tab automatic stop in a live desktop run.
 
-Source runtime evidence came from a headed Brave session in Linux gui-sandbox. It passed two tabs,
-refresh, closing one tab, and a second launcher that reused the server and visible tab. Closing the
-last tab stopped uvicorn after 30.76 seconds. The test used the fake OCR dispatcher and does not
-establish installation or real OCR acceptance.
+Earlier source runtime evidence came from a headed Brave session in Linux gui-sandbox before commit
+`7ab8c37` raised `last_tab_grace_seconds` from 30 seconds to 60 seconds in
+`src/pdomain_ocr_simple_gui/desktop_shell/lifecycle.py`. That earlier run passed two tabs,
+refresh, closing one tab, and a second launcher that reused the server and visible tab, and
+closing the last tab stopped uvicorn after 30.76 seconds. The test used the fake OCR dispatcher
+and does not establish installation, real OCR acceptance, or the updated 60-second stop, which
+is not yet tested live.
 
 ### Task 4: Add browser lifecycle and location controls
 
@@ -117,7 +121,11 @@ lease. Settings shows effective roots and explicit overrides; provider cache cha
 
 Full CI passed frontend lint, types and all 252 tests. A separate focus regression verifies that a
 visible background page acknowledges a show request only after it has focus. The backend retains
-one current show request; a focused review found no remaining issue.
+one current show request; a focused review found no remaining issue. Commit `7ab8c37` later
+removed the in-app browser Quit button from `DesktopControls.tsx` while keeping the backend quit
+contract for native controls such as the macOS **Quit OCR Simple GUI** menu item. Browser sessions
+stop automatically 60 seconds after the last window or tab closes, once current work finishes,
+unless **Keep app running after all windows and tabs close** is on.
 
 ### Task 5: Build graphical install, run and uninstall artifacts
 
@@ -190,7 +198,9 @@ Linux testing passed the AppImage's bare FUSE smoke check, GUI cancellation, fre
 and the installed desktop launch target. Real CPU OCR, editing, rerun and ZIP export passed in 27.5 seconds,
 with expected-word overlap 1.0. Two tabs survived refresh. A second launch reused the backend and focused tab.
 After every tab closed, an active upload remained protected for 35.04 seconds. It completed, and the backend
-exited 1.15 seconds later, 36.15 seconds after the last tab closed.
+exited 1.15 seconds later, 36.15 seconds after the last tab closed. Both Windows and Linux shutdown runs above
+used the earlier 30-second last-tab grace; commit `7ab8c37` raised `last_tab_grace_seconds` to 60 seconds, and
+the 60-second stop is not yet tested live.
 
 Linux graphical uninstall stopped a relaunched backend, removed the tool, wrapper, manifest, both menu entries
 and the known last-app suite registry. All 13 sampled data/settings files remained byte-identical. Shared uv

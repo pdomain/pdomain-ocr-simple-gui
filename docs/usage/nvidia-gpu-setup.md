@@ -2,7 +2,7 @@
 Status: active
 Owner: CT
 Created: 2026-11-15
-Last verified: 2026-11-15
+Last verified: 2026-12-10
 Kind: usage
 ---
 
@@ -80,7 +80,7 @@ The install stayed on the CPU when the installer prints `falling back to CPU`, `
 
 Either button opens this page. On Linux and Windows the install window button is **GPU setup guide**. On macOS the button is **GPU guide**.
 
-If OCR Simple GUI is already open, click **Quit app** in the top bar. If **Quit all tabs** appears, click that too. Then wait until the page says `App stopped. Open the app icon to start again.`
+If OCR Simple GUI is already open, close all of its browser windows and tabs and wait about a minute for it to stop. The app stops once current work finishes, unless **Keep app running after all windows and tabs close** is on under **Settings → App**. Turn that setting off before closing the tabs if you enabled it.
 
 Then open OCR Simple GUI from your applications menu on Linux, or from the Start menu on Windows.
 
