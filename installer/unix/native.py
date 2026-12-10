@@ -143,6 +143,16 @@ def retained_base_python() -> str:
     return str(interpreter)
 
 
+def _packaged_icon(tool_dir: Path) -> Path | None:
+    """Find the largest PNG icon shipped inside the installed tool environment."""
+    root = tool_dir / APP
+    for size in ("256.png", "128.png", "64.png", "48.png"):
+        for candidate in sorted(root.glob(f"lib/python*/site-packages/pdomain_ocr_simple_gui/icons/{size}")):
+            if candidate.is_file() and not candidate.is_symlink():
+                return candidate
+    return None
+
+
 def install_entries(
     home: Path,
     command: Path,
@@ -152,6 +162,7 @@ def install_entries(
     mac_directory: Path | None = None,
     mac_setup_executable: Path | None = None,
     mac_window_executable: Path | None = None,
+    icon: Path | None = None,
 ) -> list[Path]:
     """Publish desktop controls only after verifying their launch target."""
     if not command.is_file() or not os.access(command, os.X_OK):
@@ -197,6 +208,7 @@ def install_entries(
         verified_legacy = console.is_file() and legacy.read_text() == "\n".join(expected)
         if not verified_legacy and report is not None:
             report(f"Kept an unrecognized existing shortcut: {legacy}\n")
+    icon_line = f"Icon={icon}\n" if icon is not None and icon.is_file() else ""
     entries: list[Path] = []
     for name, filename, argv in [
         ("OCR Simple GUI", APP, [str(command)]),
@@ -208,7 +220,9 @@ def install_entries(
             + name
             + "\nExec="
             + " ".join(desktop_quote(arg) for arg in argv)
-            + "\nTerminal=false\nCategories=Office;\n"
+            + "\n"
+            + icon_line
+            + "Terminal=false\nCategories=Office;\n"
         )
         entry.chmod(0o755)
         entries.append(entry)
@@ -616,6 +630,14 @@ async def integrate(
     shared_helper = Path(__file__).with_name("shared_cleanup.py")
     if sys.platform == "darwin" and shared_helper.is_file():
         wrappers.append(Path(shutil.copyfile(shared_helper, owned / shared_helper.name)))
+    owned_assets: list[Path] = []
+    icon_path: Path | None = None
+    if sys.platform != "darwin":
+        packaged_icon = _packaged_icon(tool_dir)
+        if packaged_icon is not None:
+            icon_path = owned / "icon.png"
+            _ = shutil.copyfile(packaged_icon, icon_path)
+            owned_assets.append(icon_path)
     mac_directory: Path | None = None
     previous_paths = previous.get("desktop_entries", [])
     previous_entries: set[str] = (
@@ -651,6 +673,7 @@ async def integrate(
         mac_directory=mac_directory,
         mac_setup_executable=mac_setup_executable,
         mac_window_executable=mac_window_executable,
+        icon=icon_path,
     )
     retained_entries = (
         [
@@ -667,7 +690,7 @@ async def integrate(
         "schema_version": 1,
         "uv_tool_dir": str(tool_dir),
         "uv_tool_bin_dir": str(bin_dir),
-        "owned_paths": [str(path) for path in [*wrappers, *all_entries]],
+        "owned_paths": [str(path) for path in [*wrappers, *owned_assets, *all_entries]],
         "desktop_entries": [str(path) for path in all_entries],
         "wrapper_paths": [str(path) for path in wrappers],
         "components": components,
@@ -1062,6 +1085,7 @@ async def uninstall(
             elif target in {
                 manifest_path.parent / "native/native.py",
                 manifest_path.parent / "native/shared_cleanup.py",
+                manifest_path.parent / "native/icon.png",
             } or (
                 target.parent
                 == Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share"))) / "applications"

@@ -121,10 +121,10 @@ touch "${REPO_ROOT}/.appdir-build/.nobackup"
 install -m 0755 "${SCRIPT_DIR}/appimage/AppRun" "${APPDIR}/AppRun"
 install -m 0644 "${SCRIPT_DIR}/appimage/${APP_NAME}.desktop" "${APPDIR}/${APP_NAME}.desktop"
 
-# Icon (use a placeholder if the real icon isn't available)
-ICON_SRC="${REPO_ROOT}/src/pdomain_ocr_simple_gui/static/favicon.ico"
+# Icon (use the packaged PNG icon; fall back to a placeholder if missing)
+ICON_SRC="${REPO_ROOT}/src/pdomain_ocr_simple_gui/icons/256.png"
 if [[ -f "${ICON_SRC}" ]]; then
-    install -m 0644 "${ICON_SRC}" "${APPDIR}/pdomain-ocr-simple-gui.ico"
+    install -m 0644 "${ICON_SRC}" "${APPDIR}/pdomain-ocr-simple-gui.png"
 else
     # Create a minimal 1×1 transparent PNG placeholder
     python3 -c "
