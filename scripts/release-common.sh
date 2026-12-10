@@ -142,10 +142,51 @@ pd_release_main() {
         fi
     fi
 
+    appimage_name="pdomain-ocr-simple-gui-installer-x86_64.AppImage"
+    if [ "$RELEASE_BUILD" != ":" ] && [ -x "./installer/build_appimage.sh" ]; then
+        appimage_wheel=""
+        for f in dist/*.whl; do
+            [ -f "$f" ] || continue
+            if [ -n "$appimage_wheel" ]; then
+                echo "ERROR: Expected one wheel in dist/ for AppImage build, found multiple." >&2
+                exit 1
+            fi
+            appimage_wheel="$f"
+        done
+        if [ -z "$appimage_wheel" ]; then
+            echo "ERROR: No wheel in dist/ for AppImage build after tagging $VERSION." >&2
+            exit 1
+        fi
+        echo "Building AppImage installer with bundled wheel: $appimage_wheel"
+        if ! ./installer/build_appimage.sh --out dist --wheel "$appimage_wheel"; then
+            echo "ERROR: AppImage build failed after tagging $VERSION." >&2
+            echo "       The tag is already pushed. Fix the build, then run:" >&2
+            echo "         ./installer/build_appimage.sh --out dist --wheel $appimage_wheel" >&2
+            echo "         (cd dist && sha256sum $appimage_name > $appimage_name.sha256)" >&2
+            echo "         gh release create $VERSION dist/*.whl dist/*.tar.gz dist/$appimage_name dist/$appimage_name.sha256 --generate-notes --verify-tag" >&2
+            exit 1
+        fi
+        if [ ! -f "dist/$appimage_name" ]; then
+            echo "ERROR: AppImage build did not produce dist/$appimage_name." >&2
+            exit 1
+        fi
+        if command -v sha256sum >/dev/null 2>&1; then
+            (cd dist && sha256sum "$appimage_name" > "${appimage_name}.sha256")
+        else
+            (cd dist && shasum -a 256 "$appimage_name" > "${appimage_name}.sha256")
+        fi
+    fi
+
     release_files=""
     for f in dist/*.whl dist/*.tar.gz dist/*.tgz; do
         [ -f "$f" ] && release_files="$release_files $f"
     done
+    if [ -f "dist/$appimage_name" ]; then
+        release_files="$release_files dist/$appimage_name"
+    fi
+    if [ -f "dist/${appimage_name}.sha256" ]; then
+        release_files="$release_files dist/${appimage_name}.sha256"
+    fi
 
     echo "Creating the GitHub Release for $VERSION..."
     # shellcheck disable=SC2086  # deliberate word splitting over the asset list
