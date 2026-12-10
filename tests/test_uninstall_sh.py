@@ -29,6 +29,19 @@ def _fake_environment(tmp_path: Path, *, with_uv: bool = True) -> tuple[dict[str
     return env, call_log, app
 
 
+def _system_path_without_uv(tmp_path: Path) -> str:
+    """Link the system tools into one directory, leaving out any distro-installed uv."""
+    system_bin = tmp_path / "system-bin"
+    system_bin.mkdir()
+    for directory in (Path("/usr/bin"), Path("/bin")):
+        for tool in directory.iterdir():
+            link = system_bin / tool.name
+            if tool.name in {"uv", "uvx"} or link.is_symlink():
+                continue
+            link.symlink_to(tool)
+    return str(system_bin)
+
+
 def _run_uninstall(tmp_path: Path, env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
     shell = os.environ.get("UNINSTALL_TEST_SHELL", "sh")
     return subprocess.run(
@@ -131,7 +144,7 @@ def test_uninstall_sh_headless_mode_does_not_mutate(tmp_path: Path) -> None:
 def test_uninstall_sh_handles_absent_uv_without_side_effects(tmp_path: Path) -> None:
     env, call_log, _ = _fake_environment(tmp_path, with_uv=False)
     env["ASSUME_YES"] = "1"
-    env["PATH"] = f"{tmp_path / 'bin'}:/usr/bin:/bin"
+    env["PATH"] = f"{tmp_path / 'bin'}:{_system_path_without_uv(tmp_path)}"
 
     result = _run_uninstall(tmp_path, env)
 
