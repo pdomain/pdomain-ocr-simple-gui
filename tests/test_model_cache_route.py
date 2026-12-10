@@ -21,6 +21,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 _installed_model_components = model_download._model_components
+# Waits return as soon as the event fires; the bound only stops a hung test on a loaded machine.
+_EVENT_TIMEOUT = 30.0
 
 
 @pytest.fixture(autouse=True)
@@ -411,7 +413,7 @@ def test_legacy_download_does_not_adopt_unverified_files(
         try:
             done = threading.Event()
             _ = model_download.ensure_model_download(done.set, source="installer")
-            assert done.wait(2)
+            assert done.wait(timeout=_EVENT_TIMEOUT)
             assert model_download.snapshot().state == "succeeded"
         finally:
             model_download.reset_model_download_state()
@@ -452,7 +454,7 @@ def test_model_registry_failure_does_not_fail_or_repeat_download(
     model_download.reset_model_download_state()
     try:
         _ = model_download.ensure_model_download(finished.set, source="installer")
-        assert finished.wait(2)
+        assert finished.wait(timeout=_EVENT_TIMEOUT)
         status = model_download.snapshot()
         if failure == "download":
             assert status.state == "failed"
@@ -476,7 +478,7 @@ def test_second_download_request_does_not_start_another_job(monkeypatch, tmp_pat
     def fake_download(repo: str, filename: str, revision: str | None, sidecars: tuple[str, ...] = ()) -> Path:
         seen.append(filename)
         started.set()
-        if not release.wait(timeout=2):
+        if not release.wait(timeout=_EVENT_TIMEOUT):
             message = "download test timed out"
             raise OSError(message)
         return tmp_path / filename
@@ -484,7 +486,7 @@ def test_second_download_request_does_not_start_another_job(monkeypatch, tmp_pat
     monkeypatch.setattr("pdomain_book_tools.hf.download.hf_download", fake_download)
     client = TestClient(create_app())
     _ = client.post("/api/models/download")
-    assert started.wait(timeout=2)
+    assert started.wait(timeout=_EVENT_TIMEOUT)
     second = client.post("/api/models/download")
     assert second.status_code == 200
     assert _download_body(second.json())["state"] in {"queued", "running"}
@@ -554,7 +556,7 @@ def test_model_download_holds_desktop_activity_until_finished(monkeypatch, tmp_p
 
     def fake_download(repo: str, filename: str, revision: str | None, sidecars: tuple[str, ...] = ()) -> Path:
         started.set()
-        if not release.wait(timeout=2):
+        if not release.wait(timeout=_EVENT_TIMEOUT):
             message = "download test timed out"
             raise OSError(message)
         return tmp_path / filename
@@ -570,7 +572,7 @@ def test_model_download_holds_desktop_activity_until_finished(monkeypatch, tmp_p
     app.state.desktop_runtime = DesktopRuntime(record, controller)
     with TestClient(app) as client:
         _ = client.post("/api/models/download")
-        assert started.wait(timeout=2)
+        assert started.wait(timeout=_EVENT_TIMEOUT)
         assert "model_download" in controller.snapshot().activity_kinds
         worker = model_download._runtime.thread
         assert worker is not None
@@ -627,12 +629,12 @@ def test_failed_download_releases_its_own_activity_after_retry_starts(monkeypatc
         finish(state, message, error)
         if state == "failed":
             failure_published.set()
-            assert release_failed_worker.wait(timeout=2)
+            assert release_failed_worker.wait(timeout=_EVENT_TIMEOUT)
 
     def fake_download(repo: str, filename: str, revision: str | None, sidecars: tuple[str, ...] = ()) -> Path:
         if not failure_published.is_set():
             raise OSError("first attempt failed")
-        assert release_retry_worker.wait(timeout=2)
+        assert release_retry_worker.wait(timeout=_EVENT_TIMEOUT)
         return tmp_path / filename
 
     monkeypatch.setattr(model_download, "_finish", pause_after_failure)
@@ -641,15 +643,15 @@ def test_failed_download_releases_its_own_activity_after_retry_starts(monkeypatc
         model_download.ensure_model_download(lambda: calls.append("failed"))
         failed_worker = model_download._runtime.thread
         assert failed_worker is not None
-        assert failure_published.wait(timeout=2)
+        assert failure_published.wait(timeout=_EVENT_TIMEOUT)
         model_download.ensure_model_download(lambda: calls.append("retry"))
         retry_worker = model_download._runtime.thread
         assert retry_worker is not None and retry_worker is not failed_worker
         release_failed_worker.set()
-        failed_worker.join(timeout=2)
+        failed_worker.join(timeout=_EVENT_TIMEOUT)
         assert calls == ["failed"]
         release_retry_worker.set()
-        retry_worker.join(timeout=2)
+        retry_worker.join(timeout=_EVENT_TIMEOUT)
         assert calls == ["failed", "retry"]
         assert model_download.snapshot().state == "succeeded"
     finally:
@@ -743,7 +745,7 @@ def test_preflight_download_includes_page_layout_files(
     try:
         done = threading.Event()
         model_download.ensure_model_download(done.set, source="installer", include_layout=True)
-        assert done.wait(2)
+        assert done.wait(timeout=_EVENT_TIMEOUT)
         job = model_download.snapshot()
     finally:
         model_download.reset_model_download_state()
@@ -844,7 +846,7 @@ def test_installed_resolver_records_new_downloads_without_adopting_old_files(
         if job is None:
             done = threading.Event()
             _ = model_download.ensure_model_download(done.set, source="installer", include_layout=True)
-            assert done.wait(2)
+            assert done.wait(timeout=_EVENT_TIMEOUT)
             job = model_download.snapshot()
         assert job.state == "succeeded", job.error
     finally:
