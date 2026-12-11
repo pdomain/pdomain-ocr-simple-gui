@@ -2,7 +2,7 @@
 Status: draft
 Owner: CT
 Created: 2026-11-14
-Last verified: 2026-11-15
+Last verified: 2026-12-10
 Kind: usage
 ---
 
@@ -68,12 +68,14 @@ Start menu on Windows. The app opens in your browser. You do not open a terminal
 ![The Windows app opened in the browser](images/one-click/05-run-windows.png)
 
 The Windows capture shows two browser tabs and a reconnecting notice. If the
-page says the app stopped, open the app icon again. A second open uses the
-app that is already running.
+page says it is reconnecting because the app stopped, open the app icon again.
+A second open uses the app that is already running.
 
-**Quit app** is in the top bar. Use it to stop the app. If other browser tabs
-are open, the app asks you to confirm before quitting all of them. Closing one
-tab does not stop the app.
+The browser top bar has no Quit button. Closing one browser tab leaves the app
+running while another tab is open. After the last browser window or tab closes,
+the app stops about a minute later, once current work finishes, unless **Keep
+app running after all windows and tabs close** is on under **Settings → App**.
+On macOS, you can also choose **Quit OCR Simple GUI** from the app menu.
 
 ## Before you start
 
@@ -91,7 +93,7 @@ ZIP extraction also defaults to a 2 GiB limit on the expanded contents.
 
 The one-click run above is the way to open the app. The book screenshots
 below come from the version 0.5.7 recording. That home screen is the same
-upload page, without the later **Quit app** button.
+upload page.
 
 ![Version 0.5.7 home screen showing upload and local-path input](images/four-men/01-home.png)
 
@@ -329,13 +331,18 @@ a folder and click **Save**. Existing jobs stay in their earlier location.
 
 ## Stop the app
 
-Save edits and wait for OCR to finish before stopping. Click **Quit app**.
-If other browser tabs are open, confirm that you want to quit all of them.
+Save edits and wait for OCR to finish before stopping. Close every OCR Simple
+GUI browser window and tab. The app stops about a minute after the last tab
+closes, once current work finishes, unless **Keep app running after all
+windows and tabs close** is on under **Settings → App**. On macOS, choose
+**Quit OCR Simple GUI** from the app menu.
 
-Closing one browser tab leaves the app running and stored jobs on disk.
-We verified the completed 386-page job and the saved p014 correction after
-closing and reopening a tab, then after stopping and restarting the server.
-Unsaved text is not a saved result. Do not treat closing the tab as a stop button.
+Closing one browser tab while another stays open leaves the app running.
+Closing the last tab keeps stored jobs on disk, and unfinished OCR keeps
+running until it completes, then the app stops. Unsaved text is not a saved
+result. We verified the completed 386-page job and the saved p014 correction
+after closing and reopening a tab, then after stopping and restarting the
+server.
 
 Do not stop the app by matching its process name. That can stop more than the
 copy you started.
