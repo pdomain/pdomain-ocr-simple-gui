@@ -5,15 +5,19 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import threading
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import Mock
 
 import pytest
 
 from pdomain_ocr_simple_gui import desktop
+from pdomain_ocr_simple_gui.desktop_shell import startup_page
 from pdomain_ocr_simple_gui.instance import InstanceReply, InstanceStore, new_instance_record
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 
@@ -198,3 +202,295 @@ def test_native_window_starts_desktop_server_without_browser(
     spawn.assert_called_once()
     assert spawn.call_args.kwargs["env"]["PD_OCR_NATIVE_WINDOW_SERVER"] == "1"
     assert spawn.call_args.kwargs["start_new_session"] is True
+
+
+class _FakeServer:
+    def __init__(self, on_run: Callable[[_FakeServer, object], None]) -> None:
+        self._on_run = on_run
+        self.started = False
+        self.should_exit = False
+
+    def run(self, sockets: object = None) -> None:
+        self._on_run(self, sockets)
+
+
+def _stub_serve_new_instance_deps(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_startup_cls: type,
+    on_server_run: Callable[[_FakeServer, object], None],
+) -> None:
+    import pdomain_ops.suite as suite_mod
+    import pdomain_ops.suite.prefs as prefs_mod
+    import uvicorn
+
+    from pdomain_ocr_simple_gui import cache_configuration, locations
+    from pdomain_ocr_simple_gui.app import app
+
+    monkeypatch.delenv("PD_OCR_UPDATE_BOOT", raising=False)
+    monkeypatch.delenv("PD_OCR_NATIVE_WINDOW_SERVER", raising=False)
+    monkeypatch.setattr(cache_configuration, "apply_saved_model_cache_location", lambda: None)
+    monkeypatch.setattr(startup_page, "StartupPageProcess", fake_startup_cls)
+    monkeypatch.setattr(desktop, "resolve_start_port", lambda _port, _env: 0)
+    monkeypatch.setattr(suite_mod, "register_self", lambda **_kwargs: None)
+    monkeypatch.setattr(
+        prefs_mod,
+        "LocalFilePrefs",
+        lambda: SimpleNamespace(read=lambda: SimpleNamespace(apps={})),
+    )
+    monkeypatch.setattr(
+        locations,
+        "get_locations",
+        lambda: SimpleNamespace(preferences_path=tmp_path / "preferences.json"),
+    )
+    previous_runtime = getattr(app.state, "desktop_runtime", None)
+    monkeypatch.setattr(app.state, "desktop_runtime", previous_runtime, raising=False)
+
+    class FakeConfig:
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            pass
+
+        def load(self) -> None:
+            pass
+
+    def make_server(_config: object) -> _FakeServer:
+        return _FakeServer(on_server_run)
+
+    monkeypatch.setattr(uvicorn, "Config", FakeConfig)
+    monkeypatch.setattr(uvicorn, "Server", make_server)
+
+
+def test_foreground_browser_open_does_not_block_server_startup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state_root = tmp_path / "state"
+    store = InstanceStore(state_root)
+
+    browser_started = threading.Event()
+    release_browser = threading.Event()
+    browser_returned = threading.Event()
+    server_started = threading.Event()
+    ready_set = threading.Event()
+    opened_urls: list[str] = []
+    ready_urls: list[str] = []
+    lock_free_in_server_run = False
+    browser_still_blocked_in_server_run = False
+
+    class FakeStartupPage:
+        def start(self) -> str:
+            return "http://127.0.0.1:43210/"
+
+        def set_message(self, _message: str) -> None:
+            pass
+
+        def set_ready(self, url: str) -> bool:
+            ready_urls.append(url)
+            ready_set.set()
+            return True
+
+        def close(self) -> None:
+            pass
+
+    def blocking_open(url: str) -> bool:
+        opened_urls.append(url)
+        browser_started.set()
+        release_browser.wait(timeout=5)
+        browser_returned.set()
+        return True
+
+    def fake_request(record: desktop.InstanceRecord, _action: str, **_kwargs: object) -> InstanceReply:
+        return InstanceReply(
+            app_id=record.app_id, instance_id=record.instance_id, challenge="ok", accepted=True
+        )
+
+    def on_server_run(server: _FakeServer, _sockets: object) -> None:
+        nonlocal lock_free_in_server_run, browser_still_blocked_in_server_run
+        assert browser_started.wait(timeout=2)
+        browser_still_blocked_in_server_run = not browser_returned.is_set()
+        contender = InstanceStore(state_root)
+        with contender.startup_lock.acquire(timeout=0):
+            lock_free_in_server_run = True
+        assert ready_set.wait(timeout=2)
+        assert not browser_returned.is_set()
+        server.started = True
+        server_started.set()
+
+    _stub_serve_new_instance_deps(tmp_path, monkeypatch, FakeStartupPage, on_server_run)
+    monkeypatch.setattr(desktop.webbrowser, "open", blocking_open)
+    monkeypatch.setattr(desktop, "request_instance", fake_request)
+
+    errors: list[BaseException] = []
+
+    def run_serve() -> None:
+        try:
+            with store.startup_lock.acquire(timeout=5), store.lifetime_lock.acquire(timeout=5):
+                desktop.serve_new_instance(store)
+        except BaseException as exc:  # pragma: no cover - surfaced below
+            errors.append(exc)
+
+    worker = threading.Thread(target=run_serve, daemon=True)
+    worker.start()
+    try:
+        assert server_started.wait(timeout=2), "server.run() was blocked by webbrowser.open()"
+        worker.join(timeout=2)
+        assert not worker.is_alive()
+        assert not errors
+        assert lock_free_in_server_run is True
+        assert browser_still_blocked_in_server_run is True
+        assert opened_urls == ["http://127.0.0.1:43210/"]
+        assert len(ready_urls) == 1
+        assert ready_urls[0].startswith("http://127.0.0.1:")
+    finally:
+        release_browser.set()
+        worker.join(timeout=2)
+
+
+def test_redirect_startup_falls_back_when_startup_browser_open_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    record = new_instance_record("http://127.0.0.1:8004")
+    startup = Mock()
+    startup.set_ready.return_value = True
+    failed = threading.Event()
+    failed.set()
+    browser = Mock(return_value=True)
+    monkeypatch.setattr(
+        desktop,
+        "request_instance",
+        Mock(
+            return_value=InstanceReply(
+                app_id=record.app_id, instance_id=record.instance_id, challenge="ok", accepted=True
+            )
+        ),
+    )
+    monkeypatch.setattr(desktop.webbrowser, "open", browser)
+
+    desktop._redirect_startup_when_ready(startup, record, failed)
+
+    startup.set_ready.assert_not_called()
+    browser.assert_called_once_with(record.origin)
+
+
+def test_serve_new_instance_falls_back_when_startup_browser_open_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state_root = tmp_path / "state"
+    store = InstanceStore(state_root)
+
+    startup_closed = threading.Event()
+    fallback_opened = threading.Event()
+    opened_urls: list[str] = []
+
+    class FakeStartupPage:
+        def start(self) -> str:
+            return "http://127.0.0.1:43211/"
+
+        def set_message(self, _message: str) -> None:
+            pass
+
+        def set_ready(self, _url: str) -> bool:
+            raise AssertionError("set_ready should not be used after startup browser launch failed")
+
+        def close(self) -> None:
+            startup_closed.set()
+
+    def fake_open(url: str) -> bool:
+        opened_urls.append(url)
+        if url == "http://127.0.0.1:43211/":
+            return False
+        fallback_opened.set()
+        return True
+
+    def fake_request(record: desktop.InstanceRecord, _action: str, **_kwargs: object) -> InstanceReply:
+        assert startup_closed.wait(timeout=2)
+        return InstanceReply(
+            app_id=record.app_id, instance_id=record.instance_id, challenge="ok", accepted=True
+        )
+
+    def on_server_run(server: _FakeServer, _sockets: object) -> None:
+        assert startup_closed.wait(timeout=2)
+        assert fallback_opened.wait(timeout=2)
+        server.started = True
+
+    _stub_serve_new_instance_deps(tmp_path, monkeypatch, FakeStartupPage, on_server_run)
+    monkeypatch.setattr(desktop.webbrowser, "open", fake_open)
+    monkeypatch.setattr(desktop, "request_instance", fake_request)
+
+    with store.startup_lock.acquire(timeout=5), store.lifetime_lock.acquire(timeout=5):
+        desktop.serve_new_instance(store)
+
+    assert startup_closed.is_set()
+    assert len(opened_urls) == 2
+    assert opened_urls[0] == "http://127.0.0.1:43211/"
+    assert opened_urls[1].startswith("http://127.0.0.1:")
+
+
+def test_open_startup_page_records_failure_and_closes_on_oserror(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    startup = Mock()
+    failed = threading.Event()
+    monkeypatch.setattr(desktop.webbrowser, "open", Mock(side_effect=OSError("no browser")))
+
+    desktop._open_startup_page(startup, "http://127.0.0.1:43212/", failed)
+
+    assert failed.is_set()
+    startup.close.assert_called_once()
+
+
+def test_second_launch_releases_startup_lock_before_blocking_browser_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state_root = tmp_path / "state"
+    owner = InstanceStore(state_root)
+    record = new_instance_record("http://127.0.0.1:8004")
+
+    browser_started = threading.Event()
+    release_browser = threading.Event()
+    lock_free_during_open = False
+
+    def fake_request(target: desktop.InstanceRecord, action: str, **_kwargs: object) -> InstanceReply:
+        return InstanceReply(
+            app_id=target.app_id,
+            instance_id=target.instance_id,
+            challenge="ok",
+            accepted=(action == "status"),
+        )
+
+    def blocking_open(url: str) -> bool:
+        nonlocal lock_free_during_open
+        assert url == record.origin
+        contender = InstanceStore(state_root)
+        try:
+            with contender.startup_lock.acquire(timeout=0):
+                lock_free_during_open = True
+        except desktop.Timeout:
+            lock_free_during_open = False
+        browser_started.set()
+        release_browser.wait(timeout=5)
+        return True
+
+    monkeypatch.delenv("PD_OCR_NATIVE_WINDOW_SERVER", raising=False)
+    monkeypatch.setattr(desktop, "request_instance", fake_request)
+    monkeypatch.setattr(desktop.webbrowser, "open", blocking_open)
+
+    with owner.lifetime_lock:
+        with owner.startup_lock:
+            owner.publish(record)
+        errors: list[BaseException] = []
+
+        def run_second() -> None:
+            try:
+                desktop.run_desktop(state_root)
+            except BaseException as exc:  # pragma: no cover - surfaced below
+                errors.append(exc)
+
+        worker = threading.Thread(target=run_second, daemon=True)
+        worker.start()
+        try:
+            assert browser_started.wait(timeout=2)
+            assert lock_free_during_open is True
+        finally:
+            release_browser.set()
+            worker.join(timeout=2)
+        assert not errors
