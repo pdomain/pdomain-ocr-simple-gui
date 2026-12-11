@@ -2,7 +2,7 @@
 Status: active
 Owner: CT
 Created: 2026-05-17
-Last verified: 2026-11-15
+Last verified: 2026-12-10
 Kind: usage
 ---
 
@@ -46,7 +46,8 @@ desktop shortcut).
 
 On non-desktop systems (CI, headless servers, macOS, non-x86\_64), or when the
 AppImage asset is unavailable, the script falls back to a uv-tool install
-automatically. Release v0.5.7 has no AppImage, so the one-liner installs via uv.
+automatically. The next release will carry the AppImage; until then, the
+one-liner installs via uv.
 
 To skip the AppImage wizard and use uv-tool directly:
 
@@ -58,7 +59,7 @@ curl -sSL https://raw.githubusercontent.com/pdomain/pdomain-ocr-simple-gui/maste
 ### Tier 2 — AppImage download (Linux x86\_64)
 
 Download the `.AppImage` from the [Releases](https://github.com/pdomain/pdomain-ocr-simple-gui/releases) page.
-Releases v0.3.5 through v0.4.0 carry this asset.
+The next release will carry this asset.
 
 Browsers download files without the executable bit set — this is standard Linux
 behavior, not specific to this app. You must mark the file executable once before

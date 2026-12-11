@@ -100,7 +100,94 @@ def test_entries_use_verified_gui_command_and_native_uninstall(tmp_path: Path) -
     launch = entries[0].read_text()
     assert "Terminal=false" in launch
     assert str(command) in launch
+    assert "Icon=" not in launch
     assert "--uninstall" in entries[1].read_text()
+
+
+def test_entries_include_icon_line_when_icon_file_exists(tmp_path: Path) -> None:
+    command = tmp_path / "bin" / "pdomain-ocr-simple-gui-desktop"
+    command.parent.mkdir()
+    _ = command.write_text("#!/bin/sh\nexit 0\n")
+    command.chmod(0o755)
+    wrapper = tmp_path / "native.py"
+    _ = wrapper.write_text('print("test")\n')
+    icon = tmp_path / "icon.png"
+    _ = icon.write_bytes(b"\x89PNG\r\n\x1a\n")
+    entries = install_entries(tmp_path, command, wrapper, icon=icon)
+    assert f"Icon={icon}\n" in entries[0].read_text()
+    assert f"Icon={icon}\n" in entries[1].read_text()
+
+
+@pytest.mark.asyncio
+async def test_integrate_copies_packaged_icon_and_uninstall_removes_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from installer.unix import native
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    data = tmp_path / "data"
+    monkeypatch.setenv("XDG_DATA_HOME", str(data))
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    command = bin_dir / "pdomain-ocr-simple-gui-desktop"
+    _ = command.write_text("#!/bin/sh\nexit 0\n")
+    command.chmod(0o755)
+    uv = bin_dir / "uv"
+    _ = uv.write_text("#!/bin/sh\nexit 0\n")
+    uv.chmod(0o755)
+
+    tool_dir = tmp_path / "tools"
+    packaged_icon = (
+        tool_dir / native.APP / "lib/python3.13/site-packages/pdomain_ocr_simple_gui/icons/256.png"
+    )
+    packaged_icon.parent.mkdir(parents=True)
+    source_icon = Path(__file__).resolve().parents[1] / "src/pdomain_ocr_simple_gui/icons/256.png"
+    _ = packaged_icon.write_bytes(source_icon.read_bytes())
+
+    monkeypatch.setattr(native, "uv_executable", lambda: str(uv))
+
+    async def fake_execute(cmd: list[str], output: Callable[[str], None] | None) -> str:
+        del output
+        if cmd[-1] == "--bin":
+            return str(bin_dir)
+        if cmd[1:3] == ["tool", "dir"]:
+            return str(tool_dir)
+        return ""
+
+    monkeypatch.setattr(native, "execute", fake_execute)
+
+    output: list[str] = []
+    entry = await native.integrate(output.append)
+    copied_icon = data / native.APP / "native/icon.png"
+    assert copied_icon.is_file()
+    assert copied_icon.read_bytes() == source_icon.read_bytes()
+    assert f"Icon={copied_icon}\n" in entry.read_text()
+    manifest = native.decode_object(native.installation_manifest().read_text())
+    owned = manifest["owned_paths"]
+    assert isinstance(owned, list)
+    assert str(copied_icon) in owned
+
+    state_path = data / native.APP / "native/removal-state.json"
+    native.save_removal_state(
+        state_path,
+        {
+            "prepared": True,
+            "tool_removed": True,
+            "finalizer_completed": True,
+            "base_python": "/base/python",
+            "finalize_script": "/private/finalize.py",
+            "plan_path": "/private/plan.json",
+            "data_paths": [],
+            "model_paths": [],
+            "retained_model_paths": [],
+        },
+    )
+    shutil.rmtree(tool_dir / native.APP)
+    await native.uninstall(output.append)
+    assert not copied_icon.exists()
+    assert not entry.exists()
 
 
 def test_macos_builder_makes_native_bundle_without_host_python(tmp_path: Path) -> None:

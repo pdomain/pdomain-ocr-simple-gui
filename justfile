@@ -439,6 +439,26 @@ _task-build: _task-frontend-build
     uv build --sdist
     uv build --wheel
 
+# Build the Linux x86_64 AppImage installer bundling the built wheel and its .sha256 file.
+build-appimage out="dist":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ -n "${AI:-}" ]]; then exec just --quiet _ai build-appimage "{{ out }}"; fi
+    rm -rf dist
+    just --quiet build
+    wheels=(dist/*.whl)
+    if [[ "${#wheels[@]}" -ne 1 || ! -f "${wheels[0]}" ]]; then
+        echo "ERROR: Expected one wheel in dist/ for AppImage build." >&2
+        exit 1
+    fi
+    ./installer/build_appimage.sh --out "{{ out }}" --wheel "${wheels[0]}"
+    appimage="pdomain-ocr-simple-gui-installer-x86_64.AppImage"
+    if command -v sha256sum >/dev/null 2>&1; then
+        (cd "{{ out }}" && sha256sum "$appimage" > "${appimage}.sha256")
+    else
+        (cd "{{ out }}" && shasum -a 256 "$appimage" > "${appimage}.sha256")
+    fi
+
 # It installs the latest release with install.sh -y and runs the acceptance script.
 # runner: macos-26 (default) or macos-15, both Apple Silicon.
 # Start the manual macOS install test on GitHub Actions and follow it.

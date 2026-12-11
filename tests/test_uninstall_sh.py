@@ -48,6 +48,8 @@ def _run_uninstall(tmp_path: Path, env: dict[str, str], *args: str) -> subproces
         [shell, str(UNINSTALL_SH), *args],
         cwd=tmp_path,
         env=env,
+        stdin=subprocess.DEVNULL,
+        start_new_session=True,
         text=True,
         capture_output=True,
         check=False,
