@@ -68,7 +68,24 @@ def _open_when_ready(record: InstanceRecord) -> None:
     logger.error("App startup did not finish before the browser-open deadline")
 
 
-def _redirect_startup_when_ready(startup: StartupPageProcess, record: InstanceRecord) -> None:
+def _open_startup_page(startup: StartupPageProcess, origin: str, failed: threading.Event) -> None:
+    try:
+        opened = webbrowser.open(origin)
+    except (OSError, webbrowser.Error):
+        logger.exception("The startup page could not open")
+        failed.set()
+        startup.close()
+        return
+    if not opened:
+        failed.set()
+        startup.close()
+
+
+def _redirect_startup_when_ready(
+    startup: StartupPageProcess,
+    record: InstanceRecord,
+    startup_open_failed: threading.Event | None = None,
+) -> None:
     """Point the already open startup page at the app once it answers."""
     deadline = time.monotonic() + 180
     while time.monotonic() < deadline:
@@ -77,8 +94,15 @@ def _redirect_startup_when_ready(startup: StartupPageProcess, record: InstanceRe
         except (OSError, ValueError, http.client.HTTPException):
             reply = None
         if reply is not None and reply.accepted:
-            if not startup.set_ready(record.origin) and not webbrowser.open(record.origin):
-                logger.error("The browser could not open %s", record.origin)
+            open_failed = startup_open_failed is not None and startup_open_failed.is_set()
+            if open_failed or not startup.set_ready(record.origin):
+                try:
+                    opened = webbrowser.open(record.origin)
+                except (OSError, webbrowser.Error):
+                    logger.exception("The browser could not open %s", record.origin)
+                else:
+                    if not opened:
+                        logger.error("The browser could not open %s", record.origin)
             return
         time.sleep(0.25)
     startup.set_message("The app did not finish starting. Close this page and open the app again.")
@@ -90,21 +114,27 @@ def serve_new_instance(store: InstanceStore) -> None:
     from pdomain_ocr_simple_gui.desktop_shell.startup_page import StartupPageProcess
 
     startup = StartupPageProcess()
-    opened_startup = False
+    startup_started = False
+    startup_open_failed = threading.Event()
     update_boot = os.environ.get("PD_OCR_UPDATE_BOOT") == "1"
     open_browser = not update_boot and os.environ.get("PD_OCR_NATIVE_WINDOW_SERVER") != "1"
     try:
         if open_browser:
             try:
                 origin = startup.start()
-                opened_startup = webbrowser.open(origin)
-                if not opened_startup:
-                    startup.close()
             except OSError:
                 logger.exception("The startup page could not open")
                 startup.close()
-        if opened_startup:
-            startup.set_message("Loading the OCR engines. The first start can take a minute.")
+            else:
+                startup_started = True
+                startup.set_message("Loading the OCR engines. The first start can take a minute.")
+                startup_browser_thread = threading.Thread(
+                    target=_open_startup_page,
+                    args=(startup, origin, startup_open_failed),
+                    name="ocr-startup-browser",
+                    daemon=True,
+                )
+                startup_browser_thread.start()
 
         apply_saved_model_cache_location()
 
@@ -149,9 +179,11 @@ def serve_new_instance(store: InstanceStore) -> None:
                 register_self(_caller_package="pdomain_ocr_simple_gui", actual_port=port)
             except Exception:
                 logger.exception("Suite registration failed; app launch will continue")
-            if opened_startup:
+            if startup_started and not startup_open_failed.is_set():
                 redirect_thread = threading.Thread(
-                    target=_redirect_startup_when_ready, args=(startup, record), daemon=True
+                    target=_redirect_startup_when_ready,
+                    args=(startup, record, startup_open_failed),
+                    daemon=True,
                 )
                 redirect_thread.start()
             elif open_browser:
@@ -171,6 +203,7 @@ def serve_new_instance(store: InstanceStore) -> None:
 def run_desktop(state_root: Path) -> None:
     """Serialize discovery and startup without killing an unresponsive owner."""
     store = InstanceStore(state_root)
+    show_running = False
     with store.startup_lock.acquire(timeout=30):
         marker = state_root / "uninstall-in-progress.json"
         if marker.exists() or marker.is_symlink():
@@ -178,22 +211,24 @@ def run_desktop(state_root: Path) -> None:
         try:
             _ = store.lifetime_lock.acquire(timeout=0)
         except Timeout:
-            if os.environ.get("PD_OCR_NATIVE_WINDOW_SERVER") != "1":
-                show_existing(wait_for_instance(store))
+            show_running = os.environ.get("PD_OCR_NATIVE_WINDOW_SERVER") != "1"
+        else:
+            try:
+                updater_lock = state_root / "updates" / "run.lock"
+                if updater_lock.exists() and os.environ.get("PD_OCR_UPDATE_BOOT") != "1":
+                    try:
+                        with FileLock(updater_lock).acquire(timeout=0):
+                            pass
+                    except Timeout as exc:
+                        raise RuntimeError(
+                            "OCR Simple GUI is restarting for an update. Try again in a moment."
+                        ) from exc
+                serve_new_instance(store)
+            finally:
+                store.lifetime_lock.release()
             return
-        try:
-            updater_lock = state_root / "updates" / "run.lock"
-            if updater_lock.exists() and os.environ.get("PD_OCR_UPDATE_BOOT") != "1":
-                try:
-                    with FileLock(updater_lock).acquire(timeout=0):
-                        pass
-                except Timeout as exc:
-                    raise RuntimeError(
-                        "OCR Simple GUI is restarting for an update. Try again in a moment."
-                    ) from exc
-            serve_new_instance(store)
-        finally:
-            store.lifetime_lock.release()
+    if show_running:
+        show_existing(wait_for_instance(store))
 
 
 def native_window_origin(state_root: Path) -> str:
