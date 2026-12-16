@@ -2,7 +2,7 @@
 Status: active
 Owner: CT
 Created: 2026-11-20
-Last verified: 2026-11-24
+Last verified: 2026-12-16
 Kind: plan
 ---
 
@@ -48,3 +48,19 @@ The requirements file lists the candidate app and its full dependency set with e
 ## Delivery after the proof
 
 The first implementation uses a local release manifest and a separate dependency lock for each platform. A published feed needs a signing and distribution process. Build and publish releases manually. The pdomain index remains available for discovering a newer app version when no applicable desktop package is configured.
+
+## Complexity budget
+
+| Item | Budget | Planned | Over by | Reason |
+|---|---|---|---|---|
+| New modules or packages | 6 | 0 | 0 | |
+| New external services or daemons | 0 | 0 | 0 | |
+| New protocols or wire formats (shared contracts only) | 0 | 0 | 0 | |
+| New abstraction layers or wrappers around a framework | 0 | 0 | 0 | |
+| New lines, estimated | unset | 0 | 0 | |
+
+All updater implementation tasks are already shipped; only release-candidate upgrade and rollback runs remain open.
+
+## Library search
+
+not needed: updater implementation is already landed; remaining steps are native upgrade and rollback verification runs.

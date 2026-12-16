@@ -2,14 +2,14 @@
 Status: active
 Owner: CT
 Created: 2026-05-17
-Last verified: 2026-11-13
+Last verified: 2026-12-16
 Kind: architecture
 ---
 
 # pdomain-ocr-simple-gui — Architecture Overview
 
 **Status:** Shipped. M0–M8 are complete. The verification milestone and the behavior-E2E pilot are complete.
-**Last updated:** 2026-11-12
+**Last updated:** 2026-12-16
 
 ---
 
@@ -251,7 +251,7 @@ The global Hatch `artifacts` rule includes the ignored SPA in both archives;
 These distribution checks stay separate from source tests. See
 [quality gates and distribution](quality-gates.md).
 
-`just release-patch`, `just release-minor`, or `just release-major` attaches the wheel and sdist to a GitHub Release. `pdomain-index-pip`'s `scripts/publish-index.sh` then publishes them to its GitHub Pages PEP 503 index. The steps are in [`docs/runbooks/release.md`](../runbooks/release.md).
+`just release-patch`, `just release-minor`, or `just release-major` attaches the wheel, sdist, Linux x86_64 AppImage, and AppImage `.sha256` to a GitHub Release. `pdomain-index-pip`'s `scripts/publish-index.sh` then publishes the Python distributions to its GitHub Pages PEP 503 index. The steps are in [`docs/runbooks/release.md`](../runbooks/release.md).
 
 ---
 

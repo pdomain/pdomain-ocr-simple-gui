@@ -2,7 +2,7 @@
 Status: draft
 Owner: CT
 Created: 2026-05-29
-Last verified: 2026-11-13
+Last verified: 2026-12-16
 Kind: spec
 ---
 

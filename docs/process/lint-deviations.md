@@ -2,7 +2,7 @@
 Status: active
 Owner: CT
 Created: 2026-05-26
-Last verified: 2026-11-13
+Last verified: 2026-12-16
 Kind: process
 ---
 
@@ -208,12 +208,17 @@ fill-in placeholders copied from the shared-devtools bundle.
 
 ## ShellCheck directives
 
-ShellCheck is not a pre-commit hook here, but two scripts carry directives:
+ShellCheck is not a pre-commit hook here, but four scripts carry directives:
 
 - `scripts/release-common.sh`: `# shellcheck disable=SC2086` before
   `gh release create`, for deliberate word splitting over the asset list.
 - `install.sh`: `# shellcheck disable=SC2064` before the `trap`, so the temp
   directory path is expanded when the trap is set.
+- `scripts/with-build-scratch`: `# shellcheck disable=SC2016` on the inner
+  `sh -ec` body so `$TMPDIR` expands inside the locked child shell.
+- `scripts/clean-build-scratch`: `# shellcheck disable=SC2094` where `9<"$run"`
+  holds the directory descriptor open while `cleanup_locked_run` checks and
+  removes an idle scratch run.
 
 ## Audit method
 

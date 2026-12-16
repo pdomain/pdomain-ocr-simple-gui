@@ -2,7 +2,7 @@
 Status: active
 Owner: CT
 Created: 2026-05-17
-Last verified: 2026-11-13
+Last verified: 2026-12-16
 Kind: runbook
 ---
 
@@ -39,9 +39,10 @@ just release-major
 ```
 
 The helper creates an annotated semantic-version tag, pushes `master` and the
-tag, then builds one wheel and one source distribution and publishes both as
-GitHub Release artifacts. It does all of this locally: the workflows were
-removed on 2026-09-13.
+tag, then builds one wheel, one source distribution, and the Linux x86_64
+AppImage with its `.sha256` checksum, and publishes all four as GitHub Release
+artifacts. It does all of this locally: the workflows were removed on
+2026-09-13.
 
 Publishing to the index is a separate, manual step, with no dispatch and no
 scheduled fallback:

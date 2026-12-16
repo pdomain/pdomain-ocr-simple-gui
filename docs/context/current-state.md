@@ -2,7 +2,7 @@
 Status: active
 Owner: CT
 Created: 2026-07-14
-Last verified: 2026-11-24
+Last verified: 2026-12-16
 Kind: context
 ---
 
@@ -23,17 +23,26 @@ opens the interface in a browser or the native macOS WebKit window. Qt
 launch mode was removed.
 See the [architecture overview](../architecture/00-overview.md).
 
-Local `master` includes the OCR and GUI refactors, app-owned
-storage, native lifecycle controls, and desktop updates. It requires
-pdomain-ops 0.12.8 for the component registry and model revision APIs.
+Local `master` includes the OCR and GUI refactors, subpackage reorganization
+(`jobs/`, `desktop_shell/`, `uninstall/` with root compatibility aliases),
+app-owned storage, native lifecycle controls, Linux desktop entry icons,
+desktop updates, and local AppImage release packaging (`scripts/release-common.sh`).
+It requires `pdomain-ops>=0.12.8` for the component registry and model revision APIs.
+
+The repository runs both Agent Practice Docs (`just docs`) and Agent Practice Sprawl
+(`just agent-practice-sprawl --strict`, currently in `observe` mode) inside `just ci`.
+Retiring the 85 directory-split Sprawl `[[exception]]` entries is proposed in
+[module boundary redesign](../plans/2026-12-02-module-boundary-redesign.md) and awaits
+owner approval of module charters.
 
 ## Released version
 
 [v0.5.7](https://github.com/pdomain/pdomain-ocr-simple-gui/releases/tag/v0.5.7)
-at `a03e93a` is the latest public release as of 2026-11-24. Its wheel and
+at `a03e93a` is the latest public release as of 2026-12-16. Its wheel and
 source archive are available from the
 [pdomain pip index](https://pdomain.github.io/pdomain-index-pip/simple/pdomain-ocr-simple-gui/).
-The desktop integration and subsequent refactors are development builds.
+The desktop integration, subpackage reorganization, and AppImage release packaging
+are development builds on `master`.
 
 ## Desktop acceptance
 
@@ -81,6 +90,13 @@ request). The only workflows, `.github/workflows/macos-install.yml` and
 
 ## Current gate and architecture verification
 
+`just ci` (and `just check`) gates heavy recipes (`test`, `typecheck`,
+`frontend-typecheck`, `check`, `ci`) with `_wait-cpu`, routes `pytest` through
+`scripts/with-build-scratch` with `pytest-timeout` configured, and finishes with
+Agent Practice Docs (`just docs`) and Agent Practice Sprawl
+(`just agent-practice-sprawl --strict`). `just install-worktree-hook` propagates
+`.env.just` into new git worktrees via `scripts/copy-build-scratch-env`.
+
 On 2026-11-24, the desktop integration asset fix passed `just ci-slow`,
 including 1,214 backend tests, 280 frontend tests, 134 browser tests, and one
 real OCR acceptance test. The wheel loads frontend assets when installed
@@ -88,6 +104,6 @@ with uv copy or symlink mode. Static assets still have to resolve inside
 the packaged frontend directory.
 
 The [quality gates and distribution](../architecture/quality-gates.md) page
-describes the locked frontend install, test isolation, and SPA packaging.
-The [issue ledger](github-issue-migration-ledger.md) retains dated evidence
-for the completed issues and distinguishes the remaining style cleanup.
+describes the locked frontend install, test isolation, build-scratch routing,
+and SPA packaging. The [issue ledger](github-issue-migration-ledger.md) retains
+dated evidence for the completed issues and distinguishes the remaining style cleanup.

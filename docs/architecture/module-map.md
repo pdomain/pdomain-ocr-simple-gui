@@ -2,13 +2,13 @@
 Status: active
 Owner: CT
 Created: 2026-06-14
-Last verified: 2026-11-13
+Last verified: 2026-12-16
 Kind: architecture
 ---
 
 # pdomain-ocr-simple-gui — Module Map
 
-**Last updated:** 2026-11-13
+**Last updated:** 2026-12-16
 
 Per-module reference. Each entry gives a one-line responsibility and its
 key public surface (types, functions, hooks). Derived from current source.
@@ -22,28 +22,66 @@ key public surface (types, functions, hooks). Derived from current source.
 | Module | Responsibility | Key public surface |
 |--------|---------------|-------------------|
 | `app.py` | FastAPI app factory (route registration, suite route mount, auth middleware, static mount) and lifespan (prefs, dispatcher) | `create_app()` |
+| `app_preferences.py` | App-owned preferences adapter separating app settings from suite-wide prefs | `AppPreferencesAdapter` |
+| `activity_gate.py` | Server-owned active-operation counter guarding migration and desktop shutdown | `ActivityGate` |
 | `auth.py` | Token auth for mutating endpoints; suite middleware | `require_token` (Depends), `suite_token_middleware` |
+| `cache_configuration.py` | Model cache root resolution and safe provider-cache validation | `resolve_cache_paths()` |
+| `constants.py` | Shared app identity (`APP_ID`) | `APP_ID` |
+| `desktop.py` | Desktop GUI launcher entry point (`pdomain-ocr-simple-gui-desktop`) | `main()` |
+| `locations.py` | Centralized app-owned config/data/state/cache root resolution and override tracking | `get_locations()` |
+| `migration.py` | Safe copy-and-verify app data migration between roots | `MigrationManager` |
+| `model_catalog.py` | DocTR and layout model catalog metadata | model descriptors |
+| `model_download.py` | Managed model download orchestration and progress tracking | `ModelDownloadManager` |
 | `models.py` | Pydantic data models | `ProjectSpec`, `ProjectStatus`, `PageResult`, `AppPrefs` |
+| `pathsafety.py` | Path containment and traversal helpers | containment helpers |
+| `recent_projects.py` | Record queued projects and remove deleted projects from app preferences | `add_recent_project()`, `remove_recent_project()` |
 | `storage.py` | Project storage, canonical page artifacts, and text and JSON exports | `get_projects_root()`, `read_project()`, `write_project()`, `read_page_sidecar()`, `write_page_artifacts()`, `write_combined_outputs()`, `refresh_page_outputs()`, `list_projects()`, `validate_project_id()` |
+| `__main__.py` | CLI entry point — `pdomain-ocr-simple-gui [--port N] [--host H]`; registers with the suite through `bootstrap_spa()` before `uvicorn.run()` | `main()` |
+| `_testjobs.py` | Test-job signature shared by `purge_test_jobs` and tests: e2e fixture id prefixes and a pytest-tmp source-path check | `TEST_JOB_PREFIX`, `TEST_JOB_PREFIXES`, `is_test_job()`, `is_test_source_path()` |
+
+Compatibility alias modules (`desktop_runtime.py`, `desktop_update_worker.py`, `instance.py`, `job_creation.py`, `job_service.py`, `job_status.py`, `layout_pass.py`, `lifecycle.py`, `page_words.py`, `pipeline.py`, `ports.py`, `startup_page.py`, `uninstall_support.py`, `viewer_images.py`) remain at top level and re-export from `jobs/`, `desktop_shell/`, and `uninstall/` so existing dotted paths and `python -m` invocations keep working (`tests/test_moved_module_paths.py`).
+
+### `jobs/`
+
+| Module | Responsibility | Key public surface |
+|--------|---------------|-------------------|
 | `job_creation.py` | Validate job inputs and prepare the source, output, and project spec | `CreateJobRequest`, `prepare_job()` |
 | `job_service.py` | Per-project OCR reservations, batch limits, and run scheduling | `JobService.create_job()`, `rerun_job()`, `rerun_page()` |
 | `job_status.py` | Apply the lifecycle statechart and record batch and page progress in project storage | `queued_status()`, `start_batch()`, `update_page_result()`, `finish_batch()` |
-| `recent_projects.py` | Record queued projects and remove deleted projects from app preferences | `add_recent_project()`, `remove_recent_project()` |
-| `viewer_images.py` | Find page scans and cache browser transcodes in the project directory | `resolve_page_image()`, `prepare_viewer_image()` |
+| `layout_pass.py` | PP-DocLayout-Plus-L detection on the upright page, passed to `Page.reorganize_page` (word dropping off) | `reorganize_ocr_page()`, `LayoutSession`, `load_layout_detector()`, `detect_page_layout()` |
 | `page_words.py` | Read word overlays from current and legacy OCR sidecars | `load_page_words()` |
 | `pipeline.py` | Image collection, batch OCR, and shared page processing | `collect_images()`, `run_project()`, `process_ocr_page()`, `extract_words()`, `OCRDispatcher` (Protocol) |
-| `layout_pass.py` | PP-DocLayout-Plus-L detection on the upright page, passed to `Page.reorganize_page` (word dropping off) | `reorganize_ocr_page()`, `LayoutSession`, `load_layout_detector()`, `detect_page_layout()` |
-| `__main__.py` | CLI entry point — `pdomain-ocr-simple-gui [--port N] [--host H]`; registers with the suite through `bootstrap_spa()` before `uvicorn.run()` | `main()` |
-| `_testjobs.py` | Test-job signature shared by `purge_test_jobs` and tests: e2e fixture id prefixes and a pytest-tmp source-path check | `TEST_JOB_PREFIX`, `TEST_JOB_PREFIXES`, `is_test_job()`, `is_test_source_path()` |
+| `viewer_images.py` | Find page scans and cache browser transcodes in the project directory | `resolve_page_image()`, `prepare_viewer_image()` |
+
+### `desktop_shell/`
+
+| Module | Responsibility | Key public surface |
+|--------|---------------|-------------------|
+| `desktop_runtime.py` | Desktop runtime discovery, instance handshake, and version/update coordination | desktop runtime helpers |
+| `desktop_update_worker.py` | Detached update staging, verification, restart, and rollback worker | update worker CLI and helpers |
+| `instance.py` | Single-instance lock and authenticated runtime record | instance record helpers |
+| `lifecycle.py` | Browser lease tracking, grace timers, and cooperative shutdown | `LifecycleManager` |
+| `ports.py` | Held-socket port selection (`--port`, env var, default `12080`) | `PREFERRED_PORT`, port binding helpers |
+| `startup_page.py` | Local startup handoff page rendered while the backend initializes | startup page helpers |
+
+### `uninstall/`
+
+| Module | Responsibility | Key public surface |
+|--------|---------------|-------------------|
+| `support.py` | Safety checks, owned-path verification, and finalization for native uninstalls | uninstall preparation and finalization helpers |
 
 ### `routes/`
 
 | Module | Responsibility | Endpoints |
 |--------|---------------|-----------|
 | `config.py` | Runtime config (deploy mode, device, engine list, CUDA) | `GET /api/config` |
+| `job_context.py` | Shared route helpers for resolving job context and active-work guards | internal route helpers |
 | `jobs.py` | Job CRUD and HTTP adapter for batch OCR | `POST /api/jobs`, `GET /api/jobs`, `GET /api/jobs/{id}`, `DELETE /api/jobs/{id}`, `POST /api/jobs/{id}/rerun` |
+| `lifecycle.py` | Desktop session bootstrap, WebSocket leases, keep-running preference, and quit | `/api/lifecycle/*` |
+| `locations.py` | Effective storage roots and data migration status/control | `/api/locations/*` |
 | `pages.py` | Per-page sidecar, image streaming, text save, single-page rerun | `GET /api/pages/{id}/{idx}`, `GET .../image`, `PUT .../text`, `POST .../rerun` |
 | `prefs.py` | App preferences (recent projects, jobs location, output defaults) | `GET /api/prefs`, `PUT /api/prefs` |
+| `updates.py` | Desktop update check, staging, restart, and progress polling | `/api/updates/*` |
 | `uploads.py` | File upload source management | `POST /api/uploads`, `DELETE /api/uploads/{id}` |
 | `downloads.py` | Job output zip download with content-type filter | `GET /api/jobs/{id}/download` |
 | `words.py` | HTTP adapter for word overlays | `GET /api/pages/{id}/{idx}/words` |

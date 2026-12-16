@@ -2,7 +2,7 @@
 Status: active
 Owner: CT
 Created: 2026-07-13
-Last verified: 2026-11-07
+Last verified: 2026-12-16
 Kind: decision
 ---
 
@@ -78,7 +78,7 @@ No later decision supersedes them.
 - **Rationale:** Packaging failures appear only after files and metadata cross
   the distribution boundary.
 - **Evidence:** `tests/test_packaging.py`, `tests/packaging/test_install_engine.py`,
-  `tests/test_install_sh.py`, `tests/test_uninstall_sh.py`, and the Makefile
+  `tests/test_install_sh.py`, `tests/test_uninstall_sh.py`, and the justfile
   build and release gates. The verification surface has expanded beyond the
   original one-time plan.
 - **Remaining work:** Add platform coverage only when that platform becomes a

@@ -2,7 +2,7 @@
 Status: active
 Owner: CT
 Created: 2026-07-14
-Last verified: 2026-11-14
+Last verified: 2026-12-16
 Kind: context
 ---
 
@@ -314,3 +314,12 @@ Kind: context
   OCR batch remains out of scope under the 2026-07-21 decision.
 - **Evidence:** [Runtime flows](../architecture/runtime-flows.md) and
   `tests/test_desktop_lifecycle.py`, `tests/test_pipeline.py`.
+
+### 2026-12-16 Retired: GUI port fix and walkthrough wait to merge; TTS and video are next
+
+- Old path: `docs/handoff/2026-11-15-005406-install-tests-port-fix-walkthrough-tts.md`
+- Outcome: Closed handoff; `fix/port-selection` (`0becf88`) and the walkthrough (`docs/usage/walkthrough.md`) merged via `a1f23ce` and subsequent commits, and the Four Men video recording completed as recorded in [Four Men demo sequence](../plans/2026-11-14-four-men-demo-sequence.md).
+- Superseded by: [architecture overview](../architecture/00-overview.md), [module map](../architecture/module-map.md), [walkthrough](../usage/walkthrough.md), and [Four Men demo sequence](../plans/2026-11-14-four-men-demo-sequence.md).
+- Removal commit: the commit adding this entry; discoverable with `git log --diff-filter=D -- docs/handoff/2026-11-15-005406-install-tests-port-fix-walkthrough-tts.md`.
+- Rationale kept: port selection (`desktop_shell/ports.py`), desktop lifecycle (`desktop_shell/lifecycle.py`), and release/install-test decisions live in architecture and this log; execution transcripts stay in git history.
+- Remaining work: sibling-repo port fixes belong in their respective repos (`pdomain-ops`, `pdomain-ocr-trainer-spa`, `pdomain-ocr-labeler-spa`); any remaining app product work is tracked in [roadmap](../roadmap.md).
