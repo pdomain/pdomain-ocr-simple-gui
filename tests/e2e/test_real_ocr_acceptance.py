@@ -26,7 +26,7 @@ from playwright.sync_api import Page, expect
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-pytestmark = [pytest.mark.slow, pytest.mark.e2e, pytest.mark.real_ocr]
+pytestmark = [pytest.mark.slow, pytest.mark.e2e, pytest.mark.real_ocr, pytest.mark.timeout(900)]
 
 FIXTURES = Path(__file__).parent / "fixtures"
 PAGE_STEM = "known_good_page"

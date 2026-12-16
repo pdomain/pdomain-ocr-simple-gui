@@ -101,6 +101,7 @@ def _wait_ready(base_url: str, timeout: float = 20.0) -> None:
 
 @pytest.mark.slow
 @pytest.mark.e2e
+@pytest.mark.timeout(420)
 def test_e2e_job_completes(tmp_path: Path) -> None:
     """Start the server, submit a job, poll until terminal, assert .txt output."""
     fixture_image = _resolve_fixture_image()

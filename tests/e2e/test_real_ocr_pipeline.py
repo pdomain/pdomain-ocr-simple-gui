@@ -30,7 +30,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Page, expect
 
-pytestmark = [pytest.mark.slow, pytest.mark.e2e, pytest.mark.real_ocr]
+pytestmark = [pytest.mark.slow, pytest.mark.e2e, pytest.mark.real_ocr, pytest.mark.timeout(600)]
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
