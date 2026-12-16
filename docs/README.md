@@ -2,7 +2,7 @@
 Status: active
 Owner: CT
 Created: 2026-05-19
-Last verified: 2026-11-15
+Last verified: 2026-12-16
 Kind: process
 ---
 
@@ -36,7 +36,7 @@ of remaining work.
 - Issues: [index](issues/README.md) and open [dep-refresh auto-land](issues/2026-08-08-dep-refresh-cannot-auto-land.md).
 - Usage: [one-click install, one-click run, and the Four Men walkthrough](usage/walkthrough.md) and [NVIDIA GPU setup](usage/nvidia-gpu-setup.md).
 - Roadmap: [remaining work, including work for other repos](roadmap.md).
-- Plans: [one-click desktop implementation](plans/2026-11-15-one-click-desktop.md), [desktop updates](plans/2026-11-20-desktop-updates.md), and [draft full-book Four Men demo sequence and deferred checks](plans/2026-11-14-four-men-demo-sequence.md).
+- Plans: [module boundary redesign](plans/2026-12-02-module-boundary-redesign.md), [one-click desktop implementation](plans/2026-11-15-one-click-desktop.md), [desktop updates](plans/2026-11-20-desktop-updates.md), and [draft full-book Four Men demo sequence and deferred checks](plans/2026-11-14-four-men-demo-sequence.md).
 - Decisions: [jobs location](decisions/2026-06-04-jobs-location-setting.md) and [preserved runtime boundaries](decisions/2026-07-13-preserved-runtime-boundaries.md).
 - Process: [lint deviations](process/lint-deviations.md), [local development](process/local-dev.md), and [writing style](process/writing-style.md).
 - Runbooks: [Linux installation](runbooks/install.md), [macOS cleanup](runbooks/macos-cleanup.md), [CUDA setup](runbooks/cuda-setup.md), [release](runbooks/release.md), and [Windows acceptance](runbooks/windows-acceptance.md).

@@ -2,7 +2,7 @@
 Status: draft
 Owner: CT
 Created: 2026-11-14
-Last verified: 2026-11-14
+Last verified: 2026-12-16
 Kind: plan
 ---
 
@@ -428,3 +428,17 @@ Keep the quality limit explicit: job success is not proof of accurate
 transcription. The blank page and sideways plate were retained and inspected;
 their OCR can contain little text or noise. Publication location is undecided.
 Deliver the local video and reviewed guide without prompting coordinator panes.
+
+## Complexity budget
+
+| Item | Budget | Planned | Over by | Reason |
+|---|---|---|---|---|
+| New modules or packages | 6 | 0 | 0 | |
+| New external services or daemons | 0 | 0 | 0 | |
+| New protocols or wire formats (shared contracts only) | 0 | 0 | 0 | |
+| New abstraction layers or wrappers around a framework | 0 | 0 | 0 | |
+| New lines, estimated | unset | 0 | 0 | |
+
+## Library search
+
+not needed: this demo recording plan changes no application code or library dependencies.

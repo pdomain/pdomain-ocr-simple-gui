@@ -2,7 +2,7 @@
 Status: active
 Owner: CT
 Created: 2026-08-08
-Last verified: 2026-11-07
+Last verified: 2026-12-16
 Kind: issue
 Level: I1
 ---
@@ -14,7 +14,7 @@ Level: I1
 - **Kind:** issue
 - **Status:** active
 - **Level:** I1
-- **Last verified:** 2026-11-07
+- **Last verified:** 2026-12-16
 - **Resolution:** Open; the workflow was deleted in `0bb3a4a` (2026-09-13).
   The owner decides whether to close this. See [Resolution](#resolution).
 - **Severity:** Medium — no data loss; dependency currency silently stalls until

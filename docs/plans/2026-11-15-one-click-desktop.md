@@ -2,7 +2,7 @@
 Status: active
 Owner: CT
 Created: 2026-11-15
-Last verified: 2026-12-10
+Last verified: 2026-12-16
 Kind: plan
 ---
 
@@ -248,3 +248,19 @@ signing or notarization behavior. Running it requires the unpublished feature br
 - [x] Give the guide owner controls, supported platform commands and retained-file map through the shared coordination file.
 - [x] Reconcile indexed docs and run strict docgraph. Preserve required metadata and headings.
 - [ ] Report each platform's acceptance separately; seek rollout authorization only after a concrete reviewed result exists.
+
+## Complexity budget
+
+| Item | Budget | Planned | Over by | Reason |
+|---|---|---|---|---|
+| New modules or packages | 6 | 0 | 0 | |
+| New external services or daemons | 0 | 0 | 0 | |
+| New protocols or wire formats (shared contracts only) | 0 | 0 | 0 | |
+| New abstraction layers or wrappers around a framework | 0 | 0 | 0 | |
+| New lines, estimated | unset | 0 | 0 | |
+
+All implementation tasks above are already shipped; only platform-native acceptance runs remain open.
+
+## Library search
+
+not needed: implementation is already landed; remaining steps are native macOS and live-grace acceptance checks.

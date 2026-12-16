@@ -49,6 +49,7 @@ dev = [
     "pytest>=9.1",
     "pytest-asyncio>=1.4",
     "pytest-cov>=7.1.0",
+    "pytest-timeout>=2.3",
     "pytest-xdist>=3.8",
     "ruff>=0.16.7",
     "httpx>=0.28",
@@ -211,6 +212,8 @@ addopts = [
 ]
 testpaths = ["tests"]
 pythonpath = ["src", "."]
+# 120 s covers normal unit, packaging, and fake-OCR browser tests; slow real-OCR tests override per module.
+timeout = 120
 asyncio_mode = "auto"
 # pytest-asyncio 1.5 warns when this is unset, and filterwarnings=error
 # turns that into a collection failure. fixture-scope is the previous default.

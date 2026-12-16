@@ -2,7 +2,7 @@
 Status: active
 Owner: CT
 Created: 2026-05-17
-Last verified: 2026-12-02
+Last verified: 2026-12-16
 Kind: process
 ---
 
@@ -43,7 +43,9 @@ Architecture doc: `docs/architecture/00-overview.md`.
 | `AI=1 just typecheck` | basedpyright |
 | `AI=1 just pre-commit-check` | all pre-commit hooks on every tracked file |
 | `just update-hooks` | bump pre-commit hooks to their latest releases, frozen to commit SHAs (`pre-commit autoupdate --freeze`) |
-| `AI=1 just ci` | full gate: setup + frozen frontend install + pre-commit + lint-check + typecheck + frontend typecheck/build + test + behavior-coverage + smoke + packaging-test + frontend format/lint checks + frontend test/knip + e2e-fast + sdist/wheel + Agent Practice Docs strict |
+| `AI=1 just ci` | full gate: setup + frozen frontend install + pre-commit + lint-check + typecheck + frontend typecheck/build + test + behavior-coverage + smoke + packaging-test + frontend format/lint checks + frontend test/knip + e2e-fast + sdist/wheel + Agent Practice Docs strict + Agent Practice Sprawl strict |
+| `AI=1 just clean` | remove Python/pytest/ruff caches, `dist/`, and idle scratch runs under `BUILD_SCRATCH_ROOT` |
+| `just install-worktree-hook` | configure the local git `post-checkout` hook so new worktrees copy `.env.just` via `scripts/copy-build-scratch-env` |
 | `AI=1 just ci-slow` | release preflight: `just ci` + `real-ocr-acceptance` |
 | `AI=1 just real-ocr-acceptance` | real DocTR + Tesseract on the CPU in headless chromium: upload, OCR, edit, rerun, ZIP export; fails, never skips, without its prerequisites |
 | `AI=1 just ci-full` | `just ci` + `e2e-browser` (Playwright) |

@@ -3,6 +3,10 @@ set positional-arguments
 # Machine-local settings, such as BUILD_SCRATCH_ROOT. Git ignores this file.
 set dotenv-filename := ".env.just"
 
+# Wait for spare CPU before test, typecheck, check, and ci. No-op if wait-for-cpu is missing.
+_wait-cpu:
+    @if command -v wait-for-cpu >/dev/null 2>&1; then wait-for-cpu; fi
+
 # Copy this wrapper and install-hooks with the shell setting to sibling justfiles.
 [private]
 _ai +args:
@@ -142,7 +146,7 @@ format-check:
     if [[ -n "${AI:-}" ]]; then exec just --quiet _ai format-check; fi
     uv run ruff format --check
 
-typecheck:
+typecheck: _wait-cpu
     #!/usr/bin/env bash
     set -euo pipefail
     if [[ -n "${AI:-}" ]]; then exec just --quiet _ai typecheck; fi
@@ -162,7 +166,7 @@ update-hooks:
 
 # agent-practice-builds: pytest
 [doc("Run pytest in parallel on tests/. Pass options or paths, such as -k 'one or two'.")]
-test *args:
+test *args: _wait-cpu
     #!/usr/bin/env bash
     set -euo pipefail
     if [[ -n "${AI:-}" ]]; then exec just --quiet _ai test "$@"; fi
@@ -327,7 +331,7 @@ _task-frontend-dev: frontend-install
     set -euo pipefail
     just --quiet _pnpm run dev
 
-frontend-typecheck:
+frontend-typecheck: _wait-cpu
     #!/usr/bin/env bash
     set -euo pipefail
     if [[ -n "${AI:-}" ]]; then exec just --quiet _ai frontend-typecheck; fi
@@ -412,6 +416,7 @@ openapi-export:
         npx --yes openapi-typescript ../openapi.json -o src/api/types.gen.ts
     fi
 
+[doc("Remove Python/pytest/ruff caches, dist/, and idle scratch runs under BUILD_SCRATCH_ROOT.")]
 clean:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -423,6 +428,14 @@ clean:
     rm -rf dist/ 2>/dev/null || true
     # Finished test runs under BUILD_SCRATCH_ROOT; runs still in use stay.
     scripts/clean-build-scratch pdomain-ocr-simple-gui
+
+# Copy .env.just into each new git worktree of this checkout (idempotent).
+install-worktree-hook:
+    #!/bin/sh
+    set -eu
+    cmd='m=$(git worktree list --porcelain | sed -n "1s/^worktree //p"); f="$m/scripts/copy-build-scratch-env"; test ! -f "$f" || sh "$f"'
+    git config --local hook.build-scratch-env.command "$cmd"
+    git config --local --replace-all hook.build-scratch-env.event post-checkout
 
 build:
     #!/usr/bin/env bash
@@ -488,7 +501,7 @@ win-test-logs run="":
     ./scripts/install-test.sh windows logs "{{ run }}"
 
 [default]
-ci:
+ci: _wait-cpu
     #!/usr/bin/env bash
     set -euo pipefail
     if [[ -n "${AI:-}" ]]; then exec just --quiet _ai ci; fi
@@ -503,11 +516,11 @@ _task-ci: setup frontend-install pre-commit-check lint-check typecheck _task-fro
     echo "NOTE: just ci does not run the real-OCR browser acceptance test; just ci-slow (the release preflight) does."
 
 # Same full gate as ci.
-check:
+check: _wait-cpu
     #!/usr/bin/env bash
     set -euo pipefail
     if [[ -n "${AI:-}" ]]; then exec just --quiet _ai check; fi
-    just --quiet ci
+    just --quiet _task-ci
 
 # Check indexed documentation with Agent Practice Docs.
 docs:

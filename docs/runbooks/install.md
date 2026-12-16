@@ -2,7 +2,7 @@
 Status: active
 Owner: CT
 Created: 2026-05-17
-Last verified: 2026-11-07
+Last verified: 2026-12-16
 Kind: runbook
 ---
 
@@ -29,10 +29,10 @@ can bootstrap it.
 Run `install.sh` from a release checkout or release bundle. It uses the
 AppImage installer wizard when the latest release carries the AppImage and a
 graphical session is available. Otherwise it installs the plain
-`pdomain-ocr-simple-gui` package with `uv tool install`. Only releases v0.3.5
-through v0.4.0 carry the AppImage. The workflow that built it was removed on
-2026-09-13, so v0.5.0 installs through `uv tool install`. The application is
-browser-based; there is no supported `desktop` extra or Qt launch mode.
+`pdomain-ocr-simple-gui` package with `uv tool install`. The next release after
+v0.5.7 will carry the AppImage again; until then, `install.sh` installs through
+`uv tool install`. The application is browser-based; there is no supported
+`desktop` extra or Qt launch mode.
 
 For a direct fallback install, run:
 
@@ -42,7 +42,7 @@ uv tool install pdomain-ocr-simple-gui \
 pdomain-ocr-simple-gui
 ```
 
-The default URL is `http://127.0.0.1:8004`; if port 8004 is taken, the app
+The default URL is `http://127.0.0.1:12080`; if port 12080 is taken, the app
 uses the next free port. Jobs default to
 `~/.local/share/pdomain-suite/simple-gui/projects/`; suite registration uses
 `~/.local/share/pdomain-suite/installed.toml`. A configured environment or

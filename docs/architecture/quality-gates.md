@@ -2,7 +2,7 @@
 Status: active
 Owner: CT
 Created: 2026-11-13
-Last verified: 2026-11-13
+Last verified: 2026-12-16
 Kind: architecture
 ---
 
@@ -23,11 +23,20 @@ Frontend installation uses `--frozen-lockfile` and snapshots
 `frontend/pnpm-workspace.yaml`; an install that rewrites it restores the snapshot
 and fails, including when installation itself failed.
 
-The `ci` dependency graph runs that frozen frontend install once. It includes
-pre-commit, read-only Python lint/format checks, configured basedpyright,
-frontend typecheck/build, ordinary pytest, behavior coverage, smoke, packaging
-tests, frontend format/lint checks, Vitest, knip, and fast browser e2e. It then
-builds release artifacts and runs the Agent Practice Docs strict check.
+The `ci` dependency graph (aliased by `just check`) gates heavy recipes (`test`,
+`typecheck`, `frontend-typecheck`, `check`, and `ci`) on `_wait-cpu` (a no-op if
+`wait-for-cpu` is not on `PATH`). It runs the frozen frontend install once and
+includes pre-commit, read-only Python lint/format checks, configured basedpyright,
+frontend typecheck/build, ordinary pytest (routed through `scripts/with-build-scratch`
+with `pytest-timeout` configured), behavior coverage, smoke, packaging tests,
+frontend format/lint checks, Vitest, knip, and fast browser e2e. It then builds
+release artifacts and runs both Agent Practice Docs (`just docs`, strict) and
+Agent Practice Sprawl (`just agent-practice-sprawl --strict`, observe mode).
+
+`just clean` removes Python/pytest/ruff caches, `dist/`, and idle project runs
+under `BUILD_SCRATCH_ROOT` via `scripts/clean-build-scratch`. `just
+install-worktree-hook` registers `scripts/copy-build-scratch-env` as a local
+`post-checkout` hook so new worktrees inherit the ignored `.env.just`.
 
 `ci-slow` is the release preflight. It runs `ci`, then the real-OCR acceptance
 test (`just real-ocr-acceptance`, `tests/e2e/test_real_ocr_acceptance.py`).
@@ -54,7 +63,7 @@ lint checks do not fix source. The separate fix recipes remain available.
 
 Every public recipe supports `AI=1`: the full output goes to `.ci-ai.log`, with
 one success line or the failure tail on the terminal. The contributor
-[guidance](../../CLAUDE.md) lists commands.
+[guidance](../../AGENTS.md) lists commands.
 
 ## Test servers and asynchronous completion
 
@@ -85,10 +94,10 @@ includes it in both distributions. A wheel rebuilt from an unpacked sdist must
 also contain the SPA. Packaging tests verify all three artifact paths.
 
 The release helper runs the preflight before creating an annotated tag, pushes
-the branch and exact tag, builds locally, and attaches the wheel and sdist to a
-GitHub Release. Index publication is a separate operation. No installed
-consumer or live service is upgraded by these recipes. Follow the
-[release runbook](../runbooks/release.md) for the procedure.
+the branch and exact tag, builds locally, and attaches the wheel, sdist, Linux
+x86_64 AppImage, and AppImage `.sha256` to a GitHub Release. Index publication is
+a separate operation. No installed consumer or live service is upgraded by these
+recipes. Follow the [release runbook](../runbooks/release.md) for the procedure.
 
 ## Evidence
 
