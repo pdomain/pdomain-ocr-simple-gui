@@ -15,6 +15,7 @@ How documentation is organized in this repo.
 | `architecture/` | Durable reference — how the system works today. | Capturing current shape (modules, data flow, contracts, current-state diagrams). |
 | `context/` | Operational digest, intent, decisions, migration ledgers. | Starting work or tracing former GitHub issues. |
 | `decisions/` | ADRs — dated, append-only "we chose X because Y." | Recording a specific design choice with context, alternatives, consequences. |
+| `features/` | External feature verification specs for Layer 3 `verify-app`. | Verifying user-facing or API-driven behavior at runtime. |
 | `issues/` | Governed evidence-bearing issue reports. | Durable bugs/investigations (not chat summaries). |
 | `plans/` | Active execution — what order to make a spec real. | Sequencing work for an approved spec. |
 | `process/` | Cross-cutting workflow conventions (verification rules, merge strategy, release process). | Capturing how the team works, not what the system does. |
@@ -33,6 +34,7 @@ of remaining work.
 
 - Architecture: [overview](architecture/00-overview.md), [module map](architecture/module-map.md), and [runtime flows](architecture/runtime-flows.md), and [quality gates and distribution](architecture/quality-gates.md).
 - Context: [current state](context/current-state.md), [intent map](context/intent-map.md), [decisions](context/decisions.md), [GitHub issue migration ledger](context/github-issue-migration-ledger.md), and [deletion journal](context/github-issue-deletion-journal.md).
+- Features: [index](features/README.md) ([OCR job workflow](features/ocr-job-workflow.md), [desktop launcher](features/desktop-launcher.md), [native installers](features/native-installers.md)).
 - Issues: [index](issues/README.md) and open [dep-refresh auto-land](issues/2026-08-08-dep-refresh-cannot-auto-land.md).
 - Usage: [one-click install, one-click run, and the Four Men walkthrough](usage/walkthrough.md) and [NVIDIA GPU setup](usage/nvidia-gpu-setup.md).
 - Roadmap: [remaining work, including work for other repos](roadmap.md).

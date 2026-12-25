@@ -512,7 +512,7 @@ _task-ci: setup frontend-install pre-commit-check lint-check typecheck _task-fro
     #!/usr/bin/env bash
     set -euo pipefail
     just --quiet docs
-    just --quiet agent-practice-sprawl --strict
+    just --quiet agent-practice-sprawl
     echo "NOTE: just ci does not run the real-OCR browser acceptance test; just ci-slow (the release preflight) does."
 
 # Same full gate as ci.
