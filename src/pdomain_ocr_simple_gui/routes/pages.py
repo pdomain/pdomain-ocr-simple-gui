@@ -15,6 +15,7 @@ from pdomain_ocr_simple_gui.jobs.viewer_images import prepare_viewer_image, reso
 from pdomain_ocr_simple_gui.models import PageResponse, PageResult, ProjectSpec
 from pdomain_ocr_simple_gui.routes.job_context import JobServiceDependency, job_http_errors
 from pdomain_ocr_simple_gui.storage import (
+    REPLACED_EDIT_KEY,
     read_page_sidecar,
     read_project,
     refresh_page_outputs,
@@ -111,6 +112,7 @@ async def get_page(project_id: str, page_idx: int) -> PageResponse:
         page_name=page_entry.page_name,
         state=page_entry.state,
         text=text,
+        replaced_edit=_json_str(sidecar.get(REPLACED_EDIT_KEY)),
         width=width,
         height=height,
     )
@@ -159,6 +161,7 @@ async def put_page_text(project_id: str, page_idx: int, body: SaveTextRequest) -
     if not sidecar:
         sidecar = {"page_idx": page_idx}
     sidecar["edited_text"] = body.text
+    _ = sidecar.pop(REPLACED_EDIT_KEY, None)
     _ = write_page_artifacts(spec, page_idx, sidecar, body.text)
     refresh_page_outputs(spec, page_idx)
     return {"status": "saved"}

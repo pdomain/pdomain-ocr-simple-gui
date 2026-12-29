@@ -289,3 +289,64 @@ async def test_failed_page_rerun_of_a_cancelled_job_keeps_finished_pages(
     read_pages.clear()
     assert (await client.post(f"/api/jobs/{job_id}/rerun")).status_code == 202
     assert read_pages == ["0", "1", "2"]
+
+
+def _touch_later(scan: Path) -> None:
+    later = scan.stat().st_mtime_ns + 1_000_000_000
+    os.utime(scan, ns=(later, later))
+
+
+async def test_rerun_does_not_read_a_copied_scan_with_the_same_content(
+    client_with_source: tuple[AsyncClient, str], tmp_path: Path, read_pages: list[str]
+) -> None:
+    client, source = client_with_source
+    output = tmp_path / "out"
+    job_id = await _run_three_pages(client, source, output)
+    _ = await client.put(f"/api/pages/{job_id}/1/text", json={"text": "MY EDIT"})
+    _cancel_after(job_id, 2)
+    scan = Path(source, "page1.png")
+    _touch_later(scan)
+    read_pages.clear()
+
+    assert (await client.post(f"/api/jobs/{job_id}/rerun")).status_code == 202
+
+    assert read_pages == ["2"]
+    page = (await client.get(f"/api/pages/{job_id}/1")).json()
+    assert (page["text"], page["replaced_edit"]) == ("MY EDIT", None)
+    for sidecar in (_sidecar(job_id, "page1.png"), output / "page1.json"):
+        record = json.loads(sidecar.read_text(encoding="utf-8"))["source_image"]
+        assert record["mtime_ns"] == scan.stat().st_mtime_ns
+
+
+async def test_full_rerun_of_a_finished_job_keeps_the_edit_of_a_copied_scan(
+    client_with_source: tuple[AsyncClient, str], tmp_path: Path, read_pages: list[str]
+) -> None:
+    client, source = client_with_source
+    job_id = await _run_three_pages(client, source, tmp_path / "out")
+    _ = await client.put(f"/api/pages/{job_id}/0/text", json={"text": "MY EDIT"})
+    _touch_later(Path(source, "page0.png"))
+
+    assert (await client.post(f"/api/jobs/{job_id}/rerun")).status_code == 202
+
+    assert (await client.get(f"/api/pages/{job_id}/0")).json()["text"] == "MY EDIT"
+
+
+async def test_the_page_names_the_edit_that_was_set_aside_until_a_new_save(
+    client_with_source: tuple[AsyncClient, str], tmp_path: Path, read_pages: list[str]
+) -> None:
+    client, source = client_with_source
+    scan = Path(source, "page0.png")
+    _ = scan.write_bytes(b"first image")
+    job_id = await _run_three_pages(client, source, tmp_path / "out")
+    page_url = f"/api/pages/{job_id}/0"
+    assert (await client.get(page_url)).json()["replaced_edit"] is None
+    _ = await client.put(f"{page_url}/text", json={"text": "EDIT OF OLD SCAN"})
+    _ = scan.write_bytes(b"other image")  # the same size
+    _touch_later(scan)
+
+    for _attempt in range(2):  # the notice outlasts a further run
+        assert (await client.post(f"/api/jobs/{job_id}/rerun")).status_code == 202
+        assert (await client.get(page_url)).json()["replaced_edit"] == "page0.old-scan-edit.txt"
+
+    _ = await client.put(f"{page_url}/text", json={"text": "NEW EDIT"})
+    assert (await client.get(page_url)).json()["replaced_edit"] is None

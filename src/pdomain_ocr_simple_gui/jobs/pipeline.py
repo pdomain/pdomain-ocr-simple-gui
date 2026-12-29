@@ -473,10 +473,11 @@ async def run_project(
 
         try:
             # Build OcrBatchRequest — bytes-based, not path-based.
-            # Stamp before reading: a scan replaced during the read is read again.
-            stamps = [scan_stamp(img_path) for img_path in chunk_images]
+            # Stat before reading: a scan replaced during the read is checked again.
+            infos = [img_path.stat() for img_path in chunk_images]
             # OcrBatchRequest is imported from pdomain_ops.gpu.types (>= 0.4.0).
             image_bytes = [img_path.read_bytes() for img_path in chunk_images]
+            stamps = [scan_stamp(info, data) for info, data in zip(infos, image_bytes, strict=True)]
             source_ids = [f"{spec.project_id}/{idx}" for idx in chunk_indices]
             req = OcrBatchRequest(
                 images=image_bytes,

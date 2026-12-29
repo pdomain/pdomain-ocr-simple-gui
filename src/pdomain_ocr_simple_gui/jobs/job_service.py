@@ -423,7 +423,7 @@ class JobService:
         dispatcher = self._dispatcher()
         page_idx = page.page_idx
         running = PageResult(page_idx=page_idx, page_name=page.page_name, state="running")
-        stamp = storage.scan_stamp(image)
+        stamp = storage.scan_stamp(image.stat(), image.read_bytes())
         job_status.update_page_result(spec, running)
         try:
             from pdomain_ocr_simple_gui.model_download import prepare_ocr_dispatch

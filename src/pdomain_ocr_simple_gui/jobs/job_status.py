@@ -69,7 +69,7 @@ def seed_batch(spec: ProjectSpec, images: Sequence[Path], *, no_images_error: st
     done = {
         image.name: read[image.name]
         for image in images
-        if image.name in read and storage.page_is_current(spec, image)
+        if image.name in read and storage.confirm_page_scan(spec, image)
     }
     pages = [
         done[image.name].model_copy(update={"page_idx": idx})

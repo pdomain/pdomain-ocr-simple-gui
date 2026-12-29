@@ -81,6 +81,8 @@ class PageResponse(BaseModel):
     page_name: str
     state: ApiJobState
     text: str = ""
+    # File that holds the earlier edit of a replaced scan, until a new save.
+    replaced_edit: str | None = None
     width: int = 800
     height: int = 1200
 

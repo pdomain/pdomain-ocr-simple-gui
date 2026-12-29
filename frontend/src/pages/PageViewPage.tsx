@@ -115,6 +115,11 @@ function PageEditor({ id, pageIdx }: { id: string; pageIdx: number }) {
         save={save}
         rerun={rerun}
       />
+      {pageData?.replacedEdit ? (
+        <p role="status" className="page-view-page__notice">
+          {`This scan was replaced. Your earlier edit is saved as ${pageData.replacedEdit}.`}
+        </p>
+      ) : null}
       <Textarea
         value={text}
         onChange={(e) => setText(e.target.value)}

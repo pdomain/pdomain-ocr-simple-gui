@@ -1439,3 +1439,50 @@ describe("PageViewPage — word overlay wiring", () => {
     });
   });
 });
+
+describe("PageViewPage replaced scan notice", () => {
+  const notice =
+    "This scan was replaced. Your earlier edit is saved as p03.old-scan-edit.txt.";
+
+  function stubPage(replacedEdit: string | null) {
+    globalThis.fetch = (async (url: string, opts?: RequestInit) => {
+      if (url.endsWith("/words")) {
+        return { ok: true, json: async () => ({ words: [] }) };
+      }
+      if (opts?.method === "PUT") {
+        return { ok: true, json: async () => ({ status: "saved" }) };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          ...makePageData(),
+          replaced_edit: replacedEdit,
+          page_count: 1,
+        }),
+      };
+    }) as unknown as typeof fetch;
+    renderWithRoute("job-1", 0);
+  }
+
+  it("names the file that holds the earlier edit until a new save", async () => {
+    stubPage("p03.old-scan-edit.txt");
+
+    expect(await screen.findByText(notice)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Save edits" }));
+    await waitFor(() =>
+      expect(screen.queryByText(notice)).not.toBeInTheDocument(),
+    );
+  });
+
+  it("shows no notice for an ordinary page", async () => {
+    stubPage(null);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("ocr-text")).toHaveValue("Sample OCR text"),
+    );
+    expect(
+      screen.queryByText(/This scan was replaced/),
+    ).not.toBeInTheDocument();
+  });
+});

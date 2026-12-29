@@ -766,6 +766,11 @@ form > [class*="Field"] {
   background: var(--bg-sunk);
 }
 
+.page-view-page__notice {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
 .desktop-connection-status {
   max-width: 280px;
   font-size: 12px;

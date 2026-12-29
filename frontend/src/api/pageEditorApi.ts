@@ -6,6 +6,7 @@ import { refusalDetail } from "./jobRequest";
 export interface PageData {
   readonly page_name: string;
   readonly text: string;
+  readonly replacedEdit: string | null;
   readonly width: number;
   readonly height: number;
 }
@@ -54,6 +55,8 @@ export async function readPage(
   return {
     page_name: data.page_name,
     text: data.text,
+    replacedEdit:
+      typeof data.replaced_edit === "string" ? data.replaced_edit : null,
     width: data.width,
     height: data.height,
   };
