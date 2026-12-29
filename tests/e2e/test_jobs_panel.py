@@ -121,6 +121,21 @@ def test_done_job_is_static_in_dock(page: Page, live_server_url: str, seeded_job
     assert progress_count == 0, f"Expected no progressbar on the done job row, found {progress_count}"
 
 
+def test_stopped_job_reads_cancelled_not_failed(page: Page, live_server_url: str) -> None:
+    """A job stopped by quitting the app is labelled Cancelled in the dock."""
+    stopped: dict[str, object] = {
+        **_FAKE_RUNNING_JOB,
+        "project_id": "fake-cancelled-job",
+        "name": "Fake Stopped Job",
+        "state": "cancelled",
+    }
+    _open_jobs_dock(page, live_server_url, extra_jobs=[stopped])
+
+    row = page.get_by_test_id("jobs-panel-body").get_by_test_id("job-row").filter(has_text="Fake Stopped Job")
+    expect(row).to_contain_text("Cancelled")
+    expect(row).not_to_contain_text("Failed")
+
+
 # TASK 14 — Trash button deletes the row AND the backend record
 
 

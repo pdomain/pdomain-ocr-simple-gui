@@ -121,8 +121,7 @@ interface RawJob {
 /**
  * Maps a backend job state string to the pdomain-ui JobStatus union.
  * Backend values: queued | running | succeeded | failed | cancelled.
- * JobStatus union:  queued | running | paused  | succeeded | done | failed.
- * "cancelled" has no JobStatus equivalent — treat as "failed" for display.
+ * Any state this app does not know is shown as failed.
  */
 function toJobStatus(state: string): JobStatus {
   if (
@@ -131,11 +130,11 @@ function toJobStatus(state: string): JobStatus {
     state === "paused" ||
     state === "succeeded" ||
     state === "done" ||
-    state === "failed"
+    state === "failed" ||
+    state === "cancelled"
   ) {
     return state;
   }
-  // "cancelled" → "failed" (closest terminal state with dock support)
   return "failed";
 }
 

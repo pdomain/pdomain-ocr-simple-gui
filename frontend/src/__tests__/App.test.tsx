@@ -323,6 +323,37 @@ describe("App", () => {
     expect(screen.getByTestId("job-row-open")).toBeInTheDocument();
   });
 
+  it.each(["queued", "running", "succeeded", "failed", "cancelled"])(
+    "shows a %s job with its own status in the dock",
+    async (state) => {
+      (globalThis.fetch as ReturnType<typeof vi.fn>).mockImplementation(
+        (url: string) =>
+          Promise.resolve(
+            url.includes("/api/jobs")
+              ? {
+                  ok: true,
+                  json: async () => [
+                    { project_id: "proj-abc", name: "My scan", state },
+                  ],
+                }
+              : {
+                  ok: true,
+                  json: async () => ({
+                    mode: "local",
+                    is_containerized: false,
+                  }),
+                },
+          ),
+      );
+
+      renderApp();
+
+      expect(await screen.findByTestId("job-row-status")).toHaveTextContent(
+        state,
+      );
+    },
+  );
+
   it("AppShell.jobs.activeJobs is empty when no jobs are running", async () => {
     // When the backend returns an empty list, the dock surface shows no rows
     // (the empty state). Confirm data-jobs-count reflects this.
