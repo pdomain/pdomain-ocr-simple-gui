@@ -117,7 +117,8 @@ The screen-by-screen contract that the coverage gate reads stays in `docs/specs/
 | `POST` | `/api/jobs` | token | Create project + enqueue OCR job |
 | `GET` | `/api/jobs` | token | List recent projects |
 | `GET` | `/api/jobs/{id}` | token | Get project status (for polling) |
-| `DELETE` | `/api/jobs/{id}` | token | Delete project + files |
+| `DELETE` | `/api/jobs/{id}` | token | Delete project + files; refused while it runs |
+| `POST` | `/api/jobs/{id}/cancel` | token | Stop a running job after its current pages |
 | `POST` | `/api/jobs/{id}/rerun` | token | Re-run all pages |
 | `GET` | `/api/jobs/{id}/download` | none | Stream job output as zip |
 | `GET` | `/api/pages/{id}/{idx}` | none | Get page sidecar JSON |

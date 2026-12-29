@@ -21,6 +21,9 @@ if TYPE_CHECKING:
     from pdomain_ocr_simple_gui.statecharts.job_lifecycle import JobState
 
 
+UNFINISHED_STATES = frozenset({"queued", "running"})
+
+
 def queued_status(spec: ProjectSpec, previous: ProjectStatus | None = None) -> ProjectStatus:
     """Build the initial status or reset a terminal job for another full run."""
     current = "new" if previous is None else narrow_job_state(previous.state)
@@ -160,6 +163,28 @@ def fail_batch(spec: ProjectSpec, error: str) -> None:
             error=error,
         ),
     )
+
+
+def fail_abandoned(spec: ProjectSpec, status: ProjectStatus) -> ProjectStatus:
+    """Fail a job whose app stopped, so that it can be run again or deleted."""
+    state = assert_job_transition(narrow_job_state(status.state), "fail")
+    failed = status.model_copy(
+        update={
+            "state": _stored_state(state),
+            "error": "The app stopped before this job finished. Run the job again.",
+            "progress_message": None,
+            "pages": [
+                page.model_copy(
+                    update={"state": "failed", "error": "The app stopped before this page was read."}
+                )
+                if page.state in UNFINISHED_STATES
+                else page
+                for page in status.pages
+            ],
+        }
+    )
+    storage.write_project(spec, failed)
+    return failed
 
 
 def _stored_state(state: JobState | ApiJobState) -> ApiJobState:

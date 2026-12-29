@@ -56,6 +56,9 @@ class ProjectStatus(BaseModel):
     output_dir: str = ""
     output_mode: str | None = None
     state: ApiJobState
+    # Set on API replies from the copy of the app that runs the job.
+    can_cancel: bool = False
+    cancel_requested: bool = False
     page_count: int
     pages_done: int
     pages: list[PageResult]

@@ -777,14 +777,15 @@ class TestRerunJob:
         done_resp = await client.get(f"/api/jobs/{project_id}")
         assert done_resp.json()["state"] == "succeeded"
 
-        async def _noop_run(spec, dispatcher, cb, *, stop_requested=None, model_revision=None):
-            pass
+        at_start: list[dict[str, object]] = []
 
-        with patch("pdomain_ocr_simple_gui.job_service.run_project", _noop_run):
+        async def _read_status_at_start(spec, dispatcher, cb, *, stop_requested=None, model_revision=None):
+            at_start.append((await client.get(f"/api/jobs/{project_id}")).json())
+
+        with patch("pdomain_ocr_simple_gui.job_service.run_project", _read_status_at_start):
             await client.post(f"/api/jobs/{project_id}/rerun")
 
-        status_resp = await client.get(f"/api/jobs/{project_id}")
-        status = status_resp.json()
+        status = at_start[0]
         assert status["state"] == "queued"
         for page in status["pages"]:
             assert page["state"] == "queued"

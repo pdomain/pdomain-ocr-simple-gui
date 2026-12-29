@@ -76,8 +76,7 @@ ResultsPage reads/writes across the same locations HomePage documents (see
   sends `?include=text,json` (URL-encoded). There is no UI path to
   `?include=json` alone — only the API supports it directly.
 - A `.txt` file is included iff `text` ∈ tokens; a `.json` file iff
-  `json` ∈ tokens; **every other file, such as a scan, is left out**
-  regardless of tokens (legacy "zip everything" behaviour).
+  `json` ∈ tokens; **every other file, such as a scan, is left out**.
 - Unknown token → **400** `"include has unknown token(s) …"`. Empty/blank
   include → **400**. Output dir missing → **404** `"job output not found"`.
 - Members are `path.relative_to(job_dir)` (flat per-page stems + the combined

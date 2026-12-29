@@ -27,7 +27,7 @@ on-disk side effects.
 | `running` | Pipeline is processing pages |
 | `succeeded` | All pages processed successfully |
 | `failed` | At least one page failed, or the whole job errored |
-| `cancelled` | Desktop quit stopped the job before it finished |
+| `cancelled` | The user cancelled the job, or a desktop quit stopped it |
 
 | Event | Transition |
 |-------|-----------|
@@ -39,7 +39,9 @@ on-disk side effects.
 | `rerun_requested` | `succeeded/failed/cancelled → queued` |
 | `page_rerun` | `succeeded/failed/cancelled → running` (single-page rerun, via `aggregate_pages_state`) |
 
-**Stop jobs and quit** requests a stop for active OCR jobs. The pipeline
+`POST /api/jobs/{id}/cancel` requests a stop for one job and leaves the app
+running. The quit command's `stop_jobs` option does the same for every active
+job; the web page no longer has a button for it. In both cases the pipeline
 finishes its current batch, saves completed results, and marks unstarted
 pages `cancelled`. A cancelled job or page can be rerun. The server waits
 for active writes and other operations before it exits.
@@ -47,6 +49,22 @@ for active writes and other operations before it exits.
 With the default desktop settings, the server also exits one minute after
 the last window or tab disconnects, once active work finishes. Reconnecting
 within that minute cancels the automatic exit.
+
+### Who owns an unfinished job
+
+Copies of the app can share one data folder. The copy that runs a job holds an
+operating-system lock on `<projects_root>/<id>/run.lock`. The system frees the
+lock when that process ends, even after a crash.
+
+When a copy reads a queued or running job that it does not run itself, it tries
+the lock (`jobs/job_ownership.py`):
+
+- **Lock held:** another live copy owns the job. Nothing changes. Rerun, cancel
+  and delete return **409**.
+- **Lock free:** the owner is gone. The job and its unread pages become `failed`,
+  with an error that says the app stopped. The job can then be rerun or deleted.
+- **No lock file:** v0.5.7 or earlier wrote the job, and an old copy could still
+  be running it. Nothing changes, and rerun and delete are refused.
 
 ---
 
@@ -249,7 +267,8 @@ and `LocalStageDispatcher`.
 A single-page rerun runs inline. A full-job rerun resets all pages and
 schedules the batch pipeline. Both routes accept succeeded, failed, or
 cancelled jobs. Both return **409** while the project has a live OCR reservation.
-A stored queued or running project without a live reservation returns **400**.
+A project that another live copy runs also returns **409**. A queued or running
+project with no lock file returns **400**.
 
 1. Validate the project ID. Load the project and find the page and source
    image. The source can be an image file or a directory.
@@ -365,6 +384,7 @@ and its managed mirror, the download endpoint returns 404.
 | `<projects_root>/{id}/project.json` | `write_project()` — every state change |
 | `<projects_root>/{id}/pages/<name>.json` | `write_page_artifacts()` — per-page OCR and edits |
 | `<projects_root>/{id}/pages/<name>.txt` | `write_page_artifacts()` — per-page text |
+| `<projects_root>/{id}/run.lock` | `claim_job()` — held while a copy of the app runs the job |
 | `<projects_root>/{id}/combined.txt` | `write_combined_outputs()` — canonical combined text |
 | `<output_dir>/<stem>.txt` | `write_output_page_files()` — per-page mirror |
 | `<output_dir>/<stem>.json` | `write_output_page_files()` — per-page mirror |

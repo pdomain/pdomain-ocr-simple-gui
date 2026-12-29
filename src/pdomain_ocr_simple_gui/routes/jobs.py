@@ -21,7 +21,6 @@ from pdomain_ocr_simple_gui.routes.job_context import (
 )
 from pdomain_ocr_simple_gui.storage import (
     delete_project,
-    list_projects,
     read_project,
     validate_project_id,
 )
@@ -66,24 +65,23 @@ async def create_job(
 
 
 @router.get("", response_model=list[ProjectStatus], dependencies=[Depends(require_token)])
-async def list_jobs() -> list[ProjectStatus]:
+async def list_jobs(jobs: JobServiceDependency) -> list[ProjectStatus]:
     """Return all projects as a list of ProjectStatus enriched with name and output_dir."""
-    projects = list_projects()
     return [
         status.model_copy(update={"name": spec.name, "output_dir": spec.output_dir})
-        for spec, status in projects
+        for spec, status in jobs.list_all()
     ]
 
 
 @router.get("/{project_id}", response_model=ProjectStatus, dependencies=[Depends(require_token)])
-async def get_job(project_id: str) -> ProjectStatus:
+async def get_job(project_id: str, jobs: JobServiceDependency) -> ProjectStatus:
     """Return ProjectStatus enriched with name, output_dir, and output_mode from sidecar."""
     try:
         validate_project_id(project_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     try:
-        spec, status = read_project(project_id)
+        spec, status = jobs.get(project_id)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Project not found") from exc
     output_mode = artifacts.read_job_output_mode(project_id)
@@ -93,8 +91,13 @@ async def get_job(project_id: str) -> ProjectStatus:
     return status.model_copy(update=update)
 
 
-@router.delete("/{project_id}", response_class=Response, dependencies=[Depends(require_token)])
-async def delete_job(project_id: str) -> Response:
+@router.delete(
+    "/{project_id}",
+    response_class=Response,
+    responses={409: {"description": "The job is still running"}},
+    dependencies=[Depends(require_token)],
+)
+async def delete_job(project_id: str, jobs: JobServiceDependency) -> Response:
     """Delete the project, its managed output, and its job metadata."""
     from pdomain_ocr_simple_gui.app import get_prefs_adapter
     from pdomain_ocr_simple_gui.storage import get_project_dir
@@ -112,6 +115,8 @@ async def delete_job(project_id: str) -> Response:
     output_dir = ""
     output_mode: str | None = None
     try:
+        with job_http_errors():
+            jobs.check_deletable(project_id)
         spec, _ = read_project(project_id)
         output_dir = spec.output_dir
         output_mode = artifacts.read_job_output_mode(project_id)
@@ -153,3 +158,20 @@ async def rerun_job(
             stop_requested=batch_stop_requested(request),
         )
     return {"project_id": project_id, "state": status.state}
+
+
+@router.post(
+    "/{project_id}/cancel",
+    status_code=202,
+    response_model=dict[str, str],
+    responses={
+        404: {"description": "Project not found"},
+        409: {"description": "This copy of the app is not running the job"},
+    },
+    dependencies=[Depends(require_token)],
+)
+async def cancel_job(project_id: str, jobs: JobServiceDependency) -> dict[str, str]:
+    """Stop one job after the pages it is reading now. The app keeps running."""
+    with job_http_errors():
+        jobs.cancel_job(project_id)
+    return {"project_id": project_id}
