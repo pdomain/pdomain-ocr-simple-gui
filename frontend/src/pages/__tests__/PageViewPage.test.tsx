@@ -1486,3 +1486,38 @@ describe("PageViewPage replaced scan notice", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe("PageViewPage unverified edit line", () => {
+  const line =
+    "This edit was made in an earlier version. Check that it still matches the scan.";
+
+  it("goes away when the unchanged text is saved", async () => {
+    const saved: string[] = [];
+    globalThis.fetch = (async (url: string, opts?: RequestInit) => {
+      if (url.endsWith("/words")) {
+        return { ok: true, json: async () => ({ words: [] }) };
+      }
+      if (opts?.method === "PUT") {
+        saved.push(String(opts.body));
+        return { ok: true, json: async () => ({ status: "saved" }) };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          ...makePageData(),
+          unverified_edit: true,
+          page_count: 1,
+        }),
+      };
+    }) as unknown as typeof fetch;
+    renderWithRoute("job-1", 0);
+
+    expect(await screen.findByText(line)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save edits" }));
+
+    await waitFor(() =>
+      expect(screen.queryByText(line)).not.toBeInTheDocument(),
+    );
+    expect(saved).toEqual([JSON.stringify({ text: "Sample OCR text" })]);
+  });
+});

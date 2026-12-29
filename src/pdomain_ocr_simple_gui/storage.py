@@ -246,6 +246,9 @@ def write_txt(spec: ProjectSpec, idx: int, text: str) -> None:
 _SCAN_KEY = "source_image"
 # Sidecar key that names the file holding the edit of a replaced scan.
 REPLACED_EDIT_KEY = "replaced_edit"
+# Sidecar key: True asks the person to check an edit that has no record of its
+# scan. False records that they saved the page, so it is not asked.
+UNVERIFIED_EDIT_KEY = "unverified_edit"
 
 
 def scan_stamp(info: os.stat_result, content: bytes) -> JSONObject:
@@ -272,6 +275,32 @@ def _read_sidecar_or_none(path: Path) -> JSONObject | None:
         return None
 
 
+def _read_text_or_none(path: Path) -> str | None:
+    """Return the text of a file, or None when it is missing or cannot be decoded."""
+    try:
+        return read_text_file(path)
+    except FileNotFoundError:
+        return None
+    except UnicodeDecodeError:
+        logger.exception("Damaged page file %s", path)
+        return None
+
+
+def _page_text(pages_dir: Path, page_name: str) -> str | None:
+    """Return the text of a page from its JSON, or else from its text file.
+
+    The JSON is plain ASCII. A text file saved in the system's encoding can also
+    be valid UTF-8, and would then be misread.
+    """
+    sidecar_path = pages_dir / f"{page_name}.json"
+    sidecar = _read_sidecar_or_none(sidecar_path) if sidecar_path.exists() else None
+    if sidecar is not None:
+        for key in ("edited_text", "text"):
+            if isinstance(text := sidecar.get(key), str):
+                return text
+    return _read_text_or_none(pages_dir / f"{page_name}.txt")
+
+
 def _scan_replaced(sidecar_path: Path, sidecar: JSONObject, stamp: JSONObject) -> bool:
     """Return whether the saved page was read from another scan than *stamp*.
 
@@ -280,8 +309,8 @@ def _scan_replaced(sidecar_path: Path, sidecar: JSONObject, stamp: JSONObject) -
     """
     recorded = sidecar.get(_SCAN_KEY)
     if isinstance(recorded, dict):
-        if recorded.get("sha256") == stamp["sha256"]:
-            return False
+        if "sha256" in recorded:
+            return recorded["sha256"] != stamp["sha256"]
         return not _same_size_and_time(recorded, stamp["size"], stamp["mtime_ns"])
     changed = stamp["mtime_ns"]
     return isinstance(changed, int) and changed > sidecar_path.stat().st_mtime_ns
@@ -296,12 +325,14 @@ def confirm_page_scan(spec: ProjectSpec, image: Path) -> bool:
     """
     pages_dir = _pages_dir(spec)
     sidecar_path = pages_dir / f"{image.name}.json"
-    if not (pages_dir / f"{image.name}.txt").is_file():
+    if _read_text_or_none(pages_dir / f"{image.name}.txt") is None:
         return False
     sidecar = _read_sidecar_or_none(sidecar_path)
     if sidecar is None or not isinstance(recorded := sidecar.get(_SCAN_KEY), dict):
         return False
     info = image.stat()
+    # Enough to skip a finished page without hashing every scan. A page that is
+    # read again compares the hashes alone, in _scan_replaced.
     if _same_size_and_time(recorded, info.st_size, info.st_mtime_ns):
         return True
     if recorded.get("size") != info.st_size:
@@ -323,9 +354,9 @@ def _free_path(folder: Path, stem: str, suffix: str) -> Path:
     return path
 
 
-def _keep_damaged_copy(pages_dir: Path, page_name: str) -> None:
-    """Copy a damaged page file, and the page text, before a new read replaces them."""
-    for name in (f"{page_name}.json", f"{page_name}.txt"):
+def _keep_damaged_copy(pages_dir: Path, *names: str) -> None:
+    """Copy damaged page files before new ones replace them."""
+    for name in names:
         source = pages_dir / name
         if source.is_file():
             kept = _free_path(pages_dir, name, ".damaged")
@@ -373,20 +404,27 @@ def write_page_artifacts(
     sidecar_path = pages_dir / f"{page_name}.json"
     if scan is not None:
         sidecar = {**sidecar, _SCAN_KEY: scan}
+    txt_path = pages_dir / f"{page_name}.txt"
+    damaged = [txt_path.name] if txt_path.exists() and _read_text_or_none(txt_path) is None else []
     if preserve_edit:
         saved = _read_sidecar_or_none(sidecar_path)
         if saved is None:
             if sidecar_path.exists():
-                _keep_damaged_copy(pages_dir, page_name)
+                damaged = [sidecar_path.name, txt_path.name]
         else:
-            if REPLACED_EDIT_KEY in saved:
-                sidecar = {**sidecar, REPLACED_EDIT_KEY: saved[REPLACED_EDIT_KEY]}
+            for key in (REPLACED_EDIT_KEY, UNVERIFIED_EDIT_KEY):
+                if key in saved:
+                    sidecar = {**sidecar, key: saved[key]}
             if isinstance(edit := saved.get("edited_text"), str):
                 if scan is not None and _scan_replaced(sidecar_path, saved, scan):
                     sidecar = {**sidecar, REPLACED_EDIT_KEY: _set_edit_aside(spec, page_name, edit)}
+                    _ = sidecar.pop(UNVERIFIED_EDIT_KEY, None)
                 else:
                     sidecar = {**sidecar, "edited_text": edit}
                     text = edit
+                    if scan is not None and _SCAN_KEY not in saved:
+                        _ = sidecar.setdefault(UNVERIFIED_EDIT_KEY, True)
+    _keep_damaged_copy(pages_dir, *damaged)
     pages_dir.mkdir(parents=True, exist_ok=True)
     write_text_atomic(sidecar_path, json.dumps(sidecar, indent=2))
     _ = (pages_dir / f"{page_name}.txt").write_text(text, encoding="utf-8")
@@ -397,9 +435,9 @@ def _combined_page_text(spec: ProjectSpec, status: ProjectStatus) -> str:
     pages_dir = _pages_dir(spec)
     parts: list[str] = []
     for page in sorted(status.pages, key=lambda p: p.page_idx):
-        txt_path = pages_dir / f"{page.page_name}.txt"
-        if txt_path.exists():
-            parts.append(read_text_file(txt_path))
+        text = _page_text(pages_dir, page.page_name)
+        if text is not None:
+            parts.append(text)
     return "\n\n".join(parts)
 
 
@@ -480,8 +518,8 @@ def restore_page_outputs(spec: ProjectSpec, status: ProjectStatus) -> None:
             saved = pages_dir / f"{page.page_name}{suffix}"
             if not saved.is_file():
                 continue
-            text = read_text_file(saved)
-            if not _holds(out / f"{stem}{suffix}", text):
+            text = _page_text(pages_dir, page.page_name) if suffix == ".txt" else read_text_file(saved)
+            if text is not None and not _holds(out / f"{stem}{suffix}", text):
                 out.mkdir(parents=True, exist_ok=True)
                 write_text_atomic(out / f"{stem}{suffix}", text)
 
@@ -528,7 +566,9 @@ def refresh_page_outputs(spec: ProjectSpec, idx: int) -> None:
     _, status = read_project(spec.project_id)
     page_name = _page_name_for_idx(spec, status, idx)
     pages_dir = _pages_dir(spec)
-    text = read_text_file(pages_dir / f"{page_name}.txt")
+    text = _page_text(pages_dir, page_name)
+    if text is None:
+        raise FileNotFoundError(f"Text not found for page {idx} in {spec.project_id}")
     sidecar_path = pages_dir / f"{page_name}.json"
     sidecar = _read_json_object(sidecar_path) if sidecar_path.exists() else None
     write_output_page_files(spec, idx, page_name, text, sidecar)

@@ -18,6 +18,8 @@ All notable changes to `pdomain-ocr-simple-gui` are documented here.
 
 - Close the old version before you start this one. Version 0.5.7 and earlier
   ignore the new job lock, so the two can change the same job at once.
+- Do not go back to version 0.5.7 after you use this one. A full rerun there
+  discards saved edits.
 
 ### Desktop app
 
@@ -80,6 +82,8 @@ All notable changes to `pdomain-ocr-simple-gui` are documented here.
 - Read a finished page again when the content of its scan has changed. A saved
   edit of the old scan is kept in a file named `<page>.old-scan-edit.txt`, and
   the page says so until you save a new edit.
+- After a rerun, a page with an edit from an earlier version asks you to check
+  that the edit still matches the scan.
 - Save page text as UTF-8. On Windows, a page with letters such as `ſ` or Greek
   failed to save. Text saved by earlier versions still opens.
 - Run a job again even when a saved page file is damaged. The app keeps a copy

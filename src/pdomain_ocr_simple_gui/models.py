@@ -83,6 +83,8 @@ class PageResponse(BaseModel):
     text: str = ""
     # File that holds the earlier edit of a replaced scan, until a new save.
     replaced_edit: str | None = None
+    # An edit with no record of its scan, until the person saves the page.
+    unverified_edit: bool = False
     width: int = 800
     height: int = 1200
 

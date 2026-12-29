@@ -7,6 +7,7 @@ export interface PageData {
   readonly page_name: string;
   readonly text: string;
   readonly replacedEdit: string | null;
+  readonly unverifiedEdit: boolean;
   readonly width: number;
   readonly height: number;
 }
@@ -57,6 +58,7 @@ export async function readPage(
     text: data.text,
     replacedEdit:
       typeof data.replaced_edit === "string" ? data.replaced_edit : null,
+    unverifiedEdit: data.unverified_edit === true,
     width: data.width,
     height: data.height,
   };

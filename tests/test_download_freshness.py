@@ -74,7 +74,7 @@ class TestDownloadAfterEdit:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
             project_id = await _run_two_page_job(ac, tmp_path, monkeypatch)
             project = tmp_path / "projects" / project_id
-            other_page = project / "pages" / "page002.png.txt"
+            other_page = project / "pages" / "page002.png.json"
             read_text = Path.read_text
             reads = 0
 
@@ -82,7 +82,8 @@ class TestDownloadAfterEdit:
                 nonlocal reads
                 if path == other_page:
                     reads += 1
-                    return "original second page" if reads == 1 else "changed during publication"
+                    text = "original second page" if reads == 1 else "changed during publication"
+                    return json.dumps({"text": text})
                 return read_text(path, encoding=encoding, errors=errors)
 
             with patch.object(Path, "read_text", read_page):

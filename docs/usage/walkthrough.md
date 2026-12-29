@@ -327,6 +327,10 @@ job's output folder, and as `pages/<page file>.old-scan-edit.txt` in its job
 data folder. The page then says where the edit is, until you save a new edit on
 that page. The ZIP downloads do not include the old edit.
 
+An edit made in version 0.5.7 or earlier has no record of its scan. After a
+rerun, its page asks you to check that the edit still matches the scan. Click
+**Save edits** to confirm it, with or without changes.
+
 While a job runs, its job data folder holds a file named `run.lock`. Do not
 delete it by hand. The app uses it to stop a second copy from changing or
 deleting the running job.

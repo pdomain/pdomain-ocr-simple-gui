@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import locale
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -10,7 +11,12 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from pdomain_ocr_simple_gui.storage import get_project_dir, read_project, write_project
+from pdomain_ocr_simple_gui.storage import (
+    get_project_dir,
+    read_project,
+    write_combined_txt,
+    write_project,
+)
 from pdomain_ocr_simple_gui.testing.fake_dispatcher import FakeStageDispatcher
 
 if TYPE_CHECKING:
@@ -350,3 +356,111 @@ async def test_the_page_names_the_edit_that_was_set_aside_until_a_new_save(
 
     _ = await client.put(f"{page_url}/text", json={"text": "NEW EDIT"})
     assert (await client.get(page_url)).json()["replaced_edit"] is None
+
+
+def _forget_scan_record(job_id: str, page: str) -> None:
+    """Leave the page file as v0.5.7 wrote it, with no record of its scan."""
+    sidecar = _sidecar(job_id, page)
+    data = json.loads(sidecar.read_text(encoding="utf-8"))
+    del data["source_image"]
+    _ = sidecar.write_text(json.dumps(data), encoding="utf-8")
+
+
+async def test_an_edit_from_an_earlier_version_asks_to_be_checked_until_saved(
+    client_with_source: tuple[AsyncClient, str], tmp_path: Path, read_pages: list[str]
+) -> None:
+    client, source = client_with_source
+    job_id = await _run_three_pages(client, source, tmp_path / "out")
+    page_url = f"/api/pages/{job_id}/0"
+    _ = await client.put(f"{page_url}/text", json={"text": "OLD EDIT"})
+    _forget_scan_record(job_id, "page0.png")
+    scan = Path(source, "page0.png")
+    _ = scan.write_bytes(b"a different image")
+    os.utime(scan, ns=(1_000_000_000, 1_000_000_000))  # a copy that keeps an older time
+
+    for _attempt in range(2):  # the line outlasts a further run
+        assert (await client.post(f"/api/jobs/{job_id}/rerun")).status_code == 202
+        page = (await client.get(page_url)).json()
+        assert (page["text"], page["unverified_edit"]) == ("OLD EDIT", True)
+
+    _ = await client.put(f"{page_url}/text", json={"text": "OLD EDIT"})
+    assert (await client.get(page_url)).json()["unverified_edit"] is False
+    assert (await client.post(f"/api/jobs/{job_id}/rerun")).status_code == 202
+    assert (await client.get(page_url)).json()["unverified_edit"] is False
+
+
+async def test_a_save_before_the_first_rerun_confirms_an_old_page(
+    client_with_source: tuple[AsyncClient, str], tmp_path: Path, read_pages: list[str]
+) -> None:
+    client, source = client_with_source
+    job_id = await _run_three_pages(client, source, tmp_path / "out")
+    _forget_scan_record(job_id, "page0.png")
+    _ = await client.put(f"/api/pages/{job_id}/0/text", json={"text": "MY EDIT"})
+
+    assert (await client.post(f"/api/jobs/{job_id}/rerun")).status_code == 202
+
+    assert (await client.get(f"/api/pages/{job_id}/0")).json()["unverified_edit"] is False
+
+
+async def test_different_hashes_set_the_edit_aside_despite_equal_size_and_time(
+    client_with_source: tuple[AsyncClient, str], tmp_path: Path, read_pages: list[str]
+) -> None:
+    client, source = client_with_source
+    scan = Path(source, "page0.png")
+    _ = scan.write_bytes(b"first image")
+    job_id = await _run_three_pages(client, source, tmp_path / "out")
+    _ = await client.put(f"/api/pages/{job_id}/0/text", json={"text": "EDIT OF OLD SCAN"})
+    before = scan.stat()
+    _ = scan.write_bytes(b"other image")
+    os.utime(scan, ns=(before.st_atime_ns, before.st_mtime_ns))
+
+    assert (await client.post(f"/api/jobs/{job_id}/rerun")).status_code == 202
+
+    page = (await client.get(f"/api/pages/{job_id}/0")).json()
+    assert page["replaced_edit"] == "page0.old-scan-edit.txt"
+    assert page["text"] != "EDIT OF OLD SCAN"
+
+
+@pytest.mark.parametrize("cancelled", [False, True])
+async def test_rerun_reads_a_page_again_when_its_text_file_cannot_be_decoded(
+    client_with_source: tuple[AsyncClient, str],
+    tmp_path: Path,
+    read_pages: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    cancelled: bool,
+) -> None:
+    client, source = client_with_source
+    job_id = await _run_three_pages(client, source, tmp_path / "out")
+    if cancelled:
+        _cancel_after(job_id, 2)
+    monkeypatch.setattr(locale, "getencoding", lambda: "cp1252")
+    text_file = get_project_dir(job_id) / "pages" / "page0.png.txt"
+    _ = text_file.write_bytes(b"\x81\xff")  # neither UTF-8 nor cp1252
+    read_pages.clear()
+
+    assert (await client.post(f"/api/jobs/{job_id}/rerun")).status_code == 202
+
+    job = (await client.get(f"/api/jobs/{job_id}")).json()
+    assert (job["state"], job["error"]) == ("succeeded", None)
+    assert read_pages == (["0", "2"] if cancelled else ["0", "1", "2"])
+    assert text_file.with_name("page0.png.txt.damaged").read_bytes() == b"\x81\xff"
+
+
+async def test_combined_text_comes_from_the_page_files(
+    client_with_source: tuple[AsyncClient, str], tmp_path: Path, read_pages: list[str]
+) -> None:
+    client, source = client_with_source
+    job_id = await _run_three_pages(client, source, tmp_path / "out")
+    pages_dir = get_project_dir(job_id) / "pages"
+    # cp1252 text whose bytes are also valid UTF-8, and a page with no JSON.
+    _ = (pages_dir / "page0.png.txt").write_bytes("Ã©".encode("cp1252"))
+    _ = _sidecar(job_id, "page0.png").write_text(json.dumps({"text": "Ã©"}), encoding="utf-8")
+    _sidecar(job_id, "page1.png").unlink()
+    _ = (pages_dir / "page1.png.txt").write_text("from the text file", encoding="utf-8")
+    spec, status = read_project(job_id)
+
+    write_combined_txt(spec, status)
+
+    combined = (get_project_dir(job_id) / "combined.txt").read_text(encoding="utf-8")
+    assert combined.startswith("Ã©\n\nfrom the text file\n\n")

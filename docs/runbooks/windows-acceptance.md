@@ -54,8 +54,8 @@ supplies the dependencies. Run this in the repo checkout:
 
 ```powershell
 cd frontend
-pnpm install --frozen-lockfile
-pnpm run build
+pnpm.cmd install --frozen-lockfile
+pnpm.cmd run build
 cd ..
 Remove-Item -Recurse -Force C:\Users\Public\rc-wheel -ErrorAction SilentlyContinue
 uv build --wheel --out-dir C:\Users\Public\rc-wheel
@@ -67,6 +67,7 @@ uv tool list
 Stop if a build step fails. Before you start the checks, compare the version
 that `uv tool list` shows for `pdomain-ocr-simple-gui` with the version in the
 wheel's file name. They must match, and it must not be the published version.
+The commands call `pnpm.cmd` because Windows may refuse to run `pnpm.ps1`.
 
 Run the acceptance script from the repo checkout:
 
@@ -160,8 +161,18 @@ To install v0.5.7 for the old-job check:
 uv tool install pdomain-ocr-simple-gui==0.5.7 --reinstall --python 3.13 --index-strategy first-index --index pdomain=https://pdomain.github.io/pdomain-index-pip/simple/
 ```
 
-Afterwards, install the release candidate again with `uv tool install $wheel`
-and the same options as in **Steps**.
+Afterwards, install the release candidate again. The check closes a PowerShell
+window, so set `$wheel` again first:
+
+```powershell
+$wheel = (Get-ChildItem C:\Users\Public\rc-wheel\*.whl).FullName
+uv tool install $wheel --reinstall --python 3.13 --index-strategy first-index --index pdomain=https://pdomain.github.io/pdomain-index-pip/simple/
+```
+
+If this account had no v0.5.7 jobs before this check, expect the jobs from the
+earlier checks to leave the list once v0.5.7 makes a job. The new version then
+uses the v0.5.7 projects folder. Their files stay on disk, and they return when
+no v0.5.7 job is left.
 
 Write down the Windows version, the app version and the result of each check.
 Attach the notes with `results.json`. A failed check stops the release.

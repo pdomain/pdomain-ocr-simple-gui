@@ -69,7 +69,7 @@ export function usePageEditor(projectId: string, pageIdx: number): PageEditor {
       client.setQueryData(pageOptions.queryKey, (previous) =>
         previous === undefined
           ? undefined
-          : { ...previous, text, replacedEdit: null },
+          : { ...previous, text, replacedEdit: null, unverifiedEdit: false },
       );
     },
   });

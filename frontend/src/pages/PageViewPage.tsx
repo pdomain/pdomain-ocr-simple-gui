@@ -120,6 +120,12 @@ function PageEditor({ id, pageIdx }: { id: string; pageIdx: number }) {
           {`This scan was replaced. Your earlier edit is saved as ${pageData.replacedEdit}.`}
         </p>
       ) : null}
+      {pageData?.unverifiedEdit ? (
+        <p role="status" className="page-view-page__notice">
+          This edit was made in an earlier version. Check that it still matches
+          the scan.
+        </p>
+      ) : null}
       <Textarea
         value={text}
         onChange={(e) => setText(e.target.value)}
