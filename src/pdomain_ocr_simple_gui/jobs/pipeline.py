@@ -152,8 +152,8 @@ def first_page_dict(metadata: Mapping[str, object]) -> JsonObject:
     return pages_list[0] if pages_list else {}
 
 
-def _bbox_xywh_from_bounding_box(bb: object) -> JsonObject | None:
-    """Convert a pdomain-book-tools bounding_box dict to {x, y, w, h} normalized.
+def _bbox_xywh_from_bounding_box(bb: object, page_size: tuple[int, int]) -> JsonObject | None:
+    """Convert a pdomain-book-tools bounding_box dict to page fractions {x, y, w, h}.
 
     Source shape::
 
@@ -163,9 +163,9 @@ def _bbox_xywh_from_bounding_box(bb: object) -> JsonObject | None:
             "is_normalized": bool,
         }
 
-    Returns ``None`` when the shape isn't recognisable.  ``is_normalized``
-    is treated as true by default — these come from DocTR which always
-    emits normalized geometry; we currently have no pixel-space fallback.
+    DocTR emits fractions and Tesseract emits pixels (``is_normalized`` false).
+    A box without the flag is read as fractions. Returns ``None`` when the
+    shape isn't recognisable, or for a pixel box on a page of unknown size.
     """
     obj = _json_object_or_none(bb)
     if obj is None:
@@ -185,11 +185,16 @@ def _bbox_xywh_from_bounding_box(bb: object) -> JsonObject | None:
         and isinstance(br_y, (int, float))
     ):
         return None
+    scale_x, scale_y = 1, 1
+    if obj.get("is_normalized") is False:
+        scale_x, scale_y = page_size
+        if scale_x <= 0 or scale_y <= 0:
+            return None
     return {
-        "x": float(tl_x),
-        "y": float(tl_y),
-        "w": float(br_x) - float(tl_x),
-        "h": float(br_y) - float(tl_y),
+        "x": float(tl_x) / scale_x,
+        "y": float(tl_y) / scale_y,
+        "w": (float(br_x) - float(tl_x)) / scale_x,
+        "h": (float(br_y) - float(tl_y)) / scale_y,
     }
 
 
@@ -208,6 +213,7 @@ def extract_words(page_dict: JsonObject) -> list[JsonObject]:
     Words missing geometry are skipped — they can't be rendered as overlays.
     """
     results: list[JsonObject] = []
+    page_size = _page_dimensions(page_dict)
 
     def _walk(node: JsonObject) -> None:
         node_type = node.get("type")
@@ -215,7 +221,7 @@ def extract_words(page_dict: JsonObject) -> list[JsonObject]:
             text_value = node.get("text")
             if not isinstance(text_value, str) or not text_value:
                 return
-            bbox = _bbox_xywh_from_bounding_box(node.get("bounding_box"))
+            bbox = _bbox_xywh_from_bounding_box(node.get("bounding_box"), page_size)
             if bbox is None:
                 return
             conf_value = node.get("ocr_confidence")

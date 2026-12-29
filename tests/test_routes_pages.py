@@ -824,6 +824,40 @@ class TestPostPageRerun:
         assert resp.status_code == 200
         assert mock_dispatcher.run_stage.call_args.kwargs["language"] == "eng"
 
+    async def test_tesseract_rerun_keeps_word_boxes_on_the_page(
+        self,
+        async_client: AsyncClient,
+        project_with_image: tuple[str, Path],
+        monkeypatch,
+    ) -> None:
+        from unittest.mock import AsyncMock, patch
+
+        from tests.test_pipeline import _tesseract_page_dict
+
+        project_id, _ = project_with_image
+        monkeypatch.setattr(
+            "pdomain_ocr_simple_gui.job_service.is_engine_request_available",
+            lambda engine, language: (True, None),
+        )
+        stage_result = AsyncMock()
+        stage_result.metadata = {"pages": [_tesseract_page_dict()]}
+        mock_dispatcher = AsyncMock()
+        mock_dispatcher.run_stage = AsyncMock(return_value=stage_result)
+
+        with patch("pdomain_ocr_simple_gui.app.get_dispatcher", return_value=mock_dispatcher):
+            rerun = await async_client.post(
+                f"/api/pages/{project_id}/0/rerun",
+                json={"engine": "tesseract"},
+            )
+        words = (await async_client.get(f"/api/pages/{project_id}/0/words")).json()["words"]
+
+        assert rerun.json()["state"] == "succeeded"
+        assert [word["text"] for word in words] == ["140", "DIMINUTIVE", "DRAMAS"]
+        for word in words:
+            box = word["bbox"]
+            assert 0 <= box["x"] < box["x"] + box["w"] <= 1
+            assert 0 <= box["y"] < box["y"] + box["h"] <= 1
+
     async def test_rerun_rejects_unavailable_tesseract_before_marking_page_running(
         self,
         async_client: AsyncClient,

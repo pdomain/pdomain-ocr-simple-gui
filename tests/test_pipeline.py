@@ -169,6 +169,51 @@ def _word_node(*, text: str, x0: float, y0: float, x1: float, y1: float, conf: f
     }
 
 
+def _tesseract_page_dict(*, sized: bool = True) -> dict[str, Any]:
+    """One line of real Tesseract output for a 1000 x 1700 scan; boxes are integer pixels."""
+
+    def box(x0: int, y0: int, x1: int, y1: int) -> dict[str, Any]:
+        return {
+            "top_left": {"x": x0, "y": y0, "is_normalized": False},
+            "bottom_right": {"x": x1, "y": y1, "is_normalized": False},
+            "is_normalized": False,
+        }
+
+    def block(child_type: str, category: str, items: list[dict[str, Any]]) -> dict[str, Any]:
+        return {
+            "type": "Block",
+            "child_type": child_type,
+            "block_category": category,
+            "block_labels": None,
+            "bounding_box": box(66, 87, 751, 131),
+            "items": items,
+        }
+
+    words = [
+        {
+            "type": "Word",
+            "text": text,
+            "bounding_box": box(*corners),
+            "ocr_confidence": confidence,
+            "text_style_labels": ["regular"],
+            "text_style_label_scopes": {"regular": "whole"},
+            "ground_truth_match_keys": {},
+        }
+        for text, corners, confidence in (
+            ("140", (66, 100, 124, 131), 95.907845),
+            ("DIMINUTIVE", (246, 89, 539, 122), 90.53083),
+            ("DRAMAS", (563, 87, 751, 119), 92.484673),
+        )
+    ]
+    page: dict[str, Any] = {
+        "type": "Page",
+        "page_index": 0,
+        "bounding_box": box(0, 0, 1000, 1700),
+        "items": [block("BLOCKS", "BLOCK", [block("BLOCKS", "PARAGRAPH", [block("WORDS", "LINE", words)])])],
+    }
+    return page | {"width": 1000, "height": 1700} if sized else page
+
+
 def _bboxed_page_dict() -> dict[str, Any]:
     """Page with two real word boxes — matches what DocTR actually emits."""
     return {
@@ -220,6 +265,19 @@ class TestExtractWords:
         assert bbox["y"] == pytest.approx(0.1)
         assert bbox["w"] == pytest.approx(0.2)
         assert bbox["h"] == pytest.approx(0.05)
+
+    def test_tesseract_pixel_boxes_become_page_fractions(self) -> None:
+        import pytest
+
+        words = extract_words(_tesseract_page_dict())
+
+        assert [w["text"] for w in words] == ["140", "DIMINUTIVE", "DRAMAS"]
+        assert words[1]["bbox"] == pytest.approx(
+            {"x": 246 / 1000, "y": 89 / 1700, "w": 293 / 1000, "h": 33 / 1700}
+        )
+
+    def test_pixel_boxes_without_a_page_size_are_skipped(self) -> None:
+        assert extract_words(_tesseract_page_dict(sized=False)) == []
 
     def test_word_with_missing_bounding_box_keys_is_skipped(self) -> None:
         """A word whose bounding_box lacks required keys is skipped (no crash)."""

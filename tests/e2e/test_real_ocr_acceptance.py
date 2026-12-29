@@ -67,6 +67,16 @@ def _engine_text(files: Mapping[str, str]) -> str:
     return text
 
 
+def _assert_word_boxes_on_page(files: Mapping[str, str], engine: str) -> None:
+    words = _page_json(files).get("words")
+    assert isinstance(words, list), f"{engine} JSON has no word list"
+    assert words, f"{engine} returned no word boxes"
+    for word in words:
+        box = word["bbox"]
+        assert 0 <= box["x"] <= box["x"] + box["w"] <= 1.001, f"{engine} box is off the page: {word}"
+        assert 0 <= box["y"] <= box["y"] + box["h"] <= 1.001, f"{engine} box is off the page: {word}"
+
+
 def _wait_for_job_success(page: Page, base_url: str) -> None:
     match = re.search(r"/jobs/([^/?#]+)", page.url)
     assert match is not None, f"no job id in {page.url}"
@@ -127,6 +137,7 @@ def test_upload_ocr_edit_rerun_export(page: Page, live_server_url_real_ocr_cpu: 
         "combined text in the ZIP does not carry the saved edit"
     )
     doctr_output = _engine_output(after_edit)
+    _assert_word_boxes_on_page(after_edit, "DocTR")
 
     rerun = page.get_by_test_id("page-rerun-tesseract")
     expect(rerun).to_be_enabled(timeout=30_000)
@@ -135,6 +146,7 @@ def test_upload_ocr_edit_rerun_export(page: Page, live_server_url_real_ocr_cpu: 
 
     after_rerun = _download_zip(page, "download-images-text-json")
     tesseract_text = _engine_text(after_rerun)
+    _assert_word_boxes_on_page(after_rerun, "Tesseract")
     # The fixture page is clean enough that both engines can return the same
     # text, so compare the whole engine payload: word boxes and confidences differ.
     assert _engine_output(after_rerun) != doctr_output, "exported JSON still holds the pre-rerun DocTR output"
