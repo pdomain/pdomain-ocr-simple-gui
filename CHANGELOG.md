@@ -2,7 +2,7 @@
 Status: active
 Owner: CT
 Created: 2026-06-03
-Last verified: 2026-12-16
+Last verified: 2026-12-29
 Kind: reference
 ---
 
@@ -14,27 +14,78 @@ All notable changes to `pdomain-ocr-simple-gui` are documented here.
 
 ## [Unreleased]
 
+### Desktop app
+
+- The app can start from a menu entry without a terminal window. A startup
+  page shows progress while the OCR engines load.
+- The browser opens in the background, so a slow or blocking browser no longer
+  holds up startup. If the startup page cannot open, the app opens directly.
+- When started from the menu, the app stops about a minute after its last
+  browser tab closes, once all work has finished. **Settings → App** has an
+  option to keep it running.
+- Projects, settings and managed output now live in folders owned by the app.
+  Settings can move them to another place and checks the copy.
+- **Settings → Updates** checks for a newer version. It can install an update
+  only when a desktop update package has been set up on the computer, and it
+  goes back to the previous version if the new one does not start. Releases do
+  not include such a package yet.
+- The first model download shows its progress.
+
+### Ports
+
+- The preferred port is now 12080 instead of 8004. If it is taken, the app
+  uses the next free port.
+- `--port` now wins over `PD_OCR_SIMPLE_GUI_PORT`. Ports outside 1 to 65535
+  are refused with a clear message.
+- The app keeps hold of the port it chose, so another program cannot take it
+  during startup. Links to IPv6 addresses are written correctly.
+
 ### OCR workflow
 
+- Word boxes appear in the right place after Tesseract reads a page. Pages
+  that Tesseract read with an earlier version need to be run again.
 - Share OCR processing between batch runs and single-page reruns. Use one
   output publishing path for both runs and editor saves. Single-page reruns
   keep saved edits.
+- Refuse to re-run a page while OCR is already running for its job.
 - Keep polling and rerun results with the job view that started the request.
   Multiple clicks while a rerun is pending send one request.
 - Load recent projects and source suggestions from one preferences request.
 
+### Jobs and pages
+
+- Ask before deleting a job. The dialog starts on **Cancel**, so pressing
+  Enter does not delete anything.
+- Show a stopped job as cancelled in the jobs panel instead of failed.
+- Wrap the page view's buttons inside the text panel instead of letting them
+  run off the side.
+- Keep the "Copied!" message on screen for its full time after a second copy.
+
 ### Installers
 
+- Build the Linux AppImage installer during the release and attach it with its
+  SHA-256 checksum.
+- Show the app's icon in the Linux application menu.
 - Add a Windows PowerShell installer with uv bootstrap, verified release wheels,
   CUDA detection, network retries and Visual C++ runtime repair.
 - Run the Windows install test through the installer in PowerShell 5.1 before
   the existing Edge acceptance flow. The workflow remains manual.
-- Require CUDA 13 for the CuPy extra in both installer paths. CUDA 12 drivers
-  can still select compatible PyTorch builds without that extra.
-- Add graphical desktop installer sources and lifecycle controls, app-owned
-  storage and migration, and an update flow with rollback. Platform-native
-  acceptance is tracked in the desktop plans.
+- Stop installing CuPy. The installers choose a CUDA or CPU build of PyTorch
+  and link to the NVIDIA driver guide when no usable driver is found.
+- Add source for a Windows Setup program and a macOS installer. Releases do not
+  include them yet.
 - Load packaged frontend assets from uv copy and symlink installations.
+- Correct the uninstall steps in the README, and the projects folder that
+  `uninstall.sh` prints.
+
+### Releases
+
+- Build and check every release file before creating the tag or pushing. The
+  script clears only the files it builds from `dist/`.
+
+### Required package versions
+
+- `pdomain-ops` is now `>=0.12.8`.
 
 ---
 
