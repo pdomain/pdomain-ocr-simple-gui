@@ -174,8 +174,8 @@ Open **Uninstall OCR Simple GUI** from your applications menu. The window remove
 the app and its menu icons. It can also remove your projects and settings, the
 uv cache, uv and Python. Those boxes start unticked.
 
-Do not use the script below for this install. It leaves the menu icons behind.
-The downloaded installer file stays. If you used the one-line install, delete
+The script below also removes the app and its menu icons, but it does not offer
+to remove anything else. The downloaded installer file stays. If you used the one-line install, delete
 `~/.local/bin/pdomain-ocr-simple-gui-installer.AppImage` yourself.
 
 ### Linux or macOS, installed from a terminal
@@ -185,7 +185,7 @@ curl -sSL https://raw.githubusercontent.com/pdomain/pdomain-ocr-simple-gui/maste
 ```
 
 The script asks once before it removes anything. The default answer is no. It
-then removes the desktop shortcut on Linux, removes the app from the pdomain
+then removes the app's menu icons on Linux, removes the app from the pdomain
 suite list, and uninstalls the app with uv. It never removes uv, Python or other
 uv tools. It needs `uv` on your PATH; without it, the script changes nothing.
 
@@ -214,6 +214,7 @@ These are the default Linux folders:
 |---|---|
 | Projects, uploads, output and job details | `~/.local/share/pdomain-ocr-simple-gui/` |
 | Projects from v0.5.7 and earlier | `~/.local/share/pdomain-suite/simple-gui/projects/` |
+| Which copy of the app is running, update progress and logs | `~/.local/state/pdomain-ocr-simple-gui/` |
 | App settings | `~/.config/pdomain-ocr-simple-gui/` |
 | Settings shared with other pdomain apps | `~/.local/share/pdomain-suite/` |
 | OCR models | `~/.cache/doctr/` and `~/.cache/huggingface/hub/` |

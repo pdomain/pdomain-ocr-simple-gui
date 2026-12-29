@@ -181,3 +181,38 @@ def test_uninstall_sh_propagates_uv_failure(tmp_path: Path) -> None:
 
     assert result.returncode == 37, result.stderr + result.stdout
     assert "uv tool uninstall pdomain-ocr-simple-gui" in call_log.read_text(encoding="utf-8")
+
+
+def _appimage_entries(tmp_path: Path) -> tuple[list[Path], Path]:
+    applications = tmp_path / "data/applications"
+    applications.mkdir(parents=True)
+    entries = [
+        applications / f"{name}.desktop"
+        for name in ("pdomain-ocr-simple-gui", "pdomain-ocr-simple-gui-uninstall")
+    ]
+    other = applications / "pdomain-ocr-cli.desktop"
+    for path in (*entries, other):
+        _ = path.write_text("[Desktop Entry]\n", encoding="utf-8")
+    return entries, other
+
+
+def test_uninstall_sh_removes_the_appimage_menu_entries(tmp_path: Path) -> None:
+    env, _, _ = _fake_environment(tmp_path)
+    entries, other = _appimage_entries(tmp_path)
+
+    result = _run_uninstall(tmp_path, env, "-y")
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert [path for path in entries if path.exists()] == []
+    assert other.exists()
+
+
+def test_uninstall_sh_keeps_the_menu_entries_when_uv_fails(tmp_path: Path) -> None:
+    env, _, _ = _fake_environment(tmp_path)
+    entries, _ = _appimage_entries(tmp_path)
+    _write_executable(tmp_path / "bin" / "uv", "exit 37")
+
+    result = _run_uninstall(tmp_path, env, "-y")
+
+    assert result.returncode == 37
+    assert all(path.exists() for path in entries)

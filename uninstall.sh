@@ -145,6 +145,13 @@ else
 	exit "$status"
 fi
 
+# The AppImage installer adds these two entries; the app's own command does not
+# know them. They stay until uv succeeds, so a failed removal can be retried.
+if [ "$mac_terminal_install" = 0 ]; then
+	applications="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+	rm -f "$applications/pdomain-ocr-simple-gui.desktop" "$applications/pdomain-ocr-simple-gui-uninstall.desktop"
+fi
+
 printf '%s\n' 'pdomain-ocr-simple-gui removed.'
 printf '%s\n' 'Keeping uv, its Python installations, and other uv tools.'
 printf '%s\n' ''
