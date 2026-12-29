@@ -102,6 +102,7 @@ def test_uninstall_sh_never_removes_uv() -> None:
 
 def test_uninstall_sh_documents_actual_data_locations_and_overrides() -> None:
     content = UNINSTALL_SH.read_text(encoding="utf-8")
+    assert ".local/share/pdomain-ocr-simple-gui/projects" in content
     assert "pdomain-suite/simple-gui/projects" in content
     assert "PD_OCR_SIMPLE_GUI_PROJECTS_ROOT" in content
     assert "PD_OCR_SIMPLE_GUI_OUTPUT_ROOT" in content

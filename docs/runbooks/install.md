@@ -43,7 +43,9 @@ pdomain-ocr-simple-gui
 
 The default URL is `http://127.0.0.1:12080`; if port 12080 is taken, the app
 uses the next free port. Jobs default to
-`~/.local/share/pdomain-suite/simple-gui/projects/`; suite registration uses
+`~/.local/share/pdomain-ocr-simple-gui/projects/`. If
+`~/.local/share/pdomain-suite/simple-gui/projects/` already holds jobs from
+v0.5.7 or earlier, the app keeps using that folder. Suite registration uses
 `~/.local/share/pdomain-suite/installed.toml`. A configured environment or
 saved jobs-location preference can override the project root.
 
@@ -73,6 +75,6 @@ OCR job completes. Repository verification for this contract lives in
 
 ## Rollback
 
-Remove the tool with `uv tool uninstall pdomain-ocr-simple-gui`. Preserve or
+Follow [Uninstall](../../README.md#uninstall) in the README. Preserve or
 back up the jobs directory separately; uninstalling the package does not make
 project data disposable.

@@ -153,7 +153,8 @@ printf '%s\n' '  uv, its managed Python installations, and every other uv tool r
 printf '%s\n' '  OCR model caches and system graphics or GPU drivers remain installed.'
 printf '%s\n' '  Shared suite preferences and registry data remain in the platform-specific suite data directory.'
 printf '%s\n' '    PD_SUITE_DATA_DIR, when set, selects that shared location; other pdomain apps may use it.'
-printf '%s\n' "  Projects default to \$HOME/.local/share/pdomain-suite/simple-gui/projects."
+printf '%s\n' "  Projects default to \$HOME/.local/share/pdomain-ocr-simple-gui/projects."
+printf '%s\n' "    Projects from v0.5.7 and earlier stay in \$HOME/.local/share/pdomain-suite/simple-gui/projects."
 printf '%s\n' '    PD_OCR_SIMPLE_GUI_PROJECTS_ROOT or the app\047s Jobs location preference can select another location.'
 printf '%s\n' '  App-managed outputs, uploads, and job metadata default to:'
 printf '%s\n' "    \$HOME/.local/share/pdomain-ocr-simple-gui/outputs"

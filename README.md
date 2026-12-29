@@ -166,22 +166,56 @@ run verified all 386 pages, a saved correction, both ZIPs and job persistence.
 
 ## Uninstall
 
-One-liner:
+Close the app first. Uninstalling keeps your projects, OCR text and models.
+
+### Linux, installed with the AppImage
+
+Open **Uninstall OCR Simple GUI** from your applications menu. The window removes
+the app and its menu icons. It can also remove your projects and settings, the
+uv cache, uv and Python. Those boxes start unticked.
+
+Do not use the script below for this install. It leaves the menu icons behind.
+The downloaded installer file stays. If you used the one-line install, delete
+`~/.local/bin/pdomain-ocr-simple-gui-installer.AppImage` yourself.
+
+### Linux or macOS, installed from a terminal
 
 ```sh
 curl -sSL https://raw.githubusercontent.com/pdomain/pdomain-ocr-simple-gui/master/uninstall.sh | sh
 ```
 
-The script removes the desktop shortcut (if installed), unregisters from the
-suite registry, and uninstalls the tool via `uv tool uninstall`. It also offers
-to remove `uv` itself, defaulting to yes only if this installer originally
-bootstrapped it.
+The script asks once before it removes anything. The default answer is no. It
+then removes the desktop shortcut on Linux, removes the app from the pdomain
+suite list, and uninstalls the app with uv. It never removes uv, Python or other
+uv tools. It needs `uv` on your PATH; without it, the script changes nothing.
 
-Unattended (skip all prompts):
+To skip the question:
 
 ```sh
 curl -sSL https://raw.githubusercontent.com/pdomain/pdomain-ocr-simple-gui/master/uninstall.sh | sh -s -- -y
 ```
 
-User data (`~/.local/share/pdomain-ocr-simple-gui/`) is not removed
-automatically. OCR model weights (`~/.cache/doctr/`) are also left in place.
+Without a terminal to ask in, the script stops unless you pass `-y`.
+
+### Windows
+
+Run these in PowerShell:
+
+```powershell
+pdomain-ocr-simple-gui --unregister-suite
+uv tool uninstall pdomain-ocr-simple-gui
+```
+
+### What stays on your computer
+
+These are the default Linux folders:
+
+| What | Folder |
+|---|---|
+| Projects, uploads, output and job details | `~/.local/share/pdomain-ocr-simple-gui/` |
+| Projects from v0.5.7 and earlier | `~/.local/share/pdomain-suite/simple-gui/projects/` |
+| App settings | `~/.config/pdomain-ocr-simple-gui/` |
+| Settings shared with other pdomain apps | `~/.local/share/pdomain-suite/` |
+| OCR models | `~/.cache/doctr/` and `~/.cache/huggingface/hub/` |
+
+Other programs can use the same model folders. Check a folder before you delete it.
