@@ -135,14 +135,19 @@ export async function savePageText(
   projectId: string,
   pageIdx: number,
   text: string,
-  scan: string | null,
+  {
+    scan,
+    confirm,
+  }: { readonly scan: string | null; readonly confirm: boolean },
 ): Promise<void> {
   const response = await apiFetch(`${pageUrl(projectId, pageIdx)}/text`, {
     method: "PUT",
     headers: jsonHeaders,
-    body: JSON.stringify(
-      scan === null ? { text } : { text, scan_sha256: scan },
-    ),
+    body: JSON.stringify({
+      text,
+      ...(scan === null ? {} : { scan_sha256: scan }),
+      ...(confirm ? { confirm } : {}),
+    }),
   });
   if (!response.ok) throw new Error("Save failed");
 }

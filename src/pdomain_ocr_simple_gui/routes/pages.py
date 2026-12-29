@@ -47,6 +47,9 @@ class SaveTextRequest(BaseModel):
     text: str
     # The scan_sha256 that came with the page the person was looking at.
     scan_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    # Set only by the button that says the text matches the scan. An ordinary
+    # save never confirms an edit.
+    confirm: bool = False
 
 
 def _read_sidecar(spec: ProjectSpec, page_idx: int) -> JsonObject:
@@ -214,7 +217,8 @@ async def put_page_text(project_id: str, page_idx: int, body: SaveTextRequest) -
             sidecar = {"page_idx": page_idx}
         sidecar["edited_text"] = body.text
         _ = sidecar.pop(REPLACED_EDIT_KEY, None)
-        _ = sidecar.pop(UNVERIFIED_EDIT_KEY, None)
+        if body.confirm and body.scan_sha256 is not None:
+            _ = sidecar.pop(UNVERIFIED_EDIT_KEY, None)
         # Only the browser knows which scan it showed. Without its word, keep
         # the record that is there.
         if body.scan_sha256 is not None:

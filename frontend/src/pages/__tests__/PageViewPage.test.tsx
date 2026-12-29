@@ -768,99 +768,151 @@ describe("PageViewPage", () => {
     });
   });
 
-  /** A server whose folder holds another scan once the first save is stored. */
-  function stubReplacedScan() {
-    const loaded = "a".repeat(64);
-    const replaced = "b".repeat(64);
-    const saved: unknown[] = [];
-    let release: () => void = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let holding = false;
+  const check =
+    "This edit may belong to an earlier scan. Check it against the picture.";
+  const button = "This text matches the scan";
+  const loaded = "a".repeat(64);
+  const replaced = "b".repeat(64);
+
+  /** A server that records scans and flags edits as the real one does. */
+  function stubReplacedScan({ fromEarlierVersion = false } = {}) {
+    const server = {
+      onDisk: replaced,
+      recorded: null as string | null,
+      unchecked: fromEarlierVersion,
+      text: "old text",
+      saved: [] as unknown[],
+      fail: false,
+      hold: null as Promise<void> | null,
+    };
+    if (fromEarlierVersion) server.onDisk = loaded;
     (globalThis as any).fetch = vi
       .fn()
       .mockImplementation(async (url: string, opts?: RequestInit) => {
         if (url.endsWith("/text")) {
-          saved.push(JSON.parse(String(opts?.body)));
+          const body = JSON.parse(String(opts?.body)) as {
+            text: string;
+            scan_sha256?: string;
+            confirm?: boolean;
+          };
+          server.saved.push(body);
+          server.text = body.text;
+          server.recorded = body.scan_sha256 ?? server.recorded;
+          if (body.confirm) server.unchecked = false;
           return Response.json({ status: "saved" });
         }
         if (url.endsWith("/words")) return Response.json({ words: [] });
         if (url.includes("/api/jobs/")) {
           return Response.json(makeJobStatus(3));
         }
-        const last = saved.at(-1) as
-          { text: string; scan_sha256: string } | undefined;
-        if (last === undefined) {
-          return Response.json({
-            ...makePageData(0, "old text"),
-            scan_sha256: loaded,
-          });
-        }
-        if (holding) await held;
+        const first = server.saved.length === 0;
+        if (!first) await server.hold;
+        if (!first && server.fail) return Response.json({}, { status: 500 });
         return Response.json({
-          ...makePageData(0, last.text),
-          scan_sha256: replaced,
-          unverified_edit: last.scan_sha256 !== replaced,
+          ...makePageData(0, server.text),
+          // The first load happened before the scan was replaced.
+          scan_sha256: first ? loaded : server.onDisk,
+          unverified_edit:
+            server.unchecked ||
+            (server.recorded !== null && server.recorded !== server.onDisk),
         });
       });
-    return {
-      loaded,
-      replaced,
-      saved,
-      hold: () => {
-        holding = true;
-      },
-      release: () => release(),
-    };
+    return server;
   }
 
-  const check =
-    "This edit may belong to an earlier scan. Check it against the picture.";
+  async function openPage() {
+    renderWithRoute("proj-abc", 0);
+    const text = screen.getByRole("textbox", { name: "OCR text" });
+    await waitFor(() => expect(text).toHaveValue("old text"));
+    return text;
+  }
 
   function shownImage(): Element {
     const canvas = screen.getByTestId("page-image-canvas");
     return canvas.querySelector("[data-canvas-src]") ?? canvas;
   }
 
-  it("asks to check a save against a replaced scan until saved again", async () => {
+  async function pressSave(server: { saved: unknown[] }) {
+    const before = server.saved.length;
+    await act(async () => {
+      shortcutBindings.current.find((b) => b.keys === "mod+s")?.handler();
+    });
+    await waitFor(() => expect(server.saved).toHaveLength(before + 1));
+  }
+
+  it("confirms a save against a replaced scan only with the button", async () => {
     const user = userEvent.setup();
-    const { loaded, replaced, saved } = stubReplacedScan();
-    renderWithRoute("proj-abc", 0);
-    const text = screen.getByRole("textbox", { name: "OCR text" });
-    await waitFor(() => expect(text).toHaveValue("old text"));
-    expect(shownImage()).toHaveAttribute(
-      "data-canvas-src",
-      `/api/pages/proj-abc/0/image?scan=${loaded}`,
-    );
-
+    const server = stubReplacedScan();
+    const text = await openPage();
     await user.type(text, "!");
-    await user.click(screen.getByRole("button", { name: "Save edits" }));
-
+    await pressSave(server);
     expect(await screen.findByText(check)).toBeInTheDocument();
-    expect(shownImage()).toHaveAttribute(
-      "data-canvas-src",
-      `/api/pages/proj-abc/0/image?scan=${replaced}`,
+    await waitFor(() =>
+      expect(shownImage()).toHaveAttribute(
+        "data-canvas-src",
+        `/api/pages/proj-abc/0/image?scan=${replaced}`,
+      ),
     );
-    await user.click(screen.getByRole("button", { name: "Save edits" }));
+    const confirm = screen.getByRole("button", { name: button });
+    expect(confirm).not.toHaveFocus();
+    expect(confirm).toHaveAccessibleDescription(check);
+
+    await pressSave(server);
+    expect(screen.getByText(check)).toBeInTheDocument();
+    await waitFor(() => expect(confirm).toBeEnabled());
+    confirm.focus();
+    await user.keyboard("{Enter}");
+
     await waitFor(() =>
       expect(screen.queryByText(check)).not.toBeInTheDocument(),
     );
-    expect(saved).toEqual([
+    expect(server.saved).toEqual([
       { text: "old text!", scan_sha256: loaded },
-      { text: "old text!", scan_sha256: replaced },
+      { text: "old text!" },
+      { text: "old text!", scan_sha256: replaced, confirm: true },
+    ]);
+  });
+
+  it("brings the notice back when the scan changed before the button", async () => {
+    const user = userEvent.setup();
+    const server = stubReplacedScan();
+    await openPage();
+    await pressSave(server);
+    const confirm = await screen.findByRole("button", { name: button });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    server.onDisk = "c".repeat(64);
+
+    await user.click(confirm);
+
+    await waitFor(() => expect(server.saved).toHaveLength(2));
+    expect(server.saved[1]).toMatchObject({ scan_sha256: replaced });
+    expect(await screen.findByText(check)).toBeInTheDocument();
+  });
+
+  it("confirms nothing with a save after a failed fetch", async () => {
+    const server = stubReplacedScan();
+    await openPage();
+    server.fail = true;
+    await pressSave(server);
+    await pressSave(server);
+    await pressSave(server);
+
+    expect(server.saved.slice(1)).toEqual([
+      { text: "old text" },
+      { text: "old text" },
     ]);
   });
 
   it("keeps text typed while the page is fetched after a save", async () => {
     const user = userEvent.setup();
-    const { loaded, saved, hold, release } = stubReplacedScan();
-    renderWithRoute("proj-abc", 0);
-    const text = screen.getByRole("textbox", { name: "OCR text" });
-    await waitFor(() => expect(text).toHaveValue("old text"));
-    hold();
+    const server = stubReplacedScan();
+    const text = await openPage();
+    let release: () => void = () => {};
+    server.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     await user.type(text, "!");
-    await user.click(screen.getByRole("button", { name: "Save edits" }));
+    await pressSave(server);
     await waitFor(() => expect(mockToastSuccess).toHaveBeenCalled());
 
     await user.type(text, "?");
@@ -868,9 +920,35 @@ describe("PageViewPage", () => {
 
     expect(await screen.findByText(check)).toBeInTheDocument();
     expect(text).toHaveValue("old text!?");
-    await user.click(screen.getByRole("button", { name: "Save edits" }));
-    await waitFor(() => expect(saved).toHaveLength(2));
-    expect(saved[1]).toEqual({ text: "old text!?", scan_sha256: loaded });
+    await pressSave(server);
+    // Typed against the scan that is no longer there.
+    expect(server.saved[1]).toEqual({
+      text: "old text!?",
+      scan_sha256: loaded,
+    });
+  });
+
+  it("clears the line of an earlier-version edit only with the button", async () => {
+    const user = userEvent.setup();
+    const server = stubReplacedScan({ fromEarlierVersion: true });
+    await openPage();
+    expect(await screen.findByText(check)).toBeInTheDocument();
+
+    await pressSave(server);
+    await pressSave(server);
+    expect(screen.getByText(check)).toBeInTheDocument();
+    const confirm = screen.getByRole("button", { name: button });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    await user.click(confirm);
+
+    await waitFor(() =>
+      expect(screen.queryByText(check)).not.toBeInTheDocument(),
+    );
+    expect(server.saved).toEqual([
+      { text: "old text" },
+      { text: "old text" },
+      { text: "old text", scan_sha256: loaded, confirm: true },
+    ]);
   });
 
   it("shows a failed page result as an OCR error and keeps the draft", async () => {
@@ -1591,42 +1669,5 @@ describe("PageViewPage replaced scan notice", () => {
     expect(
       screen.queryByText(/This scan was replaced/),
     ).not.toBeInTheDocument();
-  });
-});
-
-describe("PageViewPage unverified edit line", () => {
-  const line =
-    "This edit may belong to an earlier scan. Check it against the picture.";
-
-  it("goes away when the unchanged text is saved", async () => {
-    const saved: string[] = [];
-    let unverified = true;
-    globalThis.fetch = (async (url: string, opts?: RequestInit) => {
-      if (url.endsWith("/words")) {
-        return { ok: true, json: async () => ({ words: [] }) };
-      }
-      if (opts?.method === "PUT") {
-        saved.push(String(opts.body));
-        unverified = false;
-        return { ok: true, json: async () => ({ status: "saved" }) };
-      }
-      return {
-        ok: true,
-        json: async () => ({
-          ...makePageData(),
-          unverified_edit: unverified,
-          page_count: 1,
-        }),
-      };
-    }) as unknown as typeof fetch;
-    renderWithRoute("job-1", 0);
-
-    expect(await screen.findByText(line)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Save edits" }));
-
-    await waitFor(() =>
-      expect(screen.queryByText(line)).not.toBeInTheDocument(),
-    );
-    expect(saved).toEqual([JSON.stringify({ text: "Sample OCR text" })]);
   });
 });

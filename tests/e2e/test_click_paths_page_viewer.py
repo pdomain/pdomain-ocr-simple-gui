@@ -828,40 +828,15 @@ def test_download_click_does_not_scroll_editor_sideways(
     expect(page.get_by_label("OCR text")).to_be_in_viewport()
 
 
-# B-PAGEVIEW-013: a page left open saves after its scan was replaced and read again
+# B-PAGEVIEW-020: a page left open saves after its scan was replaced
+
+_CONFIRM = "This text matches the scan"
+_CHECK = "This edit may belong to an earlier scan."
 
 
-def test_a_save_from_a_page_left_open_after_a_rerun_shows_the_notice(
-    page: Page, live_server_url: str, e2e_data_root: Path
-) -> None:
-    """Covers: B-PAGEVIEW-013: the old text is saved, and the page says to check it."""
-    scans = e2e_data_root / f"scans-{uuid.uuid4().hex[:12]}"
-    scans.mkdir()
-    scan = scans / "page-001.png"
-    with Image.new("RGB", (80, 40), "white") as image:
+def _replace_scan(scan: Path, colour: str) -> None:
+    with Image.new("RGB", (80, 40), colour) as image:
         image.save(scan)
-    payload = {"name": "Left open", "source_path": str(scans), "engine": "doctr"}
-    created = httpx.post(f"{live_server_url}/api/jobs", json=payload, timeout=10.0)
-    job_id = created.raise_for_status().json()["project_id"]
-    _wait_for_success(live_server_url, job_id)
-    page.goto(f"{live_server_url}/jobs/{job_id}/pages/0")
-    textarea = page.get_by_label("OCR text")
-    expect(textarea).not_to_have_value("", timeout=15_000)
-
-    with Image.new("RGB", (80, 40), "black") as image:
-        image.save(scan)
-    _ = httpx.post(f"{live_server_url}/api/jobs/{job_id}/rerun", timeout=10.0).raise_for_status()
-    _wait_for_success(live_server_url, job_id)
-    textarea.fill("OLD TEXT")
-    page.get_by_role("button", name="Save edits").click()
-
-    notice = page.get_by_text("This edit may belong to an earlier scan.")
-    expect(notice).to_be_visible(timeout=10_000)
-    expect(textarea).to_have_value("OLD TEXT")
-    page.reload()
-    expect(notice).to_be_visible(timeout=15_000)
-    page.get_by_role("button", name="Save edits").click()
-    expect(notice).to_be_hidden(timeout=10_000)
 
 
 def _wait_for_success(base_url: str, job_id: str) -> None:
@@ -869,3 +844,94 @@ def _wait_for_success(base_url: str, job_id: str) -> None:
     while httpx.get(f"{base_url}/api/jobs/{job_id}", timeout=5.0).json()["state"] != "succeeded":
         assert time.monotonic() < deadline, "the job did not succeed"
         time.sleep(0.1)
+
+
+def _rerun_job(base_url: str, job_id: str) -> None:
+    _ = httpx.post(f"{base_url}/api/jobs/{job_id}/rerun", timeout=10.0).raise_for_status()
+    _wait_for_success(base_url, job_id)
+
+
+def _open_job_page(page: Page, base_url: str, data_root: Path) -> tuple[str, Path]:
+    """Run a one-page job and open its page; return the job and its scan."""
+    scans = data_root / f"scans-{uuid.uuid4().hex[:12]}"
+    scans.mkdir()
+    scan = scans / "page-001.png"
+    _replace_scan(scan, "white")
+    payload = {"name": "Left open", "source_path": str(scans), "engine": "doctr"}
+    created = httpx.post(f"{base_url}/api/jobs", json=payload, timeout=10.0)
+    job_id = created.raise_for_status().json()["project_id"]
+    _wait_for_success(base_url, job_id)
+    page.goto(f"{base_url}/jobs/{job_id}/pages/0")
+    expect(page.get_by_label("OCR text")).not_to_have_value("", timeout=15_000)
+    return job_id, scan
+
+
+@pytest.mark.parametrize("rerun_first", [False, True])
+@pytest.mark.parametrize("gap_ms", [100, 400, None], ids=["100ms", "400ms", "held"])
+def test_repeated_ctrl_s_does_not_confirm_an_edit(
+    page: Page,
+    live_server_url: str,
+    e2e_data_root: Path,
+    *,
+    rerun_first: bool,
+    gap_ms: int | None,
+) -> None:
+    """Covers: B-PAGEVIEW-020: only the button confirms, and a rerun sets the edit aside."""
+    job_id, scan = _open_job_page(page, live_server_url, e2e_data_root)
+    _replace_scan(scan, "black")
+    if rerun_first:
+        _rerun_job(live_server_url, job_id)
+    textarea = page.get_by_label("OCR text")
+    textarea.fill("OLD TEXT")
+
+    page.keyboard.press("Control+s")
+    if gap_ms is None:
+        page.keyboard.down("Control")
+        for _ in range(20):  # each further keydown is a key repeat
+            page.keyboard.down("s")
+            page.wait_for_timeout(50)
+        page.keyboard.up("s")
+        page.keyboard.up("Control")
+    else:
+        page.wait_for_timeout(gap_ms)
+        page.keyboard.press("Control+s")
+    page.wait_for_load_state("networkidle")
+
+    expect(page.get_by_text(_CHECK)).to_be_visible(timeout=10_000)
+    page_url = f"{live_server_url}/api/pages/{job_id}/0"
+    assert httpx.get(page_url, timeout=5.0).json()["unverified_edit"] is True
+    _rerun_job(live_server_url, job_id)
+    after = httpx.get(page_url, timeout=5.0).json()
+    assert after["replaced_edit"] == "page-001.png.old-scan-edit.txt"
+    assert after["text"] != "OLD TEXT"
+
+
+def test_only_the_button_confirms_an_edit(page: Page, live_server_url: str, e2e_data_root: Path) -> None:
+    """Covers: B-PAGEVIEW-020: the button works by keyboard and follows a further scan change."""
+    job_id, scan = _open_job_page(page, live_server_url, e2e_data_root)
+    _replace_scan(scan, "black")
+    _rerun_job(live_server_url, job_id)
+    textarea = page.get_by_label("OCR text")
+    textarea.fill("OLD TEXT")
+    page.get_by_role("button", name="Save edits").click()
+    button = page.get_by_role("button", name=_CONFIRM)
+    expect(button).to_be_visible(timeout=10_000)
+    page.wait_for_load_state("networkidle")
+    expect(button).not_to_be_focused()
+    textarea.press("End")
+    textarea.press("Enter")
+    expect(button).to_be_visible()
+    page.reload()
+    expect(button).to_be_visible(timeout=15_000)
+    expect(textarea).to_have_value("OLD TEXT")
+
+    _replace_scan(scan, "red")  # again, while the notice is showing
+    button.press("Enter")
+    page.wait_for_load_state("networkidle")
+    expect(button).to_be_visible(timeout=10_000)
+    button.press("Space")
+
+    expect(button).to_be_hidden(timeout=10_000)
+    page.reload()
+    expect(textarea).to_have_value("OLD TEXT", timeout=15_000)
+    expect(button).to_be_hidden()

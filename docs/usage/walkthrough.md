@@ -330,7 +330,8 @@ that page. The ZIP downloads do not include the old edit.
 An edit made in version 0.5.7 or earlier has no record of its scan. After a
 rerun, its page says that the edit may belong to an earlier scan. The page says
 the same after you save from a page that still showed an earlier scan. Click
-**Save edits** to confirm it, with or without changes.
+**This text matches the scan** to confirm it. **Save edits** keeps your
+changes but does not confirm them.
 
 While a job runs, its job data folder holds a file named `run.lock`. Do not
 delete it by hand. The app uses it to stop a second copy from changing or

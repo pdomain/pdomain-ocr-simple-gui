@@ -59,6 +59,16 @@ async def _save_from_the_page(client: AsyncClient, job_id: str, index: int, text
     await _save(client, job_id, index, text=text, scan=await _shown_scan(client, job_id, index))
 
 
+async def _confirm(client: AsyncClient, job_id: str, *, text: str, scan: str | None) -> None:
+    """Press the button that says the text matches the scan."""
+    body = {"text": text, "confirm": True} | ({} if scan is None else {"scan_sha256": scan})
+    assert (await client.put(f"/api/pages/{job_id}/0/text", json=body)).status_code == 200
+
+
+async def _unverified(client: AsyncClient, job_id: str) -> bool:
+    return (await client.get(f"/api/pages/{job_id}/0")).json()["unverified_edit"]
+
+
 async def _run_three_pages(client: AsyncClient, source: str, output: Path) -> str:
     for index in (1, 2):
         Path(source, f"page{index}.png").touch()
@@ -400,7 +410,13 @@ async def test_an_edit_from_an_earlier_version_asks_to_be_checked_until_saved(
         assert (page["text"], page["unverified_edit"]) == ("OLD EDIT", True)
 
     _ = await client.put(f"{page_url}/text", json={"text": "OLD EDIT"})
-    assert (await client.get(page_url)).json()["unverified_edit"] is False
+    assert await _unverified(client, job_id) is True  # a save does not confirm
+    await _save_from_the_page(client, job_id, 0, "OLD EDIT")
+    assert await _unverified(client, job_id) is True
+    await _confirm(client, job_id, text="OLD EDIT", scan=None)
+    assert await _unverified(client, job_id) is True  # nothing was shown
+    await _confirm(client, job_id, text="OLD EDIT", scan=await _shown_scan(client, job_id, 0))
+    assert await _unverified(client, job_id) is False
     assert (await client.post(f"/api/jobs/{job_id}/rerun")).status_code == 202
     assert (await client.get(page_url)).json()["unverified_edit"] is False
 
@@ -738,7 +754,7 @@ async def test_deleting_the_job_during_a_save_answers_404(
 
 
 @pytest.mark.parametrize("whole_job", [True, False])
-async def test_a_save_after_the_rerun_finished_says_to_check_it_until_saved_again(
+async def test_a_save_after_the_rerun_finished_says_to_check_it_until_confirmed(
     client_with_source: tuple[AsyncClient, str],
     tmp_path: Path,
     read_pages: list[str],
@@ -763,9 +779,16 @@ async def test_a_save_after_the_rerun_finished_says_to_check_it_until_saved_agai
     mirrored = json.loads((tmp_path / "out" / "page0.json").read_text(encoding="utf-8"))
     assert mirrored["text"] == new_text  # the new OCR text is still there
 
-    await _save_from_the_page(client, job_id, 0, "OLD TEXT")
+    await _save(client, job_id, 0, text="OLD TEXT", scan=None)
+    assert await _unverified(client, job_id) is True
+    notice_scan = await _shown_scan(client, job_id, 0)
+    _ = Path(source, "page0.png").write_bytes(b"replaced once more")
+    await _confirm(client, job_id, text="OLD TEXT", scan=notice_scan)
+    assert await _unverified(client, job_id) is True  # the notice comes back
 
-    assert (await client.get(page_url)).json()["unverified_edit"] is False
+    await _confirm(client, job_id, text="OLD TEXT", scan=await _shown_scan(client, job_id, 0))
+
+    assert await _unverified(client, job_id) is False
 
 
 async def test_a_page_loaded_after_its_scan_was_replaced_says_to_check_the_edit(

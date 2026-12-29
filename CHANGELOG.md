@@ -84,7 +84,7 @@ All notable changes to `pdomain-ocr-simple-gui` are documented here.
   the page says so until you save a new edit.
 - A page asks you to check an edit that may belong to an earlier scan: one from
   an earlier version after a rerun, or one saved while the page still showed the
-  earlier scan. Saving again confirms it.
+  earlier scan. Only **This text matches the scan** confirms it.
 - Save page text as UTF-8. On Windows, a page with letters such as `ſ` or Greek
   failed to save. Text saved by earlier versions still opens.
 - Run a job again even when a saved page file is damaged. The app keeps a copy

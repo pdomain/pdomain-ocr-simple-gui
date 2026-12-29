@@ -32,6 +32,8 @@ interface PageEditor {
   readonly scanSha256: string | null;
   readonly setText: (value: string) => void;
   readonly save: () => void;
+  /** Save, and state that the text matches the scan shown. */
+  readonly confirm: () => void;
   readonly rerun: (engine: EngineId) => void;
 }
 
@@ -68,9 +70,17 @@ export function usePageEditor(projectId: string, pageIdx: number): PageEditor {
 
   const saveMutation = useMutation({
     mutationKey: saveKey,
-    mutationFn: ({ text, scan }: { text: string; scan: string | null }) =>
-      savePageText(projectId, pageIdx, text, scan),
-    onSuccess: async (_, { text, scan }) => {
+    mutationFn: (saved: {
+      text: string;
+      shown: string | null;
+      sent: string | null;
+      confirm: boolean;
+    }) =>
+      savePageText(projectId, pageIdx, saved.text, {
+        scan: saved.sent,
+        confirm: saved.confirm,
+      }),
+    onSuccess: async (_, { text, shown, confirm }) => {
       await client.cancelQueries({ queryKey: pageKey, exact: true });
       client.setQueryData(pageOptions.queryKey, (previous) =>
         previous === undefined
@@ -78,9 +88,9 @@ export function usePageEditor(projectId: string, pageIdx: number): PageEditor {
           : {
               ...previous,
               text,
-              scanSha256: scan,
+              scanSha256: shown,
               replacedEdit: null,
-              unverifiedEdit: false,
+              unverifiedEdit: confirm ? false : previous.unverifiedEdit,
             },
       );
       // The server may have something to say about what was just saved. Not
@@ -111,6 +121,41 @@ export function usePageEditor(projectId: string, pageIdx: number): PageEditor {
   const canWrite =
     page.data !== undefined && fetchError === null && !saving && !rerunning;
 
+  /** The hash to send with a save that does not confirm anything. */
+  function unconfirmedScan(): string | null {
+    // Read now, not at the last render: a key can repeat faster than that.
+    const state = client.getQueryState(pageKey);
+    const latest = client.getQueryData(pageOptions.queryKey);
+    const held =
+      latest?.unverifiedEdit === true ||
+      state?.fetchStatus !== "idle" ||
+      state.status === "error";
+    if (!held) return scanSha256;
+    // While the person still has to check the edit, or the page is not known
+    // to be current, send at most an older scan that the text was typed
+    // against. Without a value, the server keeps its record.
+    return draft && draft.scan !== latest?.scanSha256 ? draft.scan : null;
+  }
+
+  function write(confirm: boolean): void {
+    if (!canWrite) return;
+    saveMutation.mutate(
+      {
+        text,
+        shown: scanSha256,
+        sent: confirm ? scanSha256 : unconfirmedScan(),
+        confirm,
+      },
+      {
+        onSuccess: () => {
+          setDraft((current) => (current === draft ? null : current));
+          toast.success("Saved");
+        },
+        onError: () => toast.error("Save failed"),
+      },
+    );
+  }
+
   return {
     pageData: page.data ?? null,
     jobStatus: job.data ?? null,
@@ -127,19 +172,8 @@ export function usePageEditor(projectId: string, pageIdx: number): PageEditor {
         text: value,
         scan: current ? current.scan : scanSha256,
       })),
-    save: () => {
-      if (!canWrite) return;
-      saveMutation.mutate(
-        { text, scan: scanSha256 },
-        {
-          onSuccess: () => {
-            setDraft((current) => (current === draft ? null : current));
-            toast.success("Saved");
-          },
-          onError: () => toast.error("Save failed"),
-        },
-      );
-    },
+    save: () => write(false),
+    confirm: () => write(true),
     rerun: (engine) => {
       if (!canWrite) return;
       rerunMutation.mutate(engine, {

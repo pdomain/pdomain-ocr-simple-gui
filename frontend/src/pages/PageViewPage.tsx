@@ -46,6 +46,7 @@ function PageEditor({ id, pageIdx }: { id: string; pageIdx: number }) {
     scanSha256,
     setText,
     save,
+    confirm,
     rerun,
   } = usePageEditor(id, pageIdx);
 
@@ -122,9 +123,23 @@ function PageEditor({ id, pageIdx }: { id: string; pageIdx: number }) {
         </p>
       ) : null}
       {pageData?.unverifiedEdit ? (
-        <p role="status" className="page-view-page__notice">
-          This edit may belong to an earlier scan. Check it against the picture.
-        </p>
+        <div className="page-view-page__notice">
+          <p role="status" id="page-check-notice">
+            This edit may belong to an earlier scan. Check it against the
+            picture.
+          </p>
+          {scanSha256 !== null && (
+            <Button
+              variant="ghost"
+              type="button"
+              aria-describedby="page-check-notice"
+              disabled={!canWrite}
+              onClick={confirm}
+            >
+              This text matches the scan
+            </Button>
+          )}
+        </div>
       ) : null}
       <Textarea
         value={text}
