@@ -38,11 +38,19 @@ just release-minor
 just release-major
 ```
 
-The helper creates an annotated semantic-version tag, pushes `master` and the
-tag, then builds one wheel, one source distribution, and the Linux x86_64
-AppImage with its `.sha256` checksum, and publishes all four as GitHub Release
-artifacts. It does all of this locally: the workflows were removed on
-2026-09-13.
+The helper works in this order:
+
+1. It builds one wheel, one source distribution, and the Linux x86_64 AppImage
+   with its `.sha256` checksum.
+2. It checks that each file exists, is not empty, and has the new version.
+3. It creates an annotated tag, and pushes `master` and the tag together.
+4. It publishes the four files as a GitHub Release.
+
+It does all of this locally: the workflows were removed on 2026-09-13.
+
+In `dist/`, the helper replaces only the files for the version it builds.
+Older builds and proof files from Windows tests stay. `just clean` and
+`just build-appimage` still delete the whole `dist/` folder.
 
 Publishing to the index is a separate, manual step, with no dispatch and no
 scheduled fallback:
@@ -61,8 +69,9 @@ Before a release that affects Windows, also do the manual
 
 ## Rollback
 
-Do not rewrite a published tag. If preflight fails, the helper stops and
-creates no tag. If the build fails after the tag is pushed, fix the build and
-run the `gh release create` command the helper prints. If a published
+Do not rewrite a published tag. If preflight or the build fails, the helper
+stops before it tags or pushes. If the push fails, the helper removes the local
+tag. Fix the cause and run the same recipe again. If only the GitHub Release
+fails, run the `gh release create` command the helper prints. If a published
 artifact or the index publish is wrong, correct the defect and cut a new patch
 release.

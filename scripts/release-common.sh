@@ -8,6 +8,10 @@
 #   RELEASE_PREFLIGHT         command run before tagging, defaults to just ci-slow
 #   RELEASE_VERSION_SOURCE    tags or uv, defaults to tags
 #   RELEASE_VERSION_FILES     files committed for RELEASE_VERSION_SOURCE=uv
+#   RELEASE_BUILD             command that writes the artifacts to dist/, defaults
+#                             to just build; ":" for a repo that ships none
+#
+# The artifacts are built and checked before anything is tagged or pushed.
 
 set -eu
 
@@ -105,95 +109,40 @@ pd_release_main() {
         git commit -m "chore: release $VERSION"
     fi
 
+    pd_build_release_artifacts
+
     echo ""
     echo "Creating annotated tag $VERSION..."
     git tag -a "$VERSION" -m "Release $VERSION"
 
+    create_release="gh release create $VERSION$release_files --generate-notes --verify-tag"
+
     if [ "$SKIP_PUSH" = "1" ]; then
         echo "INFO: SKIP_PUSH=1; local commit/tag created but not pushed."
         echo "      To publish later:"
-        echo "        git push origin $RELEASE_BRANCH"
-        echo "        git push origin $VERSION"
+        echo "        git push --atomic origin $RELEASE_BRANCH $VERSION"
+        echo "        $create_release"
         return 0
     fi
 
     echo "Pushing $RELEASE_BRANCH and exact tag $VERSION to origin..."
-    git push origin "$RELEASE_BRANCH"
-    git push origin "$VERSION"
-
-    # Build the artifacts and create the GitHub Release locally. This step
-    # used to dispatch the release workflow; the workflows were removed on
-    # 2026-09-13 and this script is now the whole release path.
-    #
-    # The assets matter beyond the release page: the self-hosted indexes are
-    # generated from them, so a release with no assets publishes nothing
-    # installable. Override RELEASE_BUILD for a repo that does not build with
-    # `just build`, or set it to ":" for a repo that ships no artifacts.
-    RELEASE_BUILD=${RELEASE_BUILD:-just build}
-
-    if [ "$RELEASE_BUILD" != ":" ]; then
-        echo "Building release artifacts: $RELEASE_BUILD"
-        rm -rf dist
-        if ! sh -c "$RELEASE_BUILD"; then
-            echo "ERROR: Release build failed after tagging $VERSION." >&2
-            echo "       The tag is already pushed. Fix the build, then run:" >&2
-            echo "         gh release create $VERSION dist/* --generate-notes --verify-tag" >&2
-            exit 1
-        fi
+    if ! git push --atomic origin "$RELEASE_BRANCH" "refs/tags/$VERSION"; then
+        # A leftover local tag would make the next run skip this version.
+        git tag -d "$VERSION" >/dev/null
+        echo "ERROR: Push failed. The local tag $VERSION was removed; fix the cause and run the release again." >&2
+        exit 1
     fi
 
-    appimage_name="pdomain-ocr-simple-gui-installer-x86_64.AppImage"
-    if [ "$RELEASE_BUILD" != ":" ] && [ -x "./installer/build_appimage.sh" ]; then
-        appimage_wheel=""
-        for f in dist/*.whl; do
-            [ -f "$f" ] || continue
-            if [ -n "$appimage_wheel" ]; then
-                echo "ERROR: Expected one wheel in dist/ for AppImage build, found multiple." >&2
-                exit 1
-            fi
-            appimage_wheel="$f"
-        done
-        if [ -z "$appimage_wheel" ]; then
-            echo "ERROR: No wheel in dist/ for AppImage build after tagging $VERSION." >&2
-            exit 1
-        fi
-        echo "Building AppImage installer with bundled wheel: $appimage_wheel"
-        if ! ./installer/build_appimage.sh --out dist --wheel "$appimage_wheel"; then
-            echo "ERROR: AppImage build failed after tagging $VERSION." >&2
-            echo "       The tag is already pushed. Fix the build, then run:" >&2
-            echo "         ./installer/build_appimage.sh --out dist --wheel $appimage_wheel" >&2
-            echo "         (cd dist && sha256sum $appimage_name > $appimage_name.sha256)" >&2
-            echo "         gh release create $VERSION dist/*.whl dist/*.tar.gz dist/$appimage_name dist/$appimage_name.sha256 --generate-notes --verify-tag" >&2
-            exit 1
-        fi
-        if [ ! -f "dist/$appimage_name" ]; then
-            echo "ERROR: AppImage build did not produce dist/$appimage_name." >&2
-            exit 1
-        fi
-        if command -v sha256sum >/dev/null 2>&1; then
-            (cd dist && sha256sum "$appimage_name" > "${appimage_name}.sha256")
-        else
-            (cd dist && shasum -a 256 "$appimage_name" > "${appimage_name}.sha256")
-        fi
-    fi
-
-    release_files=""
-    for f in dist/*.whl dist/*.tar.gz dist/*.tgz; do
-        [ -f "$f" ] && release_files="$release_files $f"
-    done
-    if [ -f "dist/$appimage_name" ]; then
-        release_files="$release_files dist/$appimage_name"
-    fi
-    if [ -f "dist/${appimage_name}.sha256" ]; then
-        release_files="$release_files dist/${appimage_name}.sha256"
-    fi
-
+    # The self-hosted indexes are generated from the release assets, so a
+    # release with no assets publishes nothing installable.
     echo "Creating the GitHub Release for $VERSION..."
     # shellcheck disable=SC2086  # deliberate word splitting over the asset list
-    if [ -n "$release_files" ]; then
-        gh release create "$VERSION" $release_files --generate-notes --verify-tag
-    else
-        gh release create "$VERSION" --generate-notes --verify-tag
+    if ! gh release create "$VERSION" $release_files --generate-notes --verify-tag; then
+        echo "ERROR: $VERSION is pushed, but its GitHub Release was not created. To finish, run:" >&2
+        echo "         $create_release" >&2
+        exit 1
+    fi
+    if [ -z "$release_files" ]; then
         echo "No build artifacts to attach; released the tag alone."
     fi
 
@@ -211,6 +160,66 @@ pd_release_main() {
     echo "Released $VERSION."
     if [ -n "${RELEASE_REPO:-}" ]; then
         echo "Release page: https://github.com/$RELEASE_REPO/releases/tag/$VERSION"
+    fi
+}
+
+pd_build_failed() {
+    echo "ERROR: $1" >&2
+    echo "       Nothing was tagged or pushed. Fix the build and run the release again." >&2
+    exit 1
+}
+
+# Build $VERSION into dist/ and list the files to attach in release_files.
+# Only this version's files are replaced; dist/ can also hold older builds and
+# proof files from native installer tests.
+pd_build_release_artifacts() {
+    release_files=""
+    RELEASE_BUILD=${RELEASE_BUILD:-just build}
+    if [ "$RELEASE_BUILD" = ":" ]; then
+        return 0
+    fi
+
+    number=${VERSION#v}
+    appimage="dist/pdomain-ocr-simple-gui-installer-x86_64.AppImage"
+    rm -f dist/*-"$number"-*.whl dist/*-"$number".tar.gz dist/*-"$number".tgz \
+        "$appimage" "$appimage.sha256" dist/OCR-Simple-GUI-Installer.AppImage
+
+    # No tag exists yet, so hatch-vcs is told the version.
+    echo "Building release artifacts: $RELEASE_BUILD"
+    SETUPTOOLS_SCM_PRETEND_VERSION="$number" sh -c "$RELEASE_BUILD" \
+        || pd_build_failed "Release build failed for $VERSION."
+
+    wheel=""
+    for f in dist/*-"$number"-*.whl dist/*-"$number".tar.gz dist/*-"$number".tgz; do
+        [ -e "$f" ] || continue
+        [ -s "$f" ] || pd_build_failed "$f is empty."
+        case "$f" in
+        *.whl)
+            [ -z "$wheel" ] || pd_build_failed "Expected one $VERSION wheel in dist/, found more."
+            wheel=$f
+            ;;
+        esac
+        release_files="$release_files $f"
+    done
+    [ -n "$release_files" ] || pd_build_failed "The build wrote no $VERSION artifacts to dist/."
+
+    if [ -x "./installer/build_appimage.sh" ]; then
+        [ -n "$wheel" ] || pd_build_failed "No $VERSION wheel in dist/ for the AppImage build."
+        echo "Building AppImage installer with bundled wheel: $wheel"
+        ./installer/build_appimage.sh --out dist --wheel "$wheel" || pd_build_failed "AppImage build failed."
+        [ -s "$appimage" ] || pd_build_failed "The AppImage build did not produce $appimage."
+        if command -v sha256sum >/dev/null 2>&1; then
+            (cd dist && sha256sum "${appimage#dist/}" >"${appimage#dist/}.sha256")
+        else
+            (cd dist && shasum -a 256 "${appimage#dist/}" >"${appimage#dist/}.sha256")
+        fi
+        release_files="$release_files $appimage $appimage.sha256"
+    fi
+
+    # The tag must name the source the artifacts came from.
+    if [ "$FORCE" != "1" ] && [ -n "$(git status --porcelain)" ]; then
+        git status --short >&2
+        pd_build_failed "The build changed files in the working tree."
     fi
 }
 
