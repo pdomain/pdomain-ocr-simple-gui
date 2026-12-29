@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.home_isolation import isolated_environment, real_model_cache_environment
 from tests.smoke import test_e2e as smoke_e2e
 
 
@@ -52,6 +53,9 @@ def _server_env(root: Path) -> dict[str, str]:
         "PD_OCR_SIMPLE_GUI_UPLOAD_ROOT": str(root / "uploads"),
         "PD_SUITE_DATA_DIR": str(root / "suite_data"),
         "PDOMAIN_OCR_FAKE_DISPATCHER": "1",
+        # This environment starts empty: without these the server uses the real home.
+        **isolated_environment(root / "home"),
+        **real_model_cache_environment(),
     }
 
 

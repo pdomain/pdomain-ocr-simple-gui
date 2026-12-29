@@ -246,8 +246,10 @@ def write_txt(spec: ProjectSpec, idx: int, text: str) -> None:
 _SCAN_KEY = "source_image"
 # Sidecar key that names the file holding the edit of a replaced scan.
 REPLACED_EDIT_KEY = "replaced_edit"
-# Sidecar key: True asks the person to check an edit that has no record of its
-# scan. False records that they saved the page, so it is not asked.
+# Sidecar key with the scan that a saved edit was made on. It is not _SCAN_KEY:
+# saving text on an unread page must not make a resumed job take it as read.
+EDIT_SCAN_KEY = "edit_scan"
+# Sidecar key that asks the person to check an edit with no record of its scan.
 UNVERIFIED_EDIT_KEY = "unverified_edit"
 
 
@@ -258,6 +260,14 @@ def scan_stamp(info: os.stat_result, content: bytes) -> JSONObject:
         "mtime_ns": info.st_mtime_ns,
         "sha256": hashlib.sha256(content).hexdigest(),
     }
+
+
+def stamp_file(image: Path) -> JSONObject:
+    """Return the record of a scan file without holding it in memory."""
+    info = image.stat()
+    with image.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    return {"size": info.st_size, "mtime_ns": info.st_mtime_ns, "sha256": digest}
 
 
 def _same_size_and_time(recorded: JSONValue, size: JSONValue, mtime_ns: JSONValue) -> bool:
@@ -314,6 +324,18 @@ def _scan_replaced(sidecar_path: Path, sidecar: JSONObject, stamp: JSONObject) -
         return not _same_size_and_time(recorded, stamp["size"], stamp["mtime_ns"])
     changed = stamp["mtime_ns"]
     return isinstance(changed, int) and changed > sidecar_path.stat().st_mtime_ns
+
+
+def _edit_is_stale(sidecar_path: Path, saved: JSONObject, scan: JSONObject) -> bool:
+    """Return whether a saved edit belongs to another scan than *scan*.
+
+    An edit saved by v0.5.7 has no record of its scan, so the page's own record
+    decides, or the file times.
+    """
+    made_on = saved.get(EDIT_SCAN_KEY)
+    if isinstance(made_on, dict):
+        return made_on.get("sha256") != scan["sha256"]
+    return _scan_replaced(sidecar_path, saved, scan)
 
 
 def confirm_page_scan(spec: ProjectSpec, image: Path) -> bool:
@@ -416,14 +438,17 @@ def write_page_artifacts(
                 if key in saved:
                     sidecar = {**sidecar, key: saved[key]}
             if isinstance(edit := saved.get("edited_text"), str):
-                if scan is not None and _scan_replaced(sidecar_path, saved, scan):
+                made_on = saved.get(EDIT_SCAN_KEY)
+                if scan is not None and _edit_is_stale(sidecar_path, saved, scan):
                     sidecar = {**sidecar, REPLACED_EDIT_KEY: _set_edit_aside(spec, page_name, edit)}
                     _ = sidecar.pop(UNVERIFIED_EDIT_KEY, None)
                 else:
                     sidecar = {**sidecar, "edited_text": edit}
                     text = edit
-                    if scan is not None and _SCAN_KEY not in saved:
-                        _ = sidecar.setdefault(UNVERIFIED_EDIT_KEY, True)
+                    if made_on is not None:
+                        sidecar[EDIT_SCAN_KEY] = made_on
+                    elif scan is not None and _SCAN_KEY not in saved:
+                        sidecar[UNVERIFIED_EDIT_KEY] = True
     _keep_damaged_copy(pages_dir, *damaged)
     pages_dir.mkdir(parents=True, exist_ok=True)
     write_text_atomic(sidecar_path, json.dumps(sidecar, indent=2))

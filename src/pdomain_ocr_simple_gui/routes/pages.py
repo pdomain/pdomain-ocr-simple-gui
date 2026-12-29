@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
 from typing import TYPE_CHECKING, Literal, cast
@@ -15,18 +16,21 @@ from pdomain_ocr_simple_gui.jobs.viewer_images import prepare_viewer_image, reso
 from pdomain_ocr_simple_gui.models import PageResponse, PageResult, ProjectSpec
 from pdomain_ocr_simple_gui.routes.job_context import JobServiceDependency, job_http_errors
 from pdomain_ocr_simple_gui.storage import (
+    EDIT_SCAN_KEY,
     REPLACED_EDIT_KEY,
     UNVERIFIED_EDIT_KEY,
     read_page_sidecar,
     read_project,
     refresh_page_outputs,
+    stamp_file,
     validate_project_id,
     write_page_artifacts,
 )
 
 if TYPE_CHECKING:
-    from pdomain_ocr_simple_gui.jobs.pipeline import JsonObject
+    from pdomain_ocr_simple_gui.jobs.pipeline import JsonObject, JsonValue
     from pdomain_ocr_simple_gui.jobs.viewer_images import ViewerImageFormat
+    from pdomain_ocr_simple_gui.storage import JSONObject
 
 logger = logging.getLogger(__name__)
 
@@ -153,21 +157,33 @@ async def get_page_image(project_id: str, page_idx: int, request: Request) -> Fi
     return FileResponse(str(served), media_type=f"image/{fmt.lower()}")
 
 
+def _stamp_scan(spec: ProjectSpec, page_name: str) -> JSONObject | None:
+    """Record the scan of a page, or None when it cannot be read."""
+    try:
+        return stamp_file(resolve_page_image(spec.source_path, page_name))
+    except OSError:
+        logger.warning("No scan record for the edit of %s", page_name, exc_info=True)
+        return None
+
+
 @router.put(
     "/{project_id}/{page_idx}/text", response_model=dict[str, str], dependencies=[Depends(require_token)]
 )
 async def put_page_text(project_id: str, page_idx: int, body: SaveTextRequest) -> dict[str, str]:
     """Save edited text for the given page."""
-    spec, _ = _get_project_page(project_id, page_idx)
+    spec, page = _get_project_page(project_id, page_idx)
+    # Hash off the event loop, and before the page file is read: nothing may
+    # come between that read and the write.
+    scan = await asyncio.to_thread(_stamp_scan, spec, page.page_name)
     sidecar: JsonObject = _read_sidecar(spec, page_idx)
     if not sidecar:
         sidecar = {"page_idx": page_idx}
     sidecar["edited_text"] = body.text
     _ = sidecar.pop(REPLACED_EDIT_KEY, None)
     _ = sidecar.pop(UNVERIFIED_EDIT_KEY, None)
-    if "source_image" not in sidecar:
-        # The person has seen the scan: do not ask them to check this edit later.
-        sidecar[UNVERIFIED_EDIT_KEY] = False
+    _ = sidecar.pop(EDIT_SCAN_KEY, None)
+    if scan is not None:
+        sidecar[EDIT_SCAN_KEY] = cast("JsonValue", scan)
     _ = write_page_artifacts(spec, page_idx, sidecar, body.text)
     refresh_page_outputs(spec, page_idx)
     return {"status": "saved"}

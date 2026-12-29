@@ -98,6 +98,9 @@ def isolated_environment(home: Path) -> dict[str, str]:
         "USERPROFILE": str(home),
         "LOCALAPPDATA": str(home / "AppData" / "Local"),
         "APPDATA": str(home / "AppData" / "Roaming"),
+        # platformdirs asks Windows for these folders unless told otherwise.
+        "WIN_PD_OVERRIDE_LOCAL_APPDATA": str(home / "AppData" / "Local"),
+        "WIN_PD_OVERRIDE_APPDATA": str(home / "AppData" / "Roaming"),
         **_shared_tool_caches(),
     }
 
@@ -135,12 +138,17 @@ def _app_section(path: Path, parse: Callable[[str], object]) -> str | None:
 
 
 def app_files(data_homes: Sequence[Path], folders: Sequence[Path] = ()) -> dict[str, str]:
-    """Record the state of the files that this app writes."""
-    files: list[Path] = []
+    """Record the state of the files that this app writes.
+
+    A folder of the app's own is recorded too: its time changes when a file is
+    made and removed again. Folders that other programs use are not.
+    """
+    paths: list[Path] = []
     records: dict[str, str] = {}
     trees = list(folders)
     for data in data_homes:
-        files.extend(data.glob(f"applications/*{APP}*.desktop"))
+        paths.extend(data.glob(f"applications/*{APP}*.desktop"))
+        paths.extend(data.glob(f"icons/**/*{APP}*"))
         suite = data / "pdomain-suite"
         trees.extend((suite / "simple-gui", data / APP))
         for name, parse in (("installed.toml", tomllib.loads), ("ui-prefs.json", json.loads)):
@@ -148,9 +156,10 @@ def app_files(data_homes: Sequence[Path], folders: Sequence[Path] = ()) -> dict[
             if entry is not None:
                 records[f"{suite / name}#{APP}"] = entry
     for tree in trees:
-        files.extend(path for path in tree.rglob("*") if path.is_file())
-    for path in files:
-        info = path.stat()
+        if tree.is_dir():
+            paths.extend((tree, *tree.rglob("*")))
+    for path in paths:
+        info = path.lstat()
         records[str(path)] = f"{info.st_size} {info.st_mtime_ns}"
     return records
 
@@ -160,9 +169,35 @@ def changed_files(before: Mapping[str, str], after: Mapping[str, str]) -> list[s
     return sorted(name for name in before.keys() | after.keys() if before.get(name) != after.get(name))
 
 
+def home_files(home: Path, variables: Mapping[str, str]) -> dict[str, str]:
+    """Record the app's files in *home*, and where *variables* moved parts of it."""
+
+    def places(name: str, default: Path) -> list[Path]:
+        return sorted({default, Path(variables.get(name) or default)})
+
+    data_homes = places("XDG_DATA_HOME", home / ".local" / "share")
+    folders = [
+        base / APP
+        for name, default in (
+            ("XDG_CONFIG_HOME", home / ".config"),
+            ("XDG_STATE_HOME", home / ".local" / "state"),
+            ("XDG_CACHE_HOME", home / ".cache"),
+        )
+        for base in places(name, default)
+    ]
+    records = app_files(data_homes, folders)
+    # Shared folders: only this app's names.
+    for folder, pattern in (
+        *((path, f"*{APP}*") for path in places("XDG_BIN_HOME", home / ".local" / "bin")),
+        (home / "Desktop", f"*{APP}*"),
+        (home / "Desktop", "*OCR Simple GUI*"),
+    ):
+        for path in folder.glob(pattern):
+            info = path.lstat()
+            records[str(path)] = f"{info.st_size} {info.st_mtime_ns}"
+    return records
+
+
 def real_app_files() -> dict[str, str]:
     """Record the app's files in the real home."""
-    default = REAL_HOME / ".local" / "share"
-    data_homes = {default, Path(_REAL.get("XDG_DATA_HOME") or default)}
-    config = Path(_REAL.get("XDG_CONFIG_HOME") or REAL_HOME / ".config") / APP
-    return app_files(sorted(data_homes), [config])
+    return home_files(REAL_HOME, _REAL)

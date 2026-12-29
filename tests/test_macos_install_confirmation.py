@@ -104,6 +104,7 @@ def test_confirmation_reports_dependencies_before_installing(tmp_path: Path, uv_
         env={
             "PATH": str(bin_dir),
             "TMPDIR": str(tmp_path),
+            "HOME": str(tmp_path / "home"),
             "UV_INSTALL_DIR": str(bin_dir),
             "CAPTURED_DIALOG": str(dialog),
         },

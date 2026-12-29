@@ -206,7 +206,7 @@ async def test_rerun_reads_a_page_with_no_record_of_its_scan(
     _cancel_after(job_id, 1)
     sidecar = _sidecar(job_id, "page0.png")
     data = json.loads(sidecar.read_text(encoding="utf-8"))
-    del data["source_image"]
+    del data["source_image"], data["edit_scan"]
     _ = sidecar.write_text(json.dumps(data), encoding="utf-8")
     if replaced:
         later = sidecar.stat().st_mtime_ns + 1_000_000_000
@@ -363,6 +363,7 @@ def _forget_scan_record(job_id: str, page: str) -> None:
     sidecar = _sidecar(job_id, page)
     data = json.loads(sidecar.read_text(encoding="utf-8"))
     del data["source_image"]
+    _ = data.pop("edit_scan", None)
     _ = sidecar.write_text(json.dumps(data), encoding="utf-8")
 
 
@@ -464,3 +465,106 @@ async def test_combined_text_comes_from_the_page_files(
 
     combined = (get_project_dir(job_id) / "combined.txt").read_text(encoding="utf-8")
     assert combined.startswith("Ã©\n\nfrom the text file\n\n")
+
+
+def _replace_with_an_older_scan(scan: Path) -> None:
+    _ = scan.write_bytes(b"a different image")
+    os.utime(scan, ns=(1_000_000_000, 1_000_000_000))  # a copy that keeps an older time
+
+
+async def _assert_set_aside(client: AsyncClient, job_id: str, index: int) -> None:
+    page = (await client.get(f"/api/pages/{job_id}/{index}")).json()
+    assert page["replaced_edit"] == f"page{index}.old-scan-edit.txt"
+    assert page["unverified_edit"] is False
+    assert page["text"] != "MY EDIT"
+    kept = get_project_dir(job_id) / "pages" / f"page{index}.png.old-scan-edit.txt"
+    assert kept.read_text(encoding="utf-8") == "MY EDIT"
+
+
+async def test_a_save_on_an_old_page_is_tied_to_the_scan_it_was_made_on(
+    client_with_source: tuple[AsyncClient, str], tmp_path: Path, read_pages: list[str]
+) -> None:
+    client, source = client_with_source
+    job_id = await _run_three_pages(client, source, tmp_path / "out")
+    _forget_scan_record(job_id, "page0.png")  # as v0.5.7 left it
+    _ = await client.put(f"/api/pages/{job_id}/0/text", json={"text": "MY EDIT"})
+    _replace_with_an_older_scan(Path(source, "page0.png"))
+
+    assert (await client.post(f"/api/jobs/{job_id}/rerun")).status_code == 202
+
+    await _assert_set_aside(client, job_id, 0)
+
+
+@pytest.mark.parametrize("replaced", [False, True])
+async def test_a_save_on_an_unread_page_is_tied_to_its_scan(
+    client_with_source: tuple[AsyncClient, str], tmp_path: Path, read_pages: list[str], *, replaced: bool
+) -> None:
+    client, source = client_with_source
+    job_id = await _run_three_pages(client, source, tmp_path / "out")
+    _cancel_after(job_id, 1)
+    for suffix in ("json", "txt"):
+        (get_project_dir(job_id) / "pages" / f"page1.png.{suffix}").unlink()
+    _ = await client.put(f"/api/pages/{job_id}/1/text", json={"text": "MY EDIT"})
+    if replaced:
+        _replace_with_an_older_scan(Path(source, "page1.png"))
+    read_pages.clear()
+
+    assert (await client.post(f"/api/jobs/{job_id}/rerun")).status_code == 202
+
+    assert read_pages == ["1", "2"]  # the save does not make the page a read one
+    if replaced:
+        await _assert_set_aside(client, job_id, 1)
+    else:
+        page = (await client.get(f"/api/pages/{job_id}/1")).json()
+        assert (page["text"], page["replaced_edit"], page["unverified_edit"]) == ("MY EDIT", None, False)
+
+
+async def test_an_identical_copy_keeps_an_edit_saved_on_an_old_page(
+    client_with_source: tuple[AsyncClient, str], tmp_path: Path, read_pages: list[str]
+) -> None:
+    client, source = client_with_source
+    job_id = await _run_three_pages(client, source, tmp_path / "out")
+    _forget_scan_record(job_id, "page0.png")
+    _ = await client.put(f"/api/pages/{job_id}/0/text", json={"text": "MY EDIT"})
+    _touch_later(Path(source, "page0.png"))
+
+    assert (await client.post(f"/api/jobs/{job_id}/rerun")).status_code == 202
+
+    page = (await client.get(f"/api/pages/{job_id}/0")).json()
+    assert (page["text"], page["replaced_edit"], page["unverified_edit"]) == ("MY EDIT", None, False)
+
+
+async def test_a_save_while_the_page_is_being_read_is_kept(
+    client_with_source: tuple[AsyncClient, str],
+    tmp_path: Path,
+    use_fake_dispatcher: FakeStageDispatcher,
+) -> None:
+    client, source = client_with_source
+    job_id = await _run_three_pages(client, source, tmp_path / "out")
+    run_ocr_batch = use_fake_dispatcher.run_ocr_batch
+
+    async def save_during_read(request: OcrBatchRequest) -> list[dict[str, object]]:
+        saved = await client.put(f"/api/pages/{job_id}/0/text", json={"text": "MY EDIT"})
+        assert saved.status_code == 200
+        return await run_ocr_batch(request)
+
+    with patch.object(use_fake_dispatcher, "run_ocr_batch", save_during_read):
+        assert (await client.post(f"/api/jobs/{job_id}/rerun")).status_code == 202
+
+    page = (await client.get(f"/api/pages/{job_id}/0")).json()
+    assert (page["text"], page["replaced_edit"], page["unverified_edit"]) == ("MY EDIT", None, False)
+
+
+async def test_a_save_without_a_scan_records_none(
+    client_with_source: tuple[AsyncClient, str], tmp_path: Path, read_pages: list[str]
+) -> None:
+    client, source = client_with_source
+    job_id = await _run_three_pages(client, source, tmp_path / "out")
+    _ = await client.put(f"/api/pages/{job_id}/0/text", json={"text": "with the scan"})
+    assert "edit_scan" in json.loads(_sidecar(job_id, "page0.png").read_text(encoding="utf-8"))
+    Path(source, "page0.png").unlink()
+
+    saved = await client.put(f"/api/pages/{job_id}/0/text", json={"text": "without it"})
+
+    assert saved.status_code == 200
+    assert "edit_scan" not in json.loads(_sidecar(job_id, "page0.png").read_text(encoding="utf-8"))
