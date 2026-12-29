@@ -753,3 +753,14 @@ form > [class*="Field"] {
   font-size: 12px;
   color: var(--ink-2);
 }
+
+/* ------------------------------------------------------------------ */
+/* Workaround for pdomain-ui                                            */
+/* ------------------------------------------------------------------ */
+
+/* pdomain-ui's theme/primitives.css rule ".pip--running::after" rotates a
+ * wide pill-shaped border, which draws a stray curved line across the chip.
+ * Remove this override once pdomain-ui drops that rule. */
+.pip--running::after {
+  content: none;
+}

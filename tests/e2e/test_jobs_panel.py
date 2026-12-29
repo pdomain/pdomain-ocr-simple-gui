@@ -274,3 +274,20 @@ def test_directly_seeded_job_appears_in_listing(
     assert jobs_resp.status_code == 200
     all_ids = [j.get("project_id") for j in jobs_resp.json()]
     assert test_id in all_ids, f"Directly-seeded {test_id!r} missing from GET /api/jobs: {all_ids}"
+
+
+def test_running_chip_has_no_stray_outline(page: Page, live_server_url: str, seeded_job_id: str) -> None:
+    """app.css switches off the pdomain-ui rule that spins an outline over the chip."""
+    page.goto(f"{live_server_url}/jobs/{seeded_job_id}")
+    expect(page.get_by_test_id("results-page")).to_be_visible()
+
+    content = page.evaluate(
+        """() => {
+            const chip = document.createElement("span");
+            chip.className = "pip pip--running";
+            document.body.append(chip);
+            return getComputedStyle(chip, "::after").content;
+        }"""
+    )
+
+    assert content == "none"
