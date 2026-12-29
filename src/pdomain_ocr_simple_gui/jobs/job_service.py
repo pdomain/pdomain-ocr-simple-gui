@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, final
 
 from pdomain_ocr_simple_gui import storage
 from pdomain_ocr_simple_gui.jobs import job_status
-from pdomain_ocr_simple_gui.jobs.job_ownership import claim_abandoned_job, claim_job
+from pdomain_ocr_simple_gui.jobs.job_ownership import claim_abandoned_job, claim_job, release_job
 from pdomain_ocr_simple_gui.jobs.layout_pass import LayoutSession
 from pdomain_ocr_simple_gui.jobs.pipeline import (
     NO_IMAGES_ERROR,
@@ -65,6 +65,18 @@ def batch_capacity() -> int:
         return 3
 
 
+_OTHER_COPY_RUNS = "Another copy of the app is running this job"
+
+
+def _refuse_unfinished(status: ProjectStatus) -> None:
+    if status.state in job_status.UNFINISHED_STATES:
+        raise JobConflictError(
+            _OTHER_COPY_RUNS
+            if status.run_lock
+            else "Version 0.5.7 or earlier started this job and may still be running it"
+        )
+
+
 async def _ignore_progress(_status: ProjectStatus) -> None:
     pass
 
@@ -107,13 +119,23 @@ class JobService:
         """Lock a reserved project against other copies of the app."""
         lock = claim_job(project_id)
         if lock is None:
-            raise JobConflictError("Another copy of the app is running this job")
+            raise JobConflictError(_OTHER_COPY_RUNS)
         self._active[project_id].lock = lock
+
+    def _claim_finished(self, project_id: str) -> tuple[ProjectSpec, ProjectStatus]:
+        """Lock a reserved project, then read it again: another copy may have changed it."""
+        self._claim(project_id)
+        try:
+            spec, status = storage.read_project(project_id)
+        except FileNotFoundError as exc:
+            raise JobNotFoundError("Project not found") from exc
+        _refuse_unfinished(status)
+        return spec, status
 
     def _release(self, project_id: str) -> None:
         run = self._active.pop(project_id)
         if run.lock is not None:
-            run.lock.release()
+            release_job(run.lock)
 
     def _view(self, spec: ProjectSpec, status: ProjectStatus) -> tuple[ProjectSpec, ProjectStatus]:
         """Fail a job whose owner is gone, and add what this copy can do with it."""
@@ -127,19 +149,22 @@ class JobService:
                     "cancel_requested": run.stop is not None and run.stop.is_set(),
                 }
             )
+        if not status.run_lock:
+            # A version without locks wrote this status and can still be running the job.
+            return spec, status
         lock = claim_abandoned_job(spec.project_id)
         if lock is None:
             return spec, status
         try:
             # The owner can have finished between the read and the claim.
             spec, status = storage.read_project(spec.project_id)
-            if status.state in job_status.UNFINISHED_STATES:
+            if status.state in job_status.UNFINISHED_STATES and status.run_lock:
                 logger.warning("Job %s was left unfinished by an app that stopped", spec.project_id)
                 status = job_status.fail_abandoned(spec, status)
         except (OSError, ValueError):
             logger.exception("Could not settle unfinished job %s", spec.project_id)
         finally:
-            lock.release()
+            release_job(lock)
         return spec, status
 
     def get(self, project_id: str) -> tuple[ProjectSpec, ProjectStatus]:
@@ -154,8 +179,7 @@ class JobService:
         """Refuse to delete a job that is still running, here or in another copy."""
         self._check_available(project_id)
         _, status = self.get(project_id)
-        if status.state in job_status.UNFINISHED_STATES:
-            raise JobConflictError("This job is still running. Cancel it before you delete it.")
+        _refuse_unfinished(status)
 
     def cancel_job(self, project_id: str) -> None:
         """Ask a full run to stop after the pages it is reading now."""
@@ -171,21 +195,23 @@ class JobService:
             run.stop.set()
         elif run is not None:
             raise JobConflictError("A single-page run cannot be cancelled")
-        elif status.state in job_status.UNFINISHED_STATES:
-            raise JobConflictError("Another copy of the app is running this job")
         else:
+            _refuse_unfinished(status)
             raise JobConflictError("This job is not running")
 
-    def _read_project(self, project_id: str) -> tuple[ProjectSpec, ProjectStatus]:
+    def _read_finished(self, project_id: str) -> tuple[ProjectSpec, ProjectStatus]:
+        """Read a job that a new run may change. Refuse others before any file is written."""
         try:
             storage.validate_project_id(project_id)
         except ValueError as exc:
             raise JobInputError(str(exc)) from exc
         self._check_available(project_id)
         try:
-            return self.get(project_id)
+            spec, status = self.get(project_id)
         except FileNotFoundError as exc:
             raise JobNotFoundError("Project not found") from exc
+        _refuse_unfinished(status)
+        return spec, status
 
     def _dispatcher(self) -> LocalStageDispatcher:
         dispatcher = self._get_dispatcher()
@@ -229,11 +255,10 @@ class JobService:
         stop_requested: Callable[[], bool] | None = None,
     ) -> ProjectStatus:
         """Queue another full run of a terminal project."""
-        _ = self._read_project(project_id)
+        _ = self._read_finished(project_id)
         self._reserve_batch(project_id)
         try:
-            self._claim(project_id)
-            spec, previous = storage.read_project(project_id)
+            spec, previous = self._claim_finished(project_id)
             status = job_status.queued_status(spec, previous)
             storage.write_project(spec, status)
             try:
@@ -310,7 +335,7 @@ class JobService:
         engine: Literal["doctr", "tesseract"] | None,
     ) -> PageResult:
         """Reserve the project for a single-page rerun and refresh its outputs."""
-        spec, status = self._read_project(project_id)
+        spec, status = self._read_finished(project_id)
         page = next((page for page in status.pages if page.page_idx == page_idx), None)
         if page is None:
             raise JobNotFoundError("Page not found")
@@ -321,8 +346,7 @@ class JobService:
 
         self._active[project_id] = _ActiveRun()
         try:
-            self._claim(project_id)
-            job_status.validate_page_rerun(storage.read_project(project_id)[1])
+            job_status.validate_page_rerun(self._claim_finished(project_id)[1])
             return await self._run_page(spec, page, image, engine or spec.engine)
         finally:
             self._release(project_id)

@@ -160,12 +160,15 @@ def get_project_dir(project_id: str) -> Path:
 
 
 def write_project(spec: ProjectSpec, status: ProjectStatus) -> None:
-    """Write project.json to the project directory."""
+    """Write project.json to the project directory.
+
+    The stored ``run_lock`` mark says that a version that locks its jobs wrote it.
+    """
     proj_dir = get_project_dir(spec.project_id)
     proj_dir.mkdir(parents=True, exist_ok=True)
     data: JSONObject = {
         "spec": json.loads(spec.model_dump_json()),
-        "status": json.loads(status.model_dump_json()),
+        "status": json.loads(status.model_copy(update={"run_lock": True}).model_dump_json()),
     }
     # Atomic publish: the pipeline rewrites project.json on every status/page
     # transition while readers (API GETs, the e2e test process) read it from

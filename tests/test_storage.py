@@ -69,7 +69,7 @@ class TestWriteReadProject:
         write_project(spec, status)
         restored_spec, restored_status = read_project("test-proj-id-001")
         assert restored_spec == spec
-        assert restored_status == status
+        assert restored_status == status.model_copy(update={"run_lock": True})
 
     def test_project_json_created(self, projects_root: Path, tmp_path: Path) -> None:
         spec = _make_spec(tmp_path)

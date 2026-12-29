@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -58,6 +59,19 @@ def _write_unfinished_job(source: str, state: Literal["queued", "running"] = "ru
     return "job-1"
 
 
+def _drop_new_version_mark() -> None:
+    """Rewrite job-1 as v0.5.7 does: it drops the fields that it does not know."""
+    path = get_project_dir("job-1") / "project.json"
+    data = json.loads(path.read_text())
+    del data["status"]["run_lock"]
+    _ = path.write_text(json.dumps(data))
+
+
+def _job_files() -> dict[str, bytes]:
+    folder = get_project_dir("job-1")
+    return {str(path.relative_to(folder)): path.read_bytes() for path in folder.rglob("*") if path.is_file()}
+
+
 @pytest.fixture
 def other_copy(client_with_source: tuple[AsyncClient, str]) -> Generator[subprocess.Popen[str]]:
     """A second process that owns job-1."""
@@ -109,15 +123,41 @@ async def test_job_of_a_live_copy_is_left_alone(
     assert (get_project_dir("job-1") / "project.json").read_bytes() == stored
 
 
-async def test_unfinished_job_without_an_ownership_file_is_left_alone(
-    client_with_source: tuple[AsyncClient, str],
+@pytest.mark.parametrize("lock_file_left", [False, True])
+async def test_job_of_an_old_version_is_left_alone(
+    client_with_source: tuple[AsyncClient, str], lock_file_left: bool
 ) -> None:
-    """Versions up to v0.5.7 write no ownership file, so such a job can still be live."""
+    """Versions up to v0.5.7 hold no lock, so such a job can still be live.
+
+    A lock file can be there from an earlier run by a newer version.
+    """
     client, source = client_with_source
     _ = _write_unfinished_job(source)
+    _drop_new_version_mark()
+    if lock_file_left:
+        (get_project_dir("job-1") / "run.lock").touch()
+    stored = _job_files()
+
+    for method, path in (("POST", "/rerun"), ("POST", "/cancel"), ("DELETE", "")):
+        assert (await client.request(method, f"/api/jobs/job-1{path}")).status_code == 409, path
+    assert (await client.post("/api/pages/job-1/0/rerun")).status_code == 409
 
     assert (await client.get("/api/jobs/job-1")).json()["state"] == "running"
-    assert (await client.delete("/api/jobs/job-1")).status_code == 409
+    assert (await client.get("/api/jobs")).json()[0]["state"] == "running"
+    left = _job_files()
+    if lock_file_left:
+        _ = left.pop("run.lock", None), stored.pop("run.lock")
+    assert left == stored
+
+
+@pytest.mark.usefixtures("use_fake_dispatcher")
+async def test_a_run_leaves_no_lock_file(client_with_source: tuple[AsyncClient, str]) -> None:
+    client, source = client_with_source
+    payload = {"name": "Job", "source_path": source, "engine": "doctr"}
+    job_id = (await client.post("/api/jobs", json=payload)).json()["project_id"]
+
+    assert (await client.get(f"/api/jobs/{job_id}")).json()["state"] == "succeeded"
+    assert not (get_project_dir(job_id) / "run.lock").exists()
 
 
 async def _start_job(client: AsyncClient, source: str) -> tuple[asyncio.Task[object], str]:

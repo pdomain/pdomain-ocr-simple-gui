@@ -832,53 +832,6 @@ class TestRerunJob:
         assert resp.status_code == 404
         assert "not found" in resp.json()["detail"].lower()
 
-    async def test_rerun_running_job_is_rejected(self, tmp_path, monkeypatch) -> None:
-        """Non-terminal jobs must not silently reset to queued on rerun."""
-        from datetime import UTC, datetime
-
-        from pdomain_ocr_simple_gui.models import PageResult, ProjectSpec, ProjectStatus
-        from pdomain_ocr_simple_gui.storage import write_project
-
-        root = tmp_path / "projects"
-        root.mkdir()
-        monkeypatch.setenv("PD_OCR_SIMPLE_GUI_PROJECTS_ROOT", str(root))
-
-        source = tmp_path / "source"
-        source.mkdir()
-        (source / "page0.png").write_bytes(b"fake-png")
-
-        spec = ProjectSpec(
-            project_id="rerun-running-001",
-            name="Running",
-            source_path=str(source),
-            output_dir=str(tmp_path / "output"),
-            engine="doctr",
-            language="en",
-            created_at=datetime.now(UTC),
-            last_opened_at=datetime.now(UTC),
-        )
-        write_project(
-            spec,
-            ProjectStatus(
-                project_id=spec.project_id,
-                state="running",
-                page_count=1,
-                pages_done=0,
-                pages=[PageResult(page_idx=0, page_name="page0.png", state="running")],
-            ),
-        )
-
-        async def _noop_pipeline_run_job(self, spec, stop_requested):
-            pass
-
-        monkeypatch.setattr(
-            "pdomain_ocr_simple_gui.job_service.JobService._run_batch", _noop_pipeline_run_job
-        )
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            resp = await ac.post(f"/api/jobs/{spec.project_id}/rerun")
-
-        assert resp.status_code == 400
-
 
 class TestUploadIdSource:
     """Tests for POST /api/jobs with upload_id + OutputConfig."""

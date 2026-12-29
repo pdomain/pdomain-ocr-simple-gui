@@ -3,12 +3,16 @@
 Copies of the app can share one data folder. The copy that runs a job holds an
 operating-system lock on a file in that job's folder. The system releases the
 lock when the process ends for any reason, so a free lock on an unfinished job
-means that its owner is gone.
+means that its owner is gone. This holds only for a job whose stored status has
+the ``run_lock`` mark: versions up to v0.5.7 run jobs without a lock.
 """
 
 from __future__ import annotations
 
 import logging
+import sys
+from contextlib import suppress
+from pathlib import Path
 
 from filelock import FileLock, Timeout
 
@@ -16,14 +20,17 @@ from pdomain_ocr_simple_gui.storage import get_project_dir
 
 logger = logging.getLogger(__name__)
 
-_LOCK_NAME = "run.lock"
+LOCK_NAME = "run.lock"
 
 
 def claim_job(project_id: str) -> FileLock | None:
-    """Take ownership of a job, or return ``None`` when a live copy owns it."""
+    """Take ownership of a job, or return ``None`` when a live copy owns it.
+
+    Check first that the job may be claimed. Give the lock to ``release_job``.
+    """
     folder = get_project_dir(project_id)
     folder.mkdir(parents=True, exist_ok=True)
-    lock = FileLock(folder / _LOCK_NAME, thread_local=False)
+    lock = FileLock(folder / LOCK_NAME, thread_local=False)
     try:
         _ = lock.acquire(timeout=0)
     except Timeout:
@@ -31,14 +38,20 @@ def claim_job(project_id: str) -> FileLock | None:
     return lock
 
 
-def claim_abandoned_job(project_id: str) -> FileLock | None:
-    """Take over an unfinished job only when its owner is provably gone.
+def release_job(lock: FileLock) -> None:
+    """Give up a claim and remove its file, and the folder if nothing else is in it."""
+    path = Path(lock.lock_file)
+    if sys.platform != "win32":
+        # Safe only while the lock is held: filelock refuses a lock on a removed file.
+        # Windows cannot remove an open file. There, filelock removes it on release.
+        path.unlink(missing_ok=True)
+    lock.release()
+    with suppress(OSError):
+        path.parent.rmdir()
 
-    Versions up to v0.5.7 write no lock file. Such a job can still be running
-    in an older copy, so it is not taken over.
-    """
-    if not (get_project_dir(project_id) / _LOCK_NAME).is_file():
-        return None
+
+def claim_abandoned_job(project_id: str) -> FileLock | None:
+    """Take over an unfinished job with a ``run_lock`` mark when its owner is gone."""
     try:
         return claim_job(project_id)
     except OSError:
