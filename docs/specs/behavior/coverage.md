@@ -74,6 +74,7 @@ Run `just behavior-coverage` to regenerate.
 | B-RESULTS-013 | no | yes | no | yes |
 | B-RESULTS-014 | yes | yes | no | yes |
 | B-RESULTS-015 | no | yes | no | no |
+| B-RESULTS-016 | no | yes | no | no |
 | B-SHELL-001 | no | yes | no | yes |
 | B-SHELL-002 | no | yes | no | yes |
 | B-SHELL-003 | no | yes | no | yes |

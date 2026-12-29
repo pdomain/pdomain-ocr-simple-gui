@@ -27,7 +27,7 @@ Local `master` includes the OCR and GUI refactors, subpackage reorganization
 (`jobs/`, `desktop_shell/`, `uninstall/` with root compatibility aliases),
 app-owned storage, native lifecycle controls, Linux desktop entry icons,
 desktop updates, and local AppImage release packaging (`scripts/release-common.sh`).
-It requires `pdomain-ops>=0.12.8` for the component registry and model revision APIs.
+It requires `pdomain-ops>=0.12.9` for the component registry and model revision APIs.
 
 The repository runs both Agent Practice Docs (`just docs`) and Agent Practice Sprawl
 (`just agent-practice-sprawl --strict`, currently in `observe` mode) inside `just ci`.
@@ -79,7 +79,7 @@ the preflight fails. Plain `just ci` still skips the real-OCR test and prints
 a note saying so. The smoke test still records a failed job as `xfail`.
 
 The dispatcher timeout bounds the OCR wait. The executor thread can still
-finish in the background. The pinned `pdomain-ops` 0.12.8 release includes
+finish in the background. The pinned `pdomain-ops` 0.12.9 release includes
 the fix that serializes predictor builds for the same cache key.
 [Upstream fix](https://github.com/pdomain/pdomain-ops/commit/04fa5db).
 

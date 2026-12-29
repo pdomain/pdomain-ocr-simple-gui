@@ -314,20 +314,22 @@ ResultsPage reads/writes across the same locations HomePage documents (see
   `APP_TEST_IDS.rerunAllButton`, `aria-label="Re-run all"`).
 - **Preconditions:** `state === "succeeded"` AND `output_dir` non-empty (actions
   block visible).
-- **Observable output:** Button disables and shows `"Re-running…"` while the
-  POST is in flight, then re-enables. When the server accepts the rerun,
+- **Observable output:** Button ignores clicks and shows `"Re-running…"` while
+  the POST is in flight. It keeps the keyboard focus. When the page changes to
+  the new run, the job title takes the focus. When the server accepts the rerun,
   `useOcrJob` restarts polling the same job. The status indicators show the
   new run's progress (existing test: `test_rerun_all_button_on_results_page`
   asserts the POST fires).
-- **Backend / side-effects:** `POST /api/jobs/{id}/rerun` (202) → resets ALL
-  `status.pages` to `state="queued"`, `pages_done=0`, `state="queued"`, writes
+- **Backend / side-effects:** `POST /api/jobs/{id}/rerun` (202) → for a
+  succeeded job, resets ALL `status.pages` to `state="queued"`, `pages_done=0`, `state="queued"`, writes
   `project.json`, and re-enqueues `_pipeline_run_job_with_semaphore` as a
   background task (429 when the concurrent-jobs cap is reached). This
   **re-OCRs every page through the dispatcher** (real engine in prod; the fake
   in Tier A) and rewrites the per-page sidecars/`.txt`, `combined.txt`, and the
-  output mirror.
+  output mirror. Saved edits stay. A cancelled or interrupted job keeps its
+  finished pages and reads only the others.
 - **Bad-state / error:** A non-ok POST is now **surfaced** as a
-  `data-testid="results-rerun-error"` banner (`Re-run failed (HTTP <status>)…`)
+  `data-testid="results-rerun-error"` banner (`Re-run failed. <reason from the server>`)
   rather than silently swallowed; the page does not crash (header still shows).
   A network error is surfaced the same way. (Previously the failure was
   swallowed in `catch {}` with no user feedback.)
@@ -339,7 +341,9 @@ ResultsPage reads/writes across the same locations HomePage documents (see
 - **Regression:** yes (fixed in commit `aa6759a` — a non-ok rerun POST is now
   surfaced as an error banner instead of being silently swallowed)
 - **Test:** `tests/e2e/test_click_paths_downloads.py::test_rerun_all_button_on_results_page`,
-  `::test_rerun_error_is_surfaced`;
+  `::test_rerun_error_is_surfaced`,
+  `tests/test_job_rerun.py::test_rerun_of_a_finished_job_keeps_saved_edits`,
+  `::test_rerun_of_an_unfinished_job_reads_only_the_other_pages`;
   Tier B: `tests/e2e/test_real_ocr_rerun.py::test_real_ocr_rerun_regenerates_text`
 
 ### B-RESULTS-010 — Open a page (navigate to PageView)
@@ -476,11 +480,12 @@ ResultsPage reads/writes across the same locations HomePage documents (see
 - **Preconditions:** The job is queued or running and this copy of the app runs
   it (`can_cancel` in GET `/api/jobs/{id}`). The button is absent for a job that
   another copy runs and for a single-page rerun.
-- **Observable output:** The button reads "Cancelling…" and is disabled, and a
+- **Observable output:** The button reads "Cancelling…" and ignores clicks, but
+  keeps the keyboard focus. A
   line says that the job stops after the pages being read now. When the job
   stops, the page shows how many pages were read and a **Re-run job** button.
   Opening the page again during the wait still shows "Cancelling…"
-  (`cancel_requested`).
+  (`cancel_requested`). When the button goes away, the job title takes the focus.
 - **Backend / side-effects:** POST `/api/jobs/{id}/cancel` → **202** and sets
   the job's stop signal. The pipeline checks it between batches. Pages not yet
   started become `cancelled`.
@@ -492,6 +497,28 @@ ResultsPage reads/writes across the same locations HomePage documents (see
 - **Test:** `frontend/src/pages/__tests__/ResultsPage.test.tsx`
   ("ResultsPage cancel"),
   `tests/test_job_ownership.py::test_cancel_stops_a_running_job_after_the_current_pages`
+
+### B-RESULTS-016 — Delete an unfinished job of v0.5.7 or earlier
+
+- **Flow(s):** —
+- **Trigger:** Click **Delete job** (`data-testid="delete-old-job-button"`).
+- **Preconditions:** The job is queued or running, its stored status has no
+  `run_lock` mark, and no copy of the app holds its lock (`left_by_old_version`
+  in GET `/api/jobs/{id}`). The button is absent for every other job.
+- **Observable output:** A dialog says: "This job was started by version 0.5.7 or
+  earlier. If that version is still open, close it first. Deleting removes the
+  job's text and edits." It starts on **Cancel**, so Enter or Escape keeps the
+  job. After a delete the home page opens.
+- **Backend / side-effects:** DELETE `/api/jobs/{id}?old_version_closed=true`
+  removes the same files as B-RESULTS-014.
+- **Bad-state / error:** Without the parameter → **409**. If a copy of the app
+  holds the lock → **409**, with or without the parameter.
+- **Tier(s):** B
+- **Regression:** no
+- **Test:** `frontend/src/pages/__tests__/ResultsPage.test.tsx`
+  ("ResultsPage cancel"),
+  `tests/test_job_ownership.py::test_job_of_an_old_version_can_be_deleted_after_a_warning`,
+  `::test_a_locked_job_is_never_offered_as_an_old_one`
 
 ## Known regressions
 

@@ -46,7 +46,7 @@ Compatibility alias modules (`desktop_runtime.py`, `desktop_update_worker.py`, `
 | Module | Responsibility | Key public surface |
 |--------|---------------|-------------------|
 | `job_creation.py` | Validate job inputs and prepare the source, output, and project spec | `CreateJobRequest`, `prepare_job()` |
-| `job_service.py` | Per-project OCR reservations, batch limits, and run scheduling | `JobService.create_job()`, `rerun_job()`, `rerun_page()` |
+| `job_service.py` | Per-project OCR reservations, batch limits, and run scheduling | `JobService.create_job()`, `rerun_job()`, `rerun_page()`, `cancel_job()`, `delete_job()` |
 | `job_status.py` | Apply the lifecycle statechart and record batch and page progress in project storage | `queued_status()`, `start_batch()`, `update_page_result()`, `finish_batch()` |
 | `layout_pass.py` | PP-DocLayout-Plus-L detection on the upright page, passed to `Page.reorganize_page` (word dropping off) | `reorganize_ocr_page()`, `LayoutSession`, `load_layout_detector()`, `detect_page_layout()` |
 | `page_words.py` | Read word overlays from current and legacy OCR sidecars | `load_page_words()` |
@@ -161,6 +161,8 @@ Compatibility alias modules (`desktop_runtime.py`, `desktop_update_worker.py`, `
 | `components/PageEditorToolbar.tsx` | Renders page navigation, the page indicator, and editor actions with shortcut hints |
 | `components/JobPagesTable.tsx` | Displays page status and previews and handles row activation by mouse or keyboard |
 | `components/JobOutputActions.tsx` | Copies the output path and displays its confirmation alongside the rerun button |
+| `components/BusyButton.tsx` | Ignores clicks while a request runs, and keeps the keyboard focus |
+| `components/DeleteJobDialog.tsx` | Asks before a job is deleted, with a separate warning for a job of v0.5.7 or earlier |
 | `components/RecentProjectsList.tsx` | Renders the home page's recent projects and opens the selected job |
 | `components/ApiTokenSettings.tsx` | Settings panel to view (masked), set, and clear the `pdomain.apiToken` localStorage key |
 
@@ -171,6 +173,8 @@ Compatibility alias modules (`desktop_runtime.py`, `desktop_update_worker.py`, `
 | `api/apiFetch.ts` | Shared fetch wrapper: reads `localStorage["pdomain.apiToken"]` and attaches `Authorization: Bearer` when set | `apiFetch()` |
 | `api/recentProjects.ts` | Reads and validates one recent-project snapshot for the home table and source suggestions | `recentProjectsQuery` |
 | `api/useOcrJob.ts` | Polls job status through pdomain-ui `useLongJob`. Restarts polling on an accepted rerun and keeps late responses from updating a different job view. | `useOcrJob()`, `OcrJobData`, `UseOcrJobResult`, `JobFetchError` |
+| `api/jobRequest.ts` | Sends a job command, gives up after 30 seconds, and returns the reason for a failure | `sendJobRequest()`, `refusalDetail()` |
+| `api/useDeleteJob.ts` | Deletes a job and refreshes the jobs list | `useDeleteJob()` |
 | `api/usePageEditor.ts` | Owns the editor draft, page queries, and cache updates after saves and reruns | `usePageEditor()` |
 | `api/pageEditorApi.ts` | Builds page and image URLs, reads API responses, and sends text edits and reruns | `readPage()`, `readPageJob()`, `readPageWords()`, `pageImageUrl()`, `savePageText()`, `rerunPage()` |
 | `api/modelDownload.ts` | Shares model status across the app shell, home, and progress screen. Publishes the start response before polling resumes. | `modelDownloadQuery`, `useModelDownloadStatus()`, `useStartModelDownload()` |

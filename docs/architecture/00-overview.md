@@ -117,9 +117,9 @@ The screen-by-screen contract that the coverage gate reads stays in `docs/specs/
 | `POST` | `/api/jobs` | token | Create project + enqueue OCR job |
 | `GET` | `/api/jobs` | token | List recent projects |
 | `GET` | `/api/jobs/{id}` | token | Get project status (for polling) |
-| `DELETE` | `/api/jobs/{id}` | token | Delete project + files; refused while it runs |
+| `DELETE` | `/api/jobs/{id}` | token | Delete project + files; refused while it runs. `?old_version_closed=true` allows an unfinished job of v0.5.7 or earlier |
 | `POST` | `/api/jobs/{id}/cancel` | token | Stop a running job after its current pages |
-| `POST` | `/api/jobs/{id}/rerun` | token | Re-run all pages |
+| `POST` | `/api/jobs/{id}/rerun` | token | Re-run all pages; after a cancel or an interruption, only the unread ones |
 | `GET` | `/api/jobs/{id}/download` | none | Stream job output as zip |
 | `GET` | `/api/pages/{id}/{idx}` | none | Get page sidecar JSON |
 | `GET` | `/api/pages/{id}/{idx}/image` | none | Stream source image |
@@ -182,7 +182,7 @@ When `PDOMAIN_OCR_FAKE_DISPATCHER` is set, lifespan swaps in `FakeStageDispatche
   pages/<page_name>.json  Page sidecar (DocTR export dict + text, words, edits)
   pages/<page_name>.txt   Extracted or edited text per page
   combined.txt            All pages joined
-  run.lock                Held by the copy of the app that runs the job
+  run.lock                Held while a copy of the app runs or deletes the job
 ```
 
 If `~/.local/share/pdomain-suite/simple-gui/projects/` already holds jobs from

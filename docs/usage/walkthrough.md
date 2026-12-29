@@ -229,8 +229,7 @@ A successful job shows **succeeded** and a row for each page. Check the 386-page
 total, filenames and statuses. Completion does not mean the text is error-free.
 Blank or illustration-only pages may have little or no text.
 **Copy path** copies the results location on your
-computer. **Re-run all** reads the job again; a full rerun can discard saved
-edits, so download your checked text first.
+computer. **Re-run all** reads every page again and keeps the edits you saved.
 
 ![Successful full-book results, starting with the front matter](images/four-men/05-results.png)
 
@@ -318,6 +317,10 @@ after a delete.
 
 A running job has no **Delete** button. Open the job and click **Cancel job**
 first. The job stops after the pages it is reading now, and finished pages stay.
+**Re-run job** then reads only the pages that are left.
+
+A job that version 0.5.7 or earlier left unfinished still says **running**. Close
+that version, open the job in this one and click **Delete job**.
 
 These are default Linux locations inside your home folder; configured locations
 may differ. Replace `<job ID>` with the identifier from the browser address.

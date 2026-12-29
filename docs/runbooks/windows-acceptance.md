@@ -80,7 +80,7 @@ The script starts the installed app on a free port, then:
 2. Uploads the fixture page, runs OCR, and waits for the job to succeed.
 3. Checks that the OCR text shares at least 60% of its words with the ground
    truth.
-4. Edits and saves the text, then downloads the ZIP of images, text and JSON.
+4. Edits and saves the text, then downloads the ZIP of text and JSON.
    The edit must be in the page text, the page JSON `edited_text` and the
    combined text. Windows writes CRLF line endings, so the script converts
    them to LF before it compares.
@@ -88,6 +88,34 @@ The script starts the installed app on a free port, then:
    survive, and the engine output must change.
 6. Records whether the Tesseract rerun button is enabled. This is information,
    not a pass condition.
+
+### Check job locks by hand
+
+The script does not cover these cases. Windows treats open and locked files
+differently from Linux, so run them before the next release.
+
+Preparation:
+
+1. Make a folder with at least 30 page scans, so that a job runs long enough.
+2. Open **Settings > Storage** in the app and note the projects folder. Each job
+   has a folder there, named after the last part of the job's web address.
+3. Start the app from PowerShell with `pdomain-ocr-simple-gui`. When a check
+   needs a second copy, run the same command in a second window. It uses the
+   next free port.
+
+| Check | Steps | Expected result |
+|-------|-------|-----------------|
+| Normal run | Run a small job to the end. Look in its folder. | The job says **succeeded**. There is no `run.lock`. |
+| Kill the app during a job | Start the long job. When a few pages are done, run `Stop-Process -Force -Id (Get-NetTCPConnection -LocalPort 12080 -State Listen).OwningProcess`, with the port from the address bar. Start the app again and open the job. | The job says **failed**, and that the app stopped. Finished pages are still there. **Re-run job** reads only the others. |
+| Two copies on one folder | Start the long job in the first copy. Open the same job address on the port of the second copy. | The second copy shows **running** and no **Cancel job**. The job finishes normally in the first copy. |
+| Cancel, then run again | Save an edit on a finished page of a real job while it runs. Click **Cancel job**, wait, then click **Re-run job**. | The job says **cancelled**, then **succeeded**. The edit is still there, and finished pages are not read again. |
+| Ctrl+C once | Start a short job and press Ctrl+C once in the PowerShell window. | The app finishes the job, then stops. |
+| Ctrl+C twice | Start the long job and press Ctrl+C twice. Start the app again and open the job. | The app stops at once. The job says **failed**, and **Re-run job** works. |
+| Delete right after a job | Run a one-page job. Delete it as soon as it says **succeeded**. | The row goes away, and so does the job's folder. |
+| Delete while another copy lists jobs | Keep the **Jobs** panel open in the second copy. Delete five finished jobs in the first copy, one after the other. | Each delete works, or shows a clear message and works on the second try. No job folder stays behind. |
+
+Write down the Windows version, the app version and the result of each check.
+Attach the notes with `results.json`. A failed check stops the release.
 
 ### Smoke run on Linux
 
@@ -127,7 +155,8 @@ install, run `uv tool uninstall pdomain-ocr-simple-gui`.
 - No GPU. The run covers CPU DocTR only.
 - No Tesseract. The proof machine had none, so the script records the button
   state and does not test a Tesseract rerun.
-- One page, one fixture. It does not cover multi-page jobs or folder sources.
+- One page, one fixture. The script does not cover multi-page jobs or folder
+  sources. The checks by hand do.
 - Edge only by default. Other browsers need `--browser-channel`.
 - The flow was first proven on 2026-11-13, as recorded in
   [the proof](../research/2026-11-13-windows-gui-proof.md). The script itself

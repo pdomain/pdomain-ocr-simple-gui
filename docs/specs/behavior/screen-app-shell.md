@@ -176,8 +176,9 @@ before each test.
   opens a confirmation dialog that names the job. The dialog starts on
   **Cancel**, so Enter or Escape keeps the job. **Delete job** calls DELETE
   `/api/jobs/{id}`, refetches the list and closes the dialog. Focus then moves
-  to the panel's close button. If the delete fails or the app does not answer,
-  the dialog stays open and shows why.
+  to the panel's close button. If the delete fails, or the app does not answer
+  within 30 seconds, the dialog stays open and shows why. Escape and **Close**
+  close the dialog while it waits.
 - **Bad-state / error:** Jobs button hovered while active → no panel opens.
   `slide-over-panel-close` hides the dock. All jobs complete / GET
   `/api/jobs` returns empty → count badge disappears.

@@ -66,11 +66,18 @@ All notable changes to `pdomain-ocr-simple-gui` are documented here.
 - Show a cancelled job as cancelled in the jobs panel instead of failed.
 - Mark a job as failed when the app stopped before the job finished, so it can
   be run again or deleted. Before, it said "running" forever. A job left behind
-  by v0.5.7 or earlier is not changed.
-- Refuse to delete a job that is still running, and show an error when a delete
-  fails.
+  by v0.5.7 or earlier is not changed, because that version may still be
+  running it. The job page offers to delete it after a warning.
+- Keep saved edits when a whole job is run again. Before, the new text replaced
+  them.
+- Read only the unread pages when a cancelled or interrupted job is run again.
+- Refuse to delete a job that is still running, also when another copy of the
+  app runs it. Show an error when a delete fails or gets no answer.
+- Explain why a job cannot start when its folder cannot be locked, for example
+  on a drive without file locks.
+- Keep the keyboard focus after **Cancel job** and **Re-run job**.
 - Rename the ZIP buttons to **text** and **text + JSON**. The ZIP now holds only
-  those files. Before, it could also pick up scans from a folder you chose.
+  files of that type that the job wrote. Before, it could also pick up scans from a folder you chose.
 - Remove a stray curved line from the **running** label.
 - Keep the "Copied!" message on screen for its full time after a second copy.
 

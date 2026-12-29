@@ -49,6 +49,17 @@ v0.5.7 or earlier, the app keeps using that folder. Suite registration uses
 `~/.local/share/pdomain-suite/installed.toml`. A configured environment or
 saved jobs-location preference can override the project root.
 
+### Projects folder on a network drive
+
+Keep the projects folder on a disk of the computer that runs the app. The app
+locks a job while it runs, so that a second copy cannot change or delete it. On
+a network drive, the lock may not reach other computers. Two computers could then
+run or delete the same job, and one could mark a job of the other as failed.
+
+If the projects folder must be on a network drive, use the app on one computer
+at a time. If the drive has no file locks at all, the app does not start the job
+and says so. Choose another folder in **Settings > Storage** then.
+
 ## API token
 
 When `PDOMAIN_API_TOKEN` is set on the server, every mutating request must

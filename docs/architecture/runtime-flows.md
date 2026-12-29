@@ -54,17 +54,30 @@ within that minute cancels the automatic exit.
 
 Copies of the app can share one data folder. The copy that runs a job holds an
 operating-system lock on `<projects_root>/<id>/run.lock`. The system frees the
-lock when that process ends, even after a crash.
+lock when that process ends, even after a crash. After a normal run the app
+removes the file.
 
-When a copy reads a queued or running job that it does not run itself, it tries
-the lock (`jobs/job_ownership.py`):
+Every status that this version stores also carries `"run_lock": true` in
+`project.json`. v0.5.7 and earlier take no lock, and they drop that mark when
+they rewrite the file. The mark therefore tells whether the lock means anything.
 
-- **Lock held:** another live copy owns the job. Nothing changes. Rerun, cancel
+When a copy reads a queued or running job that it does not run itself, it checks
+the mark, then the lock (`jobs/job_ownership.py`):
+
+- **Mark, lock held:** another live copy owns the job. Nothing changes. Rerun, cancel
   and delete return **409**.
-- **Lock free:** the owner is gone. The job and its unread pages become `failed`,
+- **Mark, lock free:** the owner is gone. The job and its unread pages become `failed`,
   with an error that says the app stopped. The job can then be rerun or deleted.
-- **No lock file:** v0.5.7 or earlier wrote the job, and an old copy could still
-  be running it. Nothing changes, and rerun and delete are refused.
+- **No mark:** v0.5.7 or earlier wrote the job, and an old copy could still be
+  running it. Nothing changes, and rerun, cancel and delete return **409**. If
+  no copy holds a lock, the job reply has `left_by_old_version`. The job page
+  then offers to delete the job after a warning, and sends
+  `DELETE /api/jobs/{id}?old_version_closed=true`.
+
+A request checks the job before it takes the lock, so a refused request leaves
+no file behind. It reads the job again once it holds the lock. If the lock cannot
+be taken because of a disk error, or because the drive has no file locks, the
+request returns **503** with the reason.
 
 ---
 
@@ -264,11 +277,12 @@ Evidence:
 **Actors:** `POST /api/pages/{id}/{idx}/rerun`, `JobService`, `job_status`,
 and `LocalStageDispatcher`.
 
-A single-page rerun runs inline. A full-job rerun resets all pages and
-schedules the batch pipeline. Both routes accept succeeded, failed, or
+A single-page rerun runs inline. A full-job rerun schedules the batch pipeline
+and keeps saved edits. For a succeeded job it reads every page again. For a
+cancelled or interrupted job it reads only the pages without a result, and finds
+the finished ones by file name. Both routes accept succeeded, failed, or
 cancelled jobs. Both return **409** while the project has a live OCR reservation.
-A project that another live copy runs also returns **409**. A queued or running
-project with no lock file returns **400**.
+A queued or running project that another copy owns also returns **409**.
 
 1. Validate the project ID. Load the project and find the page and source
    image. The source can be an image file or a directory.
@@ -325,7 +339,7 @@ Page view download buttons.
 
 1. Parse the `include` query param (default `text,json`). Valid tokens:
    `text`, `json`. Unknown tokens → 400.
-2. `_resolve_job_output_dir(job_id)`:
+2. `_job_output_files(job_id)`:
    - Validate `job_id`.
    - Read `spec.output_dir` from `project.json`.
    - Return `Path(spec.output_dir)` when it is an existing directory.
@@ -334,16 +348,17 @@ Page view download buttons.
    - Return None if nothing found → 404.
 3. Build a zip in memory from the **output mirror**. Save and rerun
    refresh the mirror, so it matches the canonical pages tree:
-   - Walk the output dir recursively (`rglob("*")`).
+   - Take only files that the job wrote: a page's `.txt` or `.json`, or the
+     combined text, when the project directory has its own copy of it. A folder
+     that the user chose can hold other files. The `<output_root>/{job_id}`
+     fallback belongs to the app, so all of its files are taken.
    - Filter: `.txt` included when `"text" in tokens`; `.json` included
-     when `"json" in tokens`; all other files, such as scans, left out.
+     when `"json" in tokens`.
    - Archive each file with a path relative to the output dir root.
 4. Stream the zip as `application/zip` with
    `Content-Disposition: attachment; filename="<job_id>.zip"`.
 
-**Known limits:** a full-job rerun rewrites each page without its saved
-edit, unlike a single-page rerun. A page that fails during a full-job rerun
-keeps its previous `.txt` and `.json` in the mirror and in both combined
+**Known limits:** a page that fails during a full-job rerun keeps its previous `.txt` and `.json` in the mirror and in both combined
 texts. Jobs with no `output_dir` download from `<output_root>/{job_id}`,
 which save and rerun do not refresh.
 
@@ -359,21 +374,25 @@ Both still call this job-level endpoint (whole-job ZIP).
 
 **Actors:** `DELETE /api/jobs/{id}`, `routes/jobs.py`, `storage.py`, `output/artifacts.py`.
 
-1. Validate `project_id`.
-2. Check if the project dir exists. If not, return 204.
-3. Read `spec.output_dir` from `project.json` and the mode from the output
-   metadata before deletion.
-4. Call `remove_recent_project()` to remove the entry from preferences.
-   Preference write failures do not stop deletion.
-5. `delete_project(project_id)` — `shutil.rmtree` the canonical project
-   dir. **On-disk:** `<projects_root>/{project_id}/` removed.
-6. `remove_job_outputs(project_id, output_dir, output_mode)` removes the
+1. Validate `project_id`. Return **404** if the project folder does not exist.
+2. Check the job, take its lock, and check it again. A job that is running
+   returns **409**.
+3. Remove the job files while the lock is held. `project.json` goes last, so a
+   job that could not be removed fully is still listed. On Windows, wait up to
+   half a second for another reader to close a file. If a file still cannot be
+   removed, return **503** with the reason.
+4. Release the lock, and remove `run.lock` and the empty folder. This comes
+   last because Windows cannot remove an open file.
+   **On-disk:** `<projects_root>/{project_id}/` removed.
+5. `remove_job_outputs(project_id, output_dir, output_mode)` removes the
    mirror only when it matches the verified managed directory for that job.
-   It then removes `<jobs_meta_root>/{project_id}/`.
+   It then removes `<jobs_meta_root>/{project_id}/`. This step is best-effort.
+6. Call `remove_recent_project()` to remove the entry from preferences.
+   Preference write failures do not stop deletion.
 7. Return 200 `{"status": "deleted"}`.
 
-Directory removal is best-effort. After successful removal of the project
-and its managed mirror, the download endpoint returns 404.
+After removal of the project and its managed mirror, the download endpoint
+returns 404.
 
 ---
 
@@ -384,7 +403,7 @@ and its managed mirror, the download endpoint returns 404.
 | `<projects_root>/{id}/project.json` | `write_project()` — every state change |
 | `<projects_root>/{id}/pages/<name>.json` | `write_page_artifacts()` — per-page OCR and edits |
 | `<projects_root>/{id}/pages/<name>.txt` | `write_page_artifacts()` — per-page text |
-| `<projects_root>/{id}/run.lock` | `claim_job()` — held while a copy of the app runs the job |
+| `<projects_root>/{id}/run.lock` | `claim_job()` — held while a copy of the app runs or deletes the job, then removed |
 | `<projects_root>/{id}/combined.txt` | `write_combined_outputs()` — canonical combined text |
 | `<output_dir>/<stem>.txt` | `write_output_page_files()` — per-page mirror |
 | `<output_dir>/<stem>.json` | `write_output_page_files()` — per-page mirror |
