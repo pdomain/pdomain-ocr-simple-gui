@@ -2,7 +2,7 @@
 Status: active
 Owner: CT
 Created: 2026-05-17
-Last verified: 2026-12-10
+Last verified: 2026-12-29
 Kind: usage
 ---
 
@@ -17,25 +17,16 @@ Contributors and coding agents must start with [AGENTS.md](AGENTS.md).
 
 The app runs a local web server. The latest published release is
 [v0.5.7](https://github.com/pdomain/pdomain-ocr-simple-gui/releases/tag/v0.5.7).
-This checkout also contains development installers for Windows, macOS, and Linux.
-The macOS app opens the interface in its own window. The terminal launcher
-can open the default browser.
+A release contains a Python wheel and a source archive. Releases after v0.5.7
+also contain a Linux AppImage installer. No release contains a Windows Setup
+program or a macOS installer ZIP. On Windows and macOS, install from a terminal.
 
 ## Install
 
-### macOS on Apple silicon
+### Tier 1 — curl one-liner (easiest, Linux and macOS)
 
-If you have the macOS installer ZIP, extract it and open **Install OCR Simple GUI**.
-Review the storage paths and choose whether to download models and check for updates.
-When setup finishes, open **OCR Simple GUI** from Applications. Setup also installs
-**Uninstall OCR Simple GUI**, which keeps data and models by default.
-See the [macOS cleanup runbook](docs/runbooks/macos-cleanup.md) for manual recovery.
-
-### Tier 1 — curl one-liner (easiest, Linux x86\_64)
-
-Paste this into a terminal. When the latest release carries the AppImage, it
-downloads it, marks it executable, and launches the installer wizard
-automatically — no separate steps needed:
+Paste this into a terminal. On a Linux x86\_64 desktop, it downloads the
+AppImage from the latest release and opens the installer window:
 
 ```sh
 curl -sSL https://raw.githubusercontent.com/pdomain/pdomain-ocr-simple-gui/master/install.sh | sh
@@ -44,10 +35,10 @@ curl -sSL https://raw.githubusercontent.com/pdomain/pdomain-ocr-simple-gui/maste
 The wizard walks you through the gated install steps (uv, `uv tool install`,
 desktop shortcut).
 
-On non-desktop systems (CI, headless servers, macOS, non-x86\_64), or when the
-AppImage asset is unavailable, the script falls back to a uv-tool install
-automatically. The next release will carry the AppImage; until then, the
-one-liner installs via uv.
+On macOS, on servers without a desktop, on other processors, or when the latest
+release has no AppImage, the script installs the app with uv instead. v0.5.7 has
+no AppImage. On macOS, this install adds a terminal command, not an app in
+Applications.
 
 To skip the AppImage wizard and use uv-tool directly:
 
@@ -59,7 +50,7 @@ curl -sSL https://raw.githubusercontent.com/pdomain/pdomain-ocr-simple-gui/maste
 ### Tier 2 — AppImage download (Linux x86\_64)
 
 Download the `.AppImage` from the [Releases](https://github.com/pdomain/pdomain-ocr-simple-gui/releases) page.
-The next release will carry this asset.
+v0.5.7 does not have this file. Later releases do.
 
 Browsers download files without the executable bit set — this is standard Linux
 behavior, not specific to this app. You must mark the file executable once before
@@ -86,14 +77,13 @@ uv tool install pdomain-ocr-simple-gui --python 3.13 \
   --index pdomain=https://pdomain.github.io/pdomain-index-pip/simple/
 ```
 
-Windows: from a checkout that includes `install.ps1`, run this in PowerShell:
+Windows: run this in PowerShell:
 
 ```powershell
-Get-Content -Raw .\install.ps1 | Invoke-Expression
+irm https://raw.githubusercontent.com/pdomain/pdomain-ocr-simple-gui/master/install.ps1 | iex
 ```
 
-The PowerShell installer is new after v0.5.7; that release does not include it.
-Use the local file until a release or published checkout provides it.
+This install adds a terminal command, not a Start menu icon.
 The script installs uv if needed, verifies the latest release wheel and
 reinstalls the app for your account. Only a missing or outdated Visual C++
 runtime needs administrator approval. The script never restarts Windows.
@@ -102,7 +92,7 @@ To select a release, set `PD_SIMPLE_GUI_INSTALL_VERSION`, for example `0.5.7`.
 Set `PD_SIMPLE_GUI_INSTALL_PYTHON` to choose another supported Python version.
 CUDA detection selects the matching PyTorch build. The installer does not
 install the NVIDIA driver or CuPy. Without a driver it installs CPU PyTorch
-and prints the driver steps. Linux and Windows install windows have a
+and prints the driver steps. The Linux install window has a
 **GPU setup guide** button. On Apple silicon, the app uses Metal when available.
 The steps are in [NVIDIA GPU setup](docs/usage/nvidia-gpu-setup.md).
 In PowerShell, `$env:CUDA_VERSION` overrides CUDA detection in that same

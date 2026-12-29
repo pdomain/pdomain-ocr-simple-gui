@@ -2,7 +2,7 @@
 Status: draft
 Owner: CT
 Created: 2026-11-14
-Last verified: 2026-12-10
+Last verified: 2026-12-29
 Kind: usage
 ---
 
@@ -12,9 +12,10 @@ Use OCR Simple GUI to read prepared page images, check the text, save correction
 and download the results. OCR means optical character recognition: software reads
 printed words in an image and turns them into editable text.
 
-Install it with one click, then open it with one click. The installer and the
-app icon were tested on Linux and Windows. The macOS installer is built and was
-not run on a Mac for this guide.
+On Linux, you can install it with one click and open it with one click. Releases
+after v0.5.7 contain the Linux installer. No release contains a Windows Setup
+program or a macOS installer. On Windows and macOS,
+[install from a terminal](../../README.md#install).
 
 This walkthrough submits all 386 prepared page images from *The Four Men: A Farrago*
 by Hilaire Belloc, then reviews representative pages. You can submit a whole
@@ -37,9 +38,8 @@ recording notes and runtime evidence from these user steps.
 
 ## One-click install
 
-Open the installer and click **Install**. You do not type the install commands.
-
-On Linux, the window asks to install OCR Simple GUI and its Python packages
+On Linux, open the AppImage installer and click **Install**. You do not type the
+install commands. The window asks to install OCR Simple GUI and its Python packages
 for your user account. Click **Install**. Wait until the log says
 "Installation complete. Open OCR Simple GUI from your applications menu."
 Then click **Close**.
@@ -48,11 +48,14 @@ Then click **Close**.
 
 ![Linux installer finished and ready to close](images/one-click/02-install-linux-done.png)
 
-On Windows, open OCR Simple GUI Setup. The window asks to install the app for
-this Windows account. Internet is required for Python and the OCR packages.
-Windows may ask permission for the Microsoft runtime. Click **Install**.
+On Windows, run the PowerShell command in the
+[install steps](../../README.md#install). You need internet for Python and the
+OCR packages. Windows may ask permission for the Microsoft runtime.
 
-![Windows Setup asking for one click](images/one-click/04-install-windows.png)
+A Windows Setup program exists as a test build only. You cannot download it from
+a release. This picture shows the test build.
+
+![Test build of Windows Setup asking for one click](images/one-click/04-install-windows.png)
 
 The Linux log can show a path warning from the test account. You do not type
 that warning. The line that matters is the instruction to open the app from
@@ -60,22 +63,24 @@ your applications menu.
 
 ## One-click run
 
-Open **OCR Simple GUI** from your applications menu on Linux, or from the
-Start menu on Windows. The app opens in your browser. You do not open a terminal.
+On Linux, open **OCR Simple GUI** from your applications menu. The app opens in
+your browser. You do not open a terminal.
+
+On Windows and macOS, run `pdomain-ocr-simple-gui` in a terminal. The Windows
+picture below shows the test build, which adds a Start menu icon.
 
 ![The Linux app opened from its icon](images/one-click/03-run-linux.png)
 
 ![The Windows app opened in the browser](images/one-click/05-run-windows.png)
 
 The Windows capture shows two browser tabs and a reconnecting notice. If the
-page says it is reconnecting because the app stopped, open the app icon again.
+page says it is reconnecting because the app stopped, open the app again.
 A second open uses the app that is already running.
 
 The browser top bar has no Quit button. Closing one browser tab leaves the app
 running while another tab is open. After the last browser window or tab closes,
 the app stops about a minute later, once current work finishes, unless **Keep
 app running after all windows and tabs close** is on under **Settings → App**.
-On macOS, you can also choose **Quit OCR Simple GUI** from the app menu.
 
 ## Before you start
 
@@ -334,8 +339,7 @@ a folder and click **Save**. Existing jobs stay in their earlier location.
 Save edits and wait for OCR to finish before stopping. Close every OCR Simple
 GUI browser window and tab. The app stops about a minute after the last tab
 closes, once current work finishes, unless **Keep app running after all
-windows and tabs close** is on under **Settings → App**. On macOS, choose
-**Quit OCR Simple GUI** from the app menu.
+windows and tabs close** is on under **Settings → App**.
 
 Closing one browser tab while another stays open leaves the app running.
 Closing the last tab keeps stored jobs on disk, and unfinished OCR keeps

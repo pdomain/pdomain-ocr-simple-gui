@@ -52,6 +52,8 @@ This roadmap does not restate that design.
 
 Graphical Windows and Linux installers have native acceptance evidence.
 The macOS installer bundle and its acceptance workflow are implemented.
+Releases attach only the Linux installer. The Windows Setup program and the
+macOS installer ZIP are test builds until the release script attaches them.
 The remaining checks are native macOS install and uninstall and actual
 Windows and macOS upgrade and rollback runs. Repeat the Linux installed-wheel
 upgrade and rollback on the release candidate and retain the run log.

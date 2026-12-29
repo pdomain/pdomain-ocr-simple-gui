@@ -2,7 +2,7 @@
 Status: active
 Owner: CT
 Created: 2026-11-15
-Last verified: 2026-12-10
+Last verified: 2026-12-29
 Kind: usage
 ---
 
@@ -42,11 +42,19 @@ If you use the desktop wizard and Driver Version is below 525, do not click Inst
 
 The Linux and Windows install scripts still download the CUDA build of PyTorch when `nvidia-smi` prints any CUDA version. That includes a Driver Version below 525.
 
-OCR Simple GUI: open the installer and click Install.
+OCR Simple GUI on a Linux desktop: open the AppImage installer and click Install.
 
-On Linux and macOS you can also run `install.sh`.
+OCR Simple GUI on Linux or macOS, in a terminal:
 
-On Windows, run `install.ps1` in PowerShell only when that file is already on the computer. If it is not, click Install.
+```sh
+curl -sSL https://raw.githubusercontent.com/pdomain/pdomain-ocr-simple-gui/master/install.sh | sh
+```
+
+OCR Simple GUI on Windows PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/pdomain/pdomain-ocr-simple-gui/master/install.ps1 | iex
+```
 
 Command-line OCR on Linux and macOS:
 
@@ -78,11 +86,11 @@ On macOS, wait for the window that says the installation is complete, then click
 
 The install stayed on the CPU when the installer prints `falling back to CPU`, `CPU-only`, or `GPU acceleration step will be skipped`.
 
-Either button opens this page. On Linux and Windows the install window button is **GPU setup guide**. On macOS the button is **GPU guide**.
+The **GPU setup guide** button in the Linux install window opens this page.
 
 If OCR Simple GUI is already open, close all of its browser windows and tabs and wait about a minute for it to stop. The app stops once current work finishes, unless **Keep app running after all windows and tabs close** is on under **Settings → App**. Turn that setting off before closing the tabs if you enabled it.
 
-Then open OCR Simple GUI from your applications menu on Linux, or from the Start menu on Windows.
+Then open OCR Simple GUI from your applications menu on Linux. If you installed from a terminal, run `pdomain-ocr-simple-gui`.
 
 1. Drop in a folder of page images.
 2. Open Settings, then Compute.
@@ -104,13 +112,11 @@ $env:CUDA_VERSION = "13.0"
 irm https://raw.githubusercontent.com/pdomain/pdomain-ocr-cli/master/install.ps1 | iex
 ```
 
-OCR Simple GUI: set `$env:CUDA_VERSION` the same way, then run `install.ps1` again in that window.
+OCR Simple GUI: set `$env:CUDA_VERSION` the same way, then run the OCR Simple GUI command above again in that window.
 
 Do not use the command-line command above for the GUI.
 
-The Windows Setup window and `install.sh` ignore `CUDA_VERSION`. They only parse `nvidia-smi`.
-
-A value you set in one PowerShell window is not visible to Setup.
+`install.sh` and the Linux install window ignore `CUDA_VERSION`. They only parse `nvidia-smi`.
 
 ## Check whether a driver is already installed
 

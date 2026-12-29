@@ -2,7 +2,7 @@
 Status: active
 Owner: CT
 Created: 2026-05-17
-Last verified: 2026-12-16
+Last verified: 2026-12-29
 Kind: runbook
 ---
 
@@ -29,9 +29,8 @@ can bootstrap it.
 Run `install.sh` from a release checkout or release bundle. It uses the
 AppImage installer wizard when the latest release carries the AppImage and a
 graphical session is available. Otherwise it installs the plain
-`pdomain-ocr-simple-gui` package with `uv tool install`. The next release after
-v0.5.7 will carry the AppImage again; until then, `install.sh` installs through
-`uv tool install`. The application is browser-based; there is no supported
+`pdomain-ocr-simple-gui` package with `uv tool install`. v0.5.7 has no AppImage;
+later releases do. The application is browser-based; there is no supported
 `desktop` extra or Qt launch mode.
 
 For a direct fallback install, run:
