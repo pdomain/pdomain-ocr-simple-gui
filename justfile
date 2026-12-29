@@ -425,7 +425,9 @@ clean:
     find . -type d -name ".pytest_cache" -exec rm -rf {} + 2>/dev/null || true
     find . -type d -name "*.egg-info" -exec rm -rf {} + 2>/dev/null || true
     find . -type d -name ".ruff_cache" -exec rm -rf {} + 2>/dev/null || true
-    rm -rf dist/ 2>/dev/null || true
+    # dist/ can also hold proof files from Windows tests.
+    rm -rf dist/pdomain_ocr_simple_gui-*.whl dist/pdomain_ocr_simple_gui-*.tar.gz dist/release-v* \
+        dist/pdomain-ocr-simple-gui-installer-x86_64.AppImage* dist/OCR-Simple-GUI-Installer.AppImage
     # Finished test runs under BUILD_SCRATCH_ROOT; runs still in use stay.
     scripts/clean-build-scratch pdomain-ocr-simple-gui
 
@@ -457,11 +459,14 @@ build-appimage out="dist":
     #!/usr/bin/env bash
     set -euo pipefail
     if [[ -n "${AI:-}" ]]; then exec just --quiet _ai build-appimage "{{ out }}"; fi
-    rm -rf dist
-    just --quiet build
-    wheels=(dist/*.whl)
+    just --quiet frontend-build
+    # A folder of its own, so older wheels in dist/ can stay.
+    wheel_dir="$(mktemp -d)"
+    trap 'rm -rf "$wheel_dir"' EXIT
+    uv build --wheel --out-dir "$wheel_dir"
+    wheels=("$wheel_dir"/*.whl)
     if [[ "${#wheels[@]}" -ne 1 || ! -f "${wheels[0]}" ]]; then
-        echo "ERROR: Expected one wheel in dist/ for AppImage build." >&2
+        echo "ERROR: Expected one wheel for the AppImage build." >&2
         exit 1
     fi
     ./installer/build_appimage.sh --out "{{ out }}" --wheel "${wheels[0]}"

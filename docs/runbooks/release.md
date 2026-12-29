@@ -40,17 +40,23 @@ just release-major
 
 The helper works in this order:
 
-1. It builds one wheel, one source distribution, and the Linux x86_64 AppImage
+1. It records the current commit, then runs the preflight.
+2. It builds one wheel, one source archive, and the Linux x86_64 AppImage
    with its `.sha256` checksum.
-2. It checks that each file exists, is not empty, and has the new version.
-3. It creates an annotated tag, and pushes `master` and the tag together.
-4. It publishes the four files as a GitHub Release.
+3. It checks that each file exists, is not empty, and has the new version. It
+   stops if a file is missing or if a new commit was made in the meantime.
+4. It tags the recorded commit, and pushes that commit and the tag together.
+5. It publishes the four files as a GitHub Release.
 
 It does all of this locally: the workflows were removed on 2026-09-13.
 
-In `dist/`, the helper replaces only the files for the version it builds.
-Older builds and proof files from Windows tests stay. `just clean` and
-`just build-appimage` still delete the whole `dist/` folder.
+The helper does not clear `dist/`. Older builds and proof files from Windows
+tests stay. The AppImage name has no version, so each release puts its AppImage
+and checksum in `dist/release-<tag>/`. `just clean` and `just build-appimage`
+remove only files that this repo builds.
+
+`FORCE=1` skips the clean-tree and branch checks. It still refuses a commit
+that is not on `master`.
 
 Publishing to the index is a separate, manual step, with no dispatch and no
 scheduled fallback:
@@ -69,9 +75,21 @@ Before a release that affects Windows, also do the manual
 
 ## Rollback
 
-Do not rewrite a published tag. If preflight or the build fails, the helper
-stops before it tags or pushes. If the push fails, the helper removes the local
-tag. Fix the cause and run the same recipe again. If only the GitHub Release
-fails, run the `gh release create` command the helper prints. If a published
-artifact or the index publish is wrong, correct the defect and cut a new patch
-release.
+Do not rewrite a published tag. What to do depends on where the helper stopped.
+Its last message says which case applies:
+
+- **Preflight or build failed.** Nothing was tagged or pushed. Fix the cause and
+  run the same recipe again.
+- **Push failed or was interrupted.** The helper asks GitHub whether the tag
+  arrived.
+  - If the tag is there after a failed push, the helper carries on. After an
+    interrupted push, it prints the command that finishes the release.
+  - If the tag is not there, the helper removes the local tag. Fix the cause and
+    run the same recipe again.
+  - If GitHub cannot be reached, the helper keeps the local tag and prints the
+    commands to check it. Do not run the recipe again before you have checked.
+- **Only the GitHub Release failed.** Run the `gh release create` command that
+  the helper prints. Do not run the recipe again: it would make another version.
+
+If a published artifact or the index publish is wrong, correct the defect and
+cut a new patch release.

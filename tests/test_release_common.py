@@ -19,6 +19,8 @@ APPIMAGE_NAME = "pdomain-ocr-simple-gui-installer-x86_64.AppImage"
 APPIMAGE_SHA256_NAME = f"{APPIMAGE_NAME}.sha256"
 WHEEL_NAME = "pdomain_ocr_simple_gui-0.6.0-py3-none-any.whl"
 SDIST_NAME = "pdomain_ocr_simple_gui-0.6.0.tar.gz"
+# The AppImage name has no version, so each release keeps its own in a versioned folder.
+STAGED = "dist/release-v0.6.0"
 
 
 def _write_executable(path: Path, content: str) -> None:
@@ -52,7 +54,7 @@ class ReleaseSandbox:
             """#!/usr/bin/env bash
 set -eu
 RELEASE_REPO="pdomain/pdomain-ocr-simple-gui"
-RELEASE_PREFLIGHT="true"
+RELEASE_PREFLIGHT="${TEST_PREFLIGHT:-true}"
 . "$(dirname "$0")/release-common.sh"
 pd_release_main "$@"
 """,
@@ -77,7 +79,8 @@ set -euo pipefail
 version="${BUILD_VERSION:-${SETUPTOOLS_SCM_PRETEND_VERSION:-0.0.dev0}}"
 mkdir -p dist
 printf 'wheel' > "dist/pdomain_ocr_simple_gui-$version-py3-none-any.whl"
-printf 'sdist' > "dist/pdomain_ocr_simple_gui-$version.tar.gz"
+[[ -n "${NO_SDIST:-}" ]] || printf 'sdist' > "dist/pdomain_ocr_simple_gui-$version.tar.gz"
+[[ -z "${COMMIT_DURING_BUILD:-}" ]] || git commit -q --allow-empty -m "another agent"
 [[ -z "${DIRTY_BUILD:-}" ]] || echo changed >> tracked.txt
 """,
         )
@@ -118,6 +121,10 @@ printf '%s\\n' "$@" > "{self.gh_log}"
             check=False,
         )
 
+    def wrap_git(self, script: str) -> None:
+        """Put a git wrapper first on PATH; ``$real`` runs the real git."""
+        _write_executable(self.bin / "git", f'#!/usr/bin/env bash\nreal="{shutil.which("git")}"\n{script}\n')
+
     def remote_state(self) -> tuple[str, str]:
         return self.git("tag", cwd=self.origin), self.git("rev-parse", "master", cwd=self.origin)
 
@@ -133,18 +140,23 @@ def test_release_attaches_wheel_sdist_appimage_and_checksum(sandbox: ReleaseSand
 
     assert sandbox.appimage_log.read_text(encoding="utf-8").splitlines() == [
         "--out",
-        "dist",
+        STAGED,
         "--wheel",
         f"dist/{WHEEL_NAME}",
     ]
     expected_digest = hashlib.sha256(b"fake-appimage-payload\n").hexdigest()
-    sha_file = sandbox.work / "dist" / APPIMAGE_SHA256_NAME
+    sha_file = sandbox.work / STAGED / APPIMAGE_SHA256_NAME
     assert sha_file.read_text(encoding="utf-8").strip() == f"{expected_digest}  {APPIMAGE_NAME}"
 
     gh_args = sandbox.gh_log.read_text(encoding="utf-8").splitlines()
     assert gh_args[:3] == ["release", "create", "v0.6.0"]
     assert sorted(arg for arg in gh_args if arg.startswith("dist/")) == sorted(
-        f"dist/{name}" for name in (WHEEL_NAME, SDIST_NAME, APPIMAGE_NAME, APPIMAGE_SHA256_NAME)
+        [
+            f"dist/{WHEEL_NAME}",
+            f"dist/{SDIST_NAME}",
+            f"{STAGED}/{APPIMAGE_NAME}",
+            f"{STAGED}/{APPIMAGE_SHA256_NAME}",
+        ]
     )
     tags, remote_master = sandbox.remote_state()
     assert sorted(tags.splitlines()) == ["v0.5.7", "v0.6.0"]
@@ -158,8 +170,19 @@ def test_release_attaches_wheel_sdist_appimage_and_checksum(sandbox: ReleaseSand
         {"FAIL_APPIMAGE": "1"},
         {"BUILD_VERSION": "0.6.1.dev0"},
         {"DIRTY_BUILD": "1"},
+        {"NO_SDIST": "1"},
+        {"COMMIT_DURING_BUILD": "1"},
+        {"TEST_PREFLIGHT": "git commit -q --allow-empty -m 'another agent'"},
     ],
-    ids=["build", "appimage", "wrong-version", "build-changes-tracked-files"],
+    ids=[
+        "build",
+        "appimage",
+        "wrong-version",
+        "build-changes-tracked-files",
+        "no-source-archive",
+        "commit-during-build",
+        "commit-during-preflight",
+    ],
 )
 def test_failed_build_tags_and_pushes_nothing(sandbox: ReleaseSandbox, failure: dict[str, str]) -> None:
     before = sandbox.remote_state()
@@ -179,6 +202,9 @@ def test_release_keeps_other_files_in_dist(sandbox: ReleaseSandbox) -> None:
         dist / "windows-gui-vc-proof/result.png",
         dist / "pdomain_ocr_simple_gui-0.5.7-py3-none-any.whl",
         dist / "pdomain_ocr_simple_gui-0.5.8.dev93.tar.gz",
+        dist / "other_tool-0.6.0-py3-none-any.whl",
+        dist / APPIMAGE_NAME,
+        dist / "release-v0.5.9" / APPIMAGE_NAME,
     ]
     for path in kept:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -188,10 +214,11 @@ def test_release_keeps_other_files_in_dist(sandbox: ReleaseSandbox) -> None:
     result = sandbox.release()
 
     assert result.returncode == 0, result.stderr
-    assert [path.read_text(encoding="utf-8") for path in kept] == ["keep"] * 3
+    assert [path.read_text(encoding="utf-8") for path in kept] == ["keep"] * len(kept)
     assert (dist / WHEEL_NAME).read_text(encoding="utf-8") == "wheel"
     gh_args = sandbox.gh_log.read_text(encoding="utf-8").splitlines()
-    assert not [arg for arg in gh_args if "0.5." in arg]
+    assert len([arg for arg in gh_args if arg.startswith("dist/")]) == 4
+    assert not [arg for arg in gh_args if "0.5." in arg or "other_tool" in arg]
 
 
 def test_rejected_push_leaves_no_tag_behind(sandbox: ReleaseSandbox) -> None:
@@ -209,11 +236,84 @@ def test_rejected_push_leaves_no_tag_behind(sandbox: ReleaseSandbox) -> None:
     assert not sandbox.gh_log.exists()
 
 
+def test_push_that_lands_but_reports_failure_still_publishes(sandbox: ReleaseSandbox) -> None:
+    sandbox.wrap_git('"$real" "$@" || exit; [[ "$1" != push ]] || exit 128')
+
+    result = sandbox.release()
+
+    assert result.returncode == 0, result.stderr
+    assert "v0.6.0" in sandbox.remote_state()[0].splitlines()
+    assert "v0.6.0" in sandbox.git("tag").splitlines()
+    assert sandbox.gh_log.read_text(encoding="utf-8").startswith("release\ncreate\nv0.6.0\n")
+
+
+def test_failed_push_with_unreachable_remote_keeps_the_tag(sandbox: ReleaseSandbox) -> None:
+    sandbox.wrap_git('case "$1" in push | ls-remote) exit 128 ;; esac; exec "$real" "$@"')
+
+    result = sandbox.release()
+
+    assert result.returncode != 0
+    assert "v0.6.0" in sandbox.git("tag").splitlines()
+    assert "git ls-remote" in result.stderr
+    assert not sandbox.gh_log.exists()
+
+
+def test_tag_already_taken_on_the_remote_is_not_published(sandbox: ReleaseSandbox) -> None:
+    sandbox.wrap_git(
+        'if [[ "$1" = push ]]; then "$real" -C "$PWD" push -q origin HEAD~1:refs/tags/v0.6.0; exit 1; fi\n'
+        'exec "$real" "$@"'
+    )
+
+    result = sandbox.release()
+
+    assert result.returncode != 0
+    assert "different v0.6.0" in result.stderr
+    assert "v0.6.0" not in sandbox.git("tag").splitlines()
+    assert not sandbox.gh_log.exists()
+
+
+def test_interrupted_push_removes_the_local_tag(sandbox: ReleaseSandbox) -> None:
+    before = sandbox.remote_state()
+    sandbox.wrap_git('[[ "$1" != push ]] || { kill -INT "$PPID"; sleep 0.2; exit 130; }\nexec "$real" "$@"')
+
+    result = sandbox.release()
+
+    assert result.returncode != 0
+    assert sandbox.remote_state() == before
+    assert "v0.6.0" not in sandbox.git("tag").splitlines()
+
+
+def test_force_refuses_a_commit_outside_the_release_branch(sandbox: ReleaseSandbox) -> None:
+    before = sandbox.remote_state()
+    sandbox.git("checkout", "-q", "-b", "feature")
+    sandbox.git("commit", "--allow-empty", "-m", "feature work")
+
+    result = sandbox.release(FORCE="1")
+
+    assert result.returncode != 0
+    assert "not on master" in result.stderr
+    assert sandbox.remote_state() == before
+    assert "v0.6.0" not in sandbox.git("tag").splitlines()
+
+
+def test_force_releases_an_older_commit_on_the_release_branch(sandbox: ReleaseSandbox) -> None:
+    sandbox.git("push", "origin", "master")
+    sandbox.git("checkout", "-q", "--detach", "HEAD~1")
+
+    result = sandbox.release(FORCE="1")
+
+    assert result.returncode == 0, result.stderr
+    assert sandbox.git("rev-parse", "v0.6.0^{commit}") == sandbox.git("rev-parse", "HEAD")
+    assert sandbox.remote_state()[1] == sandbox.git("rev-parse", "master")
+
+
 def test_failed_github_release_prints_the_command_to_finish(sandbox: ReleaseSandbox) -> None:
     result = sandbox.release(FAIL_GH="1")
 
     assert result.returncode != 0
     assert f"gh release create v0.6.0 dist/{WHEEL_NAME}" in result.stderr
+    assert f"{STAGED}/{APPIMAGE_NAME}" in result.stderr
+    assert "Do not run the release again" in result.stderr
 
 
 def test_skip_push_builds_and_tags_locally_only(sandbox: ReleaseSandbox) -> None:
@@ -224,20 +324,74 @@ def test_skip_push_builds_and_tags_locally_only(sandbox: ReleaseSandbox) -> None
     assert result.returncode == 0, result.stderr
     assert sandbox.remote_state() == before
     assert "v0.6.0" in sandbox.git("tag").splitlines()
-    assert (sandbox.work / "dist" / APPIMAGE_NAME).is_file()
+    assert (sandbox.work / STAGED / APPIMAGE_NAME).is_file()
     assert not sandbox.gh_log.exists()
 
 
-def test_just_build_appimage_recipe_invokes_builder_with_wheel_and_sha256() -> None:
-    """The build-appimage just recipe builds the wheel, runs build_appimage.sh, and writes a .sha256 file."""
-    result = subprocess.run(
-        ["just", "--show", "build-appimage"],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
+@pytest.fixture
+def just_checkout(tmp_path: Path) -> Path:
+    """A folder with the real justfile, stub build tools and files that must stay in dist/."""
+    work = tmp_path / "checkout"
+    for directory in ("installer", "scripts", "bin", "frontend", "dist/windows-gui-vc-proof"):
+        (work / directory).mkdir(parents=True)
+    _ = shutil.copy2(os.path.join(REPO_ROOT, "justfile"), work / "justfile")
+    _write_executable(work / "scripts/clean-build-scratch", "#!/bin/sh\n")
+    _write_executable(work / "bin/wait-for-cpu", "#!/bin/sh\n")
+    _write_executable(
+        work / "bin/uv",
+        f"""#!/usr/bin/env bash
+set -euo pipefail
+[[ "$1 $2 $3" = "build --wheel --out-dir" ]]
+echo wheel > "$4/{WHEEL_NAME}"
+""",
     )
-    assert result.returncode == 0, result.stderr
-    assert "installer/build_appimage.sh" in result.stdout
-    assert "--wheel" in result.stdout
-    assert ".sha256" in result.stdout
+    _ = (work / "frontend/pnpm-workspace.yaml").write_text("", encoding="utf-8")
+    _write_executable(work / "bin/pnpm", "#!/bin/sh\n")
+    _write_executable(
+        work / "installer/build_appimage.sh",
+        f"""#!/usr/bin/env bash
+set -euo pipefail
+[[ "$1" = --out && "$3" = --wheel && -f "$4" ]]
+echo appimage > "$2/{APPIMAGE_NAME}"
+""",
+    )
+    for name in ("windows-gui-vc-proof/result.png", "other_tool-1.0.tar.gz"):
+        _ = (work / "dist" / name).write_text("keep", encoding="utf-8")
+    return work
+
+
+def _just(checkout: Path, *args: str) -> None:
+    environment = {key: value for key, value in os.environ.items() if key != "AI"}
+    environment["PATH"] = f"{checkout / 'bin'}{os.pathsep}{environment['PATH']}"
+    result = subprocess.run(
+        ["just", *args], cwd=checkout, env=environment, capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def _assert_proof_files_kept(checkout: Path) -> None:
+    for name in ("windows-gui-vc-proof/result.png", "other_tool-1.0.tar.gz"):
+        assert (checkout / "dist" / name).read_text(encoding="utf-8") == "keep"
+
+
+def test_just_build_appimage_keeps_other_files_in_dist(just_checkout: Path) -> None:
+    _just(just_checkout, "build-appimage")
+
+    dist = just_checkout / "dist"
+    digest = hashlib.sha256((dist / APPIMAGE_NAME).read_bytes()).hexdigest()
+    assert (dist / APPIMAGE_SHA256_NAME).read_text(encoding="utf-8").strip() == f"{digest}  {APPIMAGE_NAME}"
+    _assert_proof_files_kept(just_checkout)
+
+
+def test_just_clean_removes_only_built_files_from_dist(just_checkout: Path) -> None:
+    dist = just_checkout / "dist"
+    built = [dist / name for name in (WHEEL_NAME, SDIST_NAME, APPIMAGE_NAME, APPIMAGE_SHA256_NAME)]
+    built += [dist / "OCR-Simple-GUI-Installer.AppImage", dist / "release-v0.6.0" / APPIMAGE_NAME]
+    for path in built:
+        path.parent.mkdir(exist_ok=True)
+        _ = path.write_text("built", encoding="utf-8")
+
+    _just(just_checkout, "clean")
+
+    assert [path for path in built if path.exists()] == []
+    _assert_proof_files_kept(just_checkout)

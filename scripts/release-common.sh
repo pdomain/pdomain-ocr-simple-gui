@@ -8,10 +8,12 @@
 #   RELEASE_PREFLIGHT         command run before tagging, defaults to just ci-slow
 #   RELEASE_VERSION_SOURCE    tags or uv, defaults to tags
 #   RELEASE_VERSION_FILES     files committed for RELEASE_VERSION_SOURCE=uv
-#   RELEASE_BUILD             command that writes the artifacts to dist/, defaults
-#                             to just build; ":" for a repo that ships none
+#   RELEASE_BUILD             command that writes one wheel and one source archive
+#                             to dist/, defaults to just build; ":" for a repo
+#                             that ships none
 #
 # The artifacts are built and checked before anything is tagged or pushed.
+# The commit is recorded before preflight; only that commit is tagged and pushed.
 
 set -eu
 
@@ -66,7 +68,12 @@ pd_release_main() {
         fi
     else
         echo "WARNING: FORCE=1; skipping repo-state guards. Preflight still runs."
+        if ! pd_is_on_branch "$RELEASE_BRANCH" && ! pd_is_on_branch "origin/$RELEASE_BRANCH"; then
+            echo "ERROR: HEAD is not on $RELEASE_BRANCH. FORCE=1 does not release other branches." >&2
+            exit 1
+        fi
     fi
+    release_commit=$(git rev-parse HEAD)
 
     if [ "$RELEASE_VERSION_SOURCE" = "uv" ]; then
         echo "Bumping project version with uv: $BUMP"
@@ -99,6 +106,7 @@ pd_release_main() {
         echo "ERROR: Preflight failed. No tag created." >&2
         exit 1
     fi
+    pd_check_release_commit
 
     if [ "$RELEASE_VERSION_SOURCE" = "uv" ]; then
         git add $RELEASE_VERSION_FILES
@@ -107,41 +115,50 @@ pd_release_main() {
             exit 1
         fi
         git commit -m "chore: release $VERSION"
+        release_commit=$(git rev-parse HEAD)
     fi
 
     pd_build_release_artifacts
 
     echo ""
     echo "Creating annotated tag $VERSION..."
-    git tag -a "$VERSION" -m "Release $VERSION"
+    release_stage=tagged
+    trap pd_on_exit EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    git tag -a "$VERSION" -m "Release $VERSION" "$release_commit"
 
+    push_refs="refs/tags/$VERSION"
+    if ! pd_is_on_branch "origin/$RELEASE_BRANCH"; then
+        push_refs="$release_commit:refs/heads/$RELEASE_BRANCH $push_refs"
+    fi
     create_release="gh release create $VERSION$release_files --generate-notes --verify-tag"
 
     if [ "$SKIP_PUSH" = "1" ]; then
+        release_stage=finished
         echo "INFO: SKIP_PUSH=1; local commit/tag created but not pushed."
         echo "      To publish later:"
-        echo "        git push --atomic origin $RELEASE_BRANCH $VERSION"
+        echo "        git push --atomic origin $push_refs"
         echo "        $create_release"
         return 0
     fi
 
-    echo "Pushing $RELEASE_BRANCH and exact tag $VERSION to origin..."
-    if ! git push --atomic origin "$RELEASE_BRANCH" "refs/tags/$VERSION"; then
-        # A leftover local tag would make the next run skip this version.
-        git tag -d "$VERSION" >/dev/null
-        echo "ERROR: Push failed. The local tag $VERSION was removed; fix the cause and run the release again." >&2
-        exit 1
+    echo "Pushing $release_commit and exact tag $VERSION to origin..."
+    # shellcheck disable=SC2086  # deliberate word splitting over the ref list
+    if ! git push --atomic origin $push_refs; then
+        # The push can land even when its reply is lost.
+        [ "$(pd_remote_tag)" = same ] || exit 1
+        echo "WARNING: The push reported a failure, but $VERSION is on origin. Continuing." >&2
     fi
+    release_stage=pushed
 
     # The self-hosted indexes are generated from the release assets, so a
     # release with no assets publishes nothing installable.
     echo "Creating the GitHub Release for $VERSION..."
     # shellcheck disable=SC2086  # deliberate word splitting over the asset list
-    if ! gh release create "$VERSION" $release_files --generate-notes --verify-tag; then
-        echo "ERROR: $VERSION is pushed, but its GitHub Release was not created. To finish, run:" >&2
-        echo "         $create_release" >&2
-        exit 1
-    fi
+    gh release create "$VERSION" $release_files --generate-notes --verify-tag || exit 1
+    release_stage=finished
     if [ -z "$release_files" ]; then
         echo "No build artifacts to attach; released the tag alone."
     fi
@@ -163,15 +180,89 @@ pd_release_main() {
     fi
 }
 
+pd_is_on_branch() {
+    git merge-base --is-ancestor "${release_commit:-HEAD}" "$1" 2>/dev/null
+}
+
+# Another process can commit here while preflight or the build runs.
+pd_check_release_commit() {
+    [ "$(git rev-parse HEAD)" = "$release_commit" ] \
+        || pd_build_failed "HEAD moved from $release_commit during the release."
+}
+
+# Print whether origin has this release's tag: same, different, absent or unknown.
+pd_remote_tag() {
+    if ! remote_tag=$(git ls-remote origin "refs/tags/$VERSION" 2>/dev/null); then
+        echo unknown
+    elif [ -z "$remote_tag" ]; then
+        echo absent
+    elif [ "${remote_tag%%[!0-9a-f]*}" = "$(git rev-parse "refs/tags/$VERSION")" ]; then
+        echo same
+    else
+        echo different
+    fi
+}
+
+# Tell the user how to continue when the release stops after the tag was made.
+pd_on_exit() {
+    status=$?
+    trap '' HUP INT TERM
+    [ "$release_stage" != finished ] || return 0
+    git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null || return 0
+
+    remote=same
+    [ "$release_stage" = pushed ] || remote=$(pd_remote_tag)
+    case "$remote" in
+    same)
+        echo "ERROR: $VERSION is pushed, but its GitHub Release was not created." >&2
+        echo "       Do not run the release again: that would make another version. To finish, run:" >&2
+        echo "         $create_release" >&2
+        ;;
+    unknown)
+        echo "ERROR: The push failed, and origin could not be checked. The local tag $VERSION was kept." >&2
+        echo "       Do not run the release again yet. First run:" >&2
+        echo "         git ls-remote origin refs/tags/$VERSION" >&2
+        echo "       If it prints a line, finish with:" >&2
+        echo "         $create_release" >&2
+        echo "       If it prints nothing, run git tag -d $VERSION and then the release again." >&2
+        ;;
+    *)
+        # A leftover local tag would make the next run skip this version.
+        git tag -d "$VERSION" >/dev/null
+        if [ "$remote" = different ]; then
+            echo "ERROR: origin already has a different $VERSION. The local tag was removed." >&2
+        else
+            echo "ERROR: Push failed. The local tag $VERSION was removed; fix the cause and run the release again." >&2
+        fi
+        ;;
+    esac
+    [ "$status" -ne 0 ] || exit 1
+}
+
 pd_build_failed() {
     echo "ERROR: $1" >&2
-    echo "       Nothing was tagged or pushed. Fix the build and run the release again." >&2
+    echo "       Nothing was tagged or pushed. Fix the cause and run the release again." >&2
     exit 1
 }
 
-# Build $VERSION into dist/ and list the files to attach in release_files.
-# Only this version's files are replaced; dist/ can also hold older builds and
-# proof files from native installer tests.
+# Print the one file matching a dist/ pattern that this build wrote.
+pd_built_file() {
+    found=""
+    for f in dist/$1; do
+        # An older file with the same version is not from this build.
+        if [ ! -e "$f" ] || [ "$build_started" -nt "$f" ]; then continue; fi
+        [ -s "$f" ] || pd_build_failed "$f is empty."
+        [ -z "$found" ] || pd_build_failed "Expected one $VERSION file like $1, found $found and $f."
+        found=$f
+    done
+    [ -n "$found" ] || pd_build_failed "The build wrote no $VERSION file like $1 to dist/."
+    echo "$found"
+}
+
+# Build $VERSION and list the files to attach in release_files. Nothing else in
+# dist/ is removed: it can also hold older builds and proof files from native
+# installer tests. The AppImage name has no version, so it goes in a folder of
+# its own and a later release cannot replace it.
 pd_build_release_artifacts() {
     release_files=""
     RELEASE_BUILD=${RELEASE_BUILD:-just build}
@@ -180,43 +271,37 @@ pd_build_release_artifacts() {
     fi
 
     number=${VERSION#v}
-    appimage="dist/pdomain-ocr-simple-gui-installer-x86_64.AppImage"
-    rm -f dist/*-"$number"-*.whl dist/*-"$number".tar.gz dist/*-"$number".tgz \
-        "$appimage" "$appimage.sha256" dist/OCR-Simple-GUI-Installer.AppImage
+    mkdir -p dist
+    build_started=$(mktemp)
 
     # No tag exists yet, so hatch-vcs is told the version.
     echo "Building release artifacts: $RELEASE_BUILD"
     SETUPTOOLS_SCM_PRETEND_VERSION="$number" sh -c "$RELEASE_BUILD" \
         || pd_build_failed "Release build failed for $VERSION."
 
-    wheel=""
-    for f in dist/*-"$number"-*.whl dist/*-"$number".tar.gz dist/*-"$number".tgz; do
-        [ -e "$f" ] || continue
-        [ -s "$f" ] || pd_build_failed "$f is empty."
-        case "$f" in
-        *.whl)
-            [ -z "$wheel" ] || pd_build_failed "Expected one $VERSION wheel in dist/, found more."
-            wheel=$f
-            ;;
-        esac
-        release_files="$release_files $f"
-    done
-    [ -n "$release_files" ] || pd_build_failed "The build wrote no $VERSION artifacts to dist/."
+    wheel=$(pd_built_file "*-$number-*.whl")
+    sdist=$(pd_built_file "*-$number.tar.gz")
+    rm -f "$build_started"
+    release_files=" $wheel $sdist"
 
     if [ -x "./installer/build_appimage.sh" ]; then
-        [ -n "$wheel" ] || pd_build_failed "No $VERSION wheel in dist/ for the AppImage build."
+        staged="dist/release-$VERSION"
+        appimage="pdomain-ocr-simple-gui-installer-x86_64.AppImage"
+        rm -rf "$staged"
+        mkdir "$staged"
         echo "Building AppImage installer with bundled wheel: $wheel"
-        ./installer/build_appimage.sh --out dist --wheel "$wheel" || pd_build_failed "AppImage build failed."
-        [ -s "$appimage" ] || pd_build_failed "The AppImage build did not produce $appimage."
+        ./installer/build_appimage.sh --out "$staged" --wheel "$wheel" || pd_build_failed "AppImage build failed."
+        [ -s "$staged/$appimage" ] || pd_build_failed "The AppImage build did not produce $staged/$appimage."
         if command -v sha256sum >/dev/null 2>&1; then
-            (cd dist && sha256sum "${appimage#dist/}" >"${appimage#dist/}.sha256")
+            (cd "$staged" && sha256sum "$appimage" >"$appimage.sha256")
         else
-            (cd dist && shasum -a 256 "${appimage#dist/}" >"${appimage#dist/}.sha256")
+            (cd "$staged" && shasum -a 256 "$appimage" >"$appimage.sha256")
         fi
-        release_files="$release_files $appimage $appimage.sha256"
+        release_files="$release_files $staged/$appimage $staged/$appimage.sha256"
     fi
 
     # The tag must name the source the artifacts came from.
+    pd_check_release_commit
     if [ "$FORCE" != "1" ] && [ -n "$(git status --porcelain)" ]; then
         git status --short >&2
         pd_build_failed "The build changed files in the working tree."
