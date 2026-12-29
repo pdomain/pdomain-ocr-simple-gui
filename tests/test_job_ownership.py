@@ -3,22 +3,26 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import json
+import shutil
 import subprocess
 import sys
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from pdomain_ocr_simple_gui.jobs.job_ownership import claim_job, release_job
 from pdomain_ocr_simple_gui.models import PageResult, ProjectSpec, ProjectStatus
 from pdomain_ocr_simple_gui.storage import get_project_dir, read_project, write_project
 
 if TYPE_CHECKING:
     from collections.abc import Generator
-    from pathlib import Path
 
+    from filelock import FileLock
     from httpx import AsyncClient
 
 # Another copy of the app: it owns the job until the process ends.
@@ -158,6 +162,142 @@ async def test_a_run_leaves_no_lock_file(client_with_source: tuple[AsyncClient, 
 
     assert (await client.get(f"/api/jobs/{job_id}")).json()["state"] == "succeeded"
     assert not (get_project_dir(job_id) / "run.lock").exists()
+
+
+def _write_finished_job(source: str) -> None:
+    _ = _write_unfinished_job(source)
+    spec, status = read_project("job-1")
+    write_project(spec, status.model_copy(update={"state": "succeeded"}))
+
+
+async def test_delete_refuses_a_job_that_another_copy_started_again(
+    client_with_source: tuple[AsyncClient, str], other_copy: subprocess.Popen[str]
+) -> None:
+    """The other copy holds the lock, but has not stored the new state yet."""
+    client, source = client_with_source
+    _write_finished_job(source)
+    stored = _job_files()
+
+    reply = await client.delete("/api/jobs/job-1")
+
+    assert (reply.status_code, reply.json()["detail"]) == (409, "Another copy of the app is running this job")
+    assert _job_files() == stored
+    assert other_copy.poll() is None
+
+
+@pytest.mark.parametrize(("method", "path"), [("DELETE", ""), ("POST", "/rerun")])
+async def test_job_deleted_by_another_copy_is_not_found(
+    client_with_source: tuple[AsyncClient, str], monkeypatch: pytest.MonkeyPatch, method: str, path: str
+) -> None:
+    """The job disappears after the first check, before this copy holds the lock."""
+    client, source = client_with_source
+    _write_finished_job(source)
+
+    def claim_too_late(project_id: str) -> object:
+        shutil.rmtree(get_project_dir(project_id))
+        return claim_job(project_id)
+
+    monkeypatch.setattr("pdomain_ocr_simple_gui.jobs.job_service.claim_job", claim_too_late)
+
+    assert (await client.request(method, f"/api/jobs/job-1{path}")).status_code == 404
+    assert not get_project_dir("job-1").exists()
+
+
+async def test_delete_clears_a_folder_without_a_job(client_with_source: tuple[AsyncClient, str]) -> None:
+    client, _ = client_with_source
+    get_project_dir("job-1").mkdir()
+    (get_project_dir("job-1") / "run.lock").touch()
+
+    assert (await client.delete("/api/jobs/job-1")).status_code == 200
+    assert not get_project_dir("job-1").exists()
+    assert (await client.delete("/api/jobs/job-1")).status_code == 404
+
+
+async def test_delete_holds_the_lock_until_the_job_files_are_gone(
+    client_with_source: tuple[AsyncClient, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows cannot remove the open lock file, so it must go last."""
+    client, source = client_with_source
+    _write_finished_job(source)
+    pages = get_project_dir("job-1") / "pages"
+    pages.mkdir()
+    (pages / "page0.png.txt").touch()
+    left: list[str] = []
+
+    def release(lock: FileLock) -> None:
+        left.extend(path.name for path in get_project_dir("job-1").iterdir())
+        release_job(lock)
+
+    monkeypatch.setattr("pdomain_ocr_simple_gui.jobs.job_service.release_job", release)
+
+    assert (await client.delete("/api/jobs/job-1")).status_code == 200
+    assert left == ["run.lock"]
+    assert not get_project_dir("job-1").exists()
+
+
+async def test_failed_delete_keeps_the_job_and_can_be_tried_again(
+    client_with_source: tuple[AsyncClient, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On Windows a file that another program has open cannot be removed."""
+    client, source = client_with_source
+    _write_finished_job(source)
+    remove_recent = AsyncMock()
+    monkeypatch.setattr("pdomain_ocr_simple_gui.routes.jobs.remove_recent_project", remove_recent)
+
+    with patch("pathlib.Path.unlink", side_effect=PermissionError(13, "The file is in use")):
+        reply = await client.delete("/api/jobs/job-1")
+
+    assert reply.status_code == 503
+    assert "The file is in use" in reply.json()["detail"]
+    remove_recent.assert_not_awaited()
+    assert (await client.get("/api/jobs/job-1")).json()["state"] == "succeeded"
+    assert (await client.delete("/api/jobs/job-1")).status_code == 200
+
+
+async def test_delete_waits_for_a_file_that_is_briefly_open(
+    client_with_source: tuple[AsyncClient, str],
+) -> None:
+    client, source = client_with_source
+    _write_finished_job(source)
+    unlink = Path.unlink
+    failures = [PermissionError(13, "in use"), PermissionError(13, "in use")]
+
+    def busy_unlink(path: Path, *, missing_ok: bool = False) -> None:
+        if path.name == "project.json" and failures:
+            raise failures.pop()
+        unlink(path, missing_ok=missing_ok)
+
+    with patch("pathlib.Path.unlink", busy_unlink):
+        assert (await client.delete("/api/jobs/job-1")).status_code == 200
+    assert not get_project_dir("job-1").exists()
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (OSError(errno.ENOSYS, "Function not implemented"), "does not support file locks"),
+        (OSError(errno.ENOLCK, "No locks available"), "does not support file locks"),
+        (PermissionError(errno.EACCES, "Permission denied"), "Permission denied"),
+    ],
+)
+async def test_a_lock_error_is_explained(
+    client_with_source: tuple[AsyncClient, str], error: OSError, message: str
+) -> None:
+    client, source = client_with_source
+    _write_finished_job(source)
+    payload = {"name": "Job", "source_path": source, "engine": "doctr"}
+
+    with patch("filelock.FileLock.acquire", side_effect=error):
+        replies = [
+            await client.post("/api/jobs", json=payload),
+            await client.post("/api/jobs/job-1/rerun"),
+            await client.post("/api/pages/job-1/0/rerun"),
+            await client.delete("/api/jobs/job-1"),
+        ]
+
+    assert [reply.status_code for reply in replies] == [503] * 4
+    for reply in replies:
+        assert message in reply.json()["detail"]
 
 
 async def _start_job(client: AsyncClient, source: str) -> tuple[asyncio.Task[object], str]:

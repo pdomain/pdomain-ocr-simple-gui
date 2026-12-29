@@ -337,9 +337,9 @@ class TestDeleteJob:
         assert stored["recent_projects"] == [remaining]
         assert stored["default_engine"] == "tesseract"
 
-    async def test_delete_missing_is_204(self, async_client: AsyncClient) -> None:
+    async def test_delete_missing_is_404(self, async_client: AsyncClient) -> None:
         resp = await async_client.delete("/api/jobs/does-not-exist")
-        assert resp.status_code == 204
+        assert resp.status_code == 404
 
     async def test_delete_removes_output_mirror_and_meta_sidecar(self, tmp_path, monkeypatch) -> None:
         """B-RESULTS-014: delete must also remove the output mirror and meta sidecar.

@@ -30,7 +30,8 @@ def claim_job(project_id: str) -> FileLock | None:
     """
     folder = get_project_dir(project_id)
     folder.mkdir(parents=True, exist_ok=True)
-    lock = FileLock(folder / LOCK_NAME, thread_local=False)
+    # Fail rather than fall back to a lock that outlives a crashed app.
+    lock = FileLock(folder / LOCK_NAME, thread_local=False, fallback_to_soft=False)
     try:
         _ = lock.acquire(timeout=0)
     except Timeout:
@@ -44,7 +45,8 @@ def release_job(lock: FileLock) -> None:
     if sys.platform != "win32":
         # Safe only while the lock is held: filelock refuses a lock on a removed file.
         # Windows cannot remove an open file. There, filelock removes it on release.
-        path.unlink(missing_ok=True)
+        with suppress(OSError):
+            path.unlink()
     lock.release()
     with suppress(OSError):
         path.parent.rmdir()

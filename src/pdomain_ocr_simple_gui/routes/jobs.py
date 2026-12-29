@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 import uuid
 from functools import partial
 
@@ -19,13 +18,7 @@ from pdomain_ocr_simple_gui.routes.job_context import (
     batch_stop_requested,
     job_http_errors,
 )
-from pdomain_ocr_simple_gui.storage import (
-    delete_project,
-    read_project,
-    validate_project_id,
-)
-
-logger = logging.getLogger(__name__)
+from pdomain_ocr_simple_gui.storage import validate_project_id
 
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
 
@@ -94,43 +87,23 @@ async def get_job(project_id: str, jobs: JobServiceDependency) -> ProjectStatus:
 @router.delete(
     "/{project_id}",
     response_class=Response,
-    responses={409: {"description": "The job is still running"}},
+    responses={
+        404: {"description": "Project not found"},
+        409: {"description": "The job is still running"},
+        503: {"description": "The job files cannot be locked or removed"},
+    },
     dependencies=[Depends(require_token)],
 )
 async def delete_job(project_id: str, jobs: JobServiceDependency) -> Response:
     """Delete the project, its managed output, and its job metadata."""
     from pdomain_ocr_simple_gui.app import get_prefs_adapter
-    from pdomain_ocr_simple_gui.storage import get_project_dir
 
-    try:
-        validate_project_id(project_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    proj_dir = get_project_dir(project_id)
-    if not proj_dir.exists():
-        return Response(status_code=204)
-
-    # Read the spec and mode before rmtree removes the project and its sidecar.
-    output_dir = ""
-    output_mode: str | None = None
-    try:
-        with job_http_errors():
-            jobs.check_deletable(project_id)
-        spec, _ = read_project(project_id)
-        output_dir = spec.output_dir
-        output_mode = artifacts.read_job_output_mode(project_id)
-    except FileNotFoundError:
-        # No readable spec — canonical dir exists but project.json is gone;
-        # we can still remove the canonical dir + meta below.
-        logger.warning(
-            "delete_job: project dir present but project.json unreadable; output mirror cannot be located",
-            extra={"context": f"project_id={project_id!r}"},
-        )
-
+    with job_http_errors():
+        spec = jobs.delete_job(project_id)
+    # The output mirror of a folder without a readable job cannot be located.
+    output_dir = "" if spec is None else spec.output_dir
+    artifacts.remove_job_outputs(project_id, output_dir, artifacts.read_job_output_mode(project_id))
     await remove_recent_project(get_prefs_adapter, project_id)
-    delete_project(project_id)
-    artifacts.remove_job_outputs(project_id, output_dir, output_mode)
     return Response(status_code=200, content='{"status": "deleted"}', media_type="application/json")
 
 

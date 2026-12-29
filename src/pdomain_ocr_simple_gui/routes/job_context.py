@@ -15,6 +15,7 @@ from pdomain_ocr_simple_gui.jobs.job_service import (
     JobInputError,
     JobNotFoundError,
     JobService,
+    JobStorageError,
 )
 from pdomain_ocr_simple_gui.statecharts.job_lifecycle import InvalidJobTransition
 
@@ -55,3 +56,5 @@ def job_http_errors() -> Generator[None]:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except BatchCapacityError as exc:
         raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except JobStorageError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc

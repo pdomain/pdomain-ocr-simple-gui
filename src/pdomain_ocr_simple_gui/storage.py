@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import shutil
+import time
 from pathlib import Path
 from typing import TypeAlias, cast
 from uuid import uuid4
@@ -366,8 +367,35 @@ def list_projects() -> list[tuple[ProjectSpec, ProjectStatus]]:
     return results
 
 
-def delete_project(project_id: str) -> None:
-    """Delete a project directory. No-op if it doesn't exist."""
+def delete_project(project_id: str, *, keep: str | None = None) -> None:
+    """Delete a project directory. No-op if it doesn't exist.
+
+    With *keep*, that file and the directory stay. ``project.json`` goes last,
+    so a job that could not be deleted fully is still listed for another try.
+    """
     proj_dir = get_project_dir(project_id)
-    if proj_dir.exists():
-        shutil.rmtree(proj_dir)
+    if not proj_dir.exists():
+        return
+    if proj_dir.is_symlink():
+        raise OSError(f"Refusing to delete through a symbolic link: {proj_dir}")
+    for path in sorted(proj_dir.iterdir(), key=lambda item: item.name == "project.json"):
+        if path.name != keep:
+            _remove_path(path)
+    if keep is None:
+        proj_dir.rmdir()
+
+
+def _remove_path(path: Path) -> None:
+    """Remove a file or folder. On Windows, wait for another reader to close it."""
+    for attempts_left in reversed(range(10)):
+        try:
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path)
+            else:
+                path.unlink(missing_ok=True)
+        except PermissionError:
+            if attempts_left == 0:
+                raise
+            time.sleep(0.05)
+        else:
+            return

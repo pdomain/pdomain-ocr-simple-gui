@@ -509,8 +509,8 @@ def test_delete_removes_all_artifacts_and_blocks_download(
     expect(page.get_by_test_id("results-not-found")).to_be_visible(timeout=15_000)
 
 
-def test_delete_missing_job_is_idempotent_204(page: Page, live_server_url: str) -> None:
-    """Covers: B-RESULTS-014 (bad path) — deleting an unknown id is a 204 no-op."""
+def test_delete_missing_job_is_404(page: Page, live_server_url: str) -> None:
+    """Covers: B-RESULTS-014 (bad path) — deleting an unknown id reports 404."""
     resp = httpx.request("DELETE", f"{live_server_url}/api/jobs/neverexisted-xyz", timeout=10.0)
-    assert resp.status_code == 204
+    assert resp.status_code == 404
     _ = page

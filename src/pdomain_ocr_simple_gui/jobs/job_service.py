@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import logging
 import os
 from dataclasses import dataclass
@@ -12,7 +13,7 @@ from typing import TYPE_CHECKING, final
 
 from pdomain_ocr_simple_gui import storage
 from pdomain_ocr_simple_gui.jobs import job_status
-from pdomain_ocr_simple_gui.jobs.job_ownership import claim_abandoned_job, claim_job, release_job
+from pdomain_ocr_simple_gui.jobs.job_ownership import LOCK_NAME, claim_abandoned_job, claim_job, release_job
 from pdomain_ocr_simple_gui.jobs.layout_pass import LayoutSession
 from pdomain_ocr_simple_gui.jobs.pipeline import (
     NO_IMAGES_ERROR,
@@ -65,6 +66,11 @@ def batch_capacity() -> int:
         return 3
 
 
+class JobStorageError(RuntimeError):
+    """The job folder cannot be locked or changed."""
+
+
+_NO_LOCK_ERRORS = frozenset({errno.ENOSYS, errno.ENOLCK, errno.EOPNOTSUPP, errno.ENOTSUP})
 _OTHER_COPY_RUNS = "Another copy of the app is running this job"
 
 
@@ -117,7 +123,16 @@ class JobService:
 
     def _claim(self, project_id: str) -> None:
         """Lock a reserved project against other copies of the app."""
-        lock = claim_job(project_id)
+        try:
+            lock = claim_job(project_id)
+        except OSError as exc:
+            folder = storage.get_projects_root()
+            reason = f"The app cannot lock this job in {folder}: {exc.strerror or exc}."
+            if exc.errno in _NO_LOCK_ERRORS:
+                reason = (
+                    f"The drive of {folder} does not support file locks. Choose another folder in Settings."
+                )
+            raise JobStorageError(reason) from exc
         if lock is None:
             raise JobConflictError(_OTHER_COPY_RUNS)
         self._active[project_id].lock = lock
@@ -175,19 +190,56 @@ class JobService:
         """Read every job."""
         return [self._view(spec, status) for spec, status in storage.list_projects()]
 
-    def check_deletable(self, project_id: str) -> None:
-        """Refuse to delete a job that is still running, here or in another copy."""
+    def delete_job(self, project_id: str) -> ProjectSpec | None:
+        """Delete the files of a job that no copy is running, and return its spec.
+
+        A folder that holds no job is cleared too, and returns ``None``.
+        """
+        self._validate_id(project_id)
         self._check_available(project_id)
-        _, status = self.get(project_id)
-        _refuse_unfinished(status)
+        if not storage.get_project_dir(project_id).is_dir():
+            raise JobNotFoundError("Project not found")
+        # Check before locking too, so that a refusal leaves no lock file.
+        spec = self._read_deletable(project_id)
+        self._active[project_id] = _ActiveRun()
+        try:
+            self._claim(project_id)
+            if self._read_deletable(project_id) is None and spec is not None:
+                raise JobNotFoundError("Project not found")
+            try:
+                storage.delete_project(project_id, keep=LOCK_NAME)
+            except OSError as exc:
+                raise JobStorageError(
+                    f"Some files are still there: {exc.strerror or exc}. Close programs that use them, then try again."
+                ) from exc
+        finally:
+            # This also removes the lock file and the folder.
+            self._release(project_id)
+        return spec
+
+    @staticmethod
+    def _read_deletable(project_id: str) -> ProjectSpec | None:
+        try:
+            spec, status = storage.read_project(project_id)
+        except FileNotFoundError:
+            return None
+        # With a mark, the lock tells whether the job is still running.
+        if not status.run_lock:
+            _refuse_unfinished(status)
+        return spec
+
+    @staticmethod
+    def _validate_id(project_id: str) -> None:
+        try:
+            storage.validate_project_id(project_id)
+        except ValueError as exc:
+            raise JobInputError(str(exc)) from exc
 
     def cancel_job(self, project_id: str) -> None:
         """Ask a full run to stop after the pages it is reading now."""
+        self._validate_id(project_id)
         try:
-            storage.validate_project_id(project_id)
             _, status = self.get(project_id)
-        except ValueError as exc:
-            raise JobInputError(str(exc)) from exc
         except FileNotFoundError as exc:
             raise JobNotFoundError("Project not found") from exc
         run = self._active.get(project_id)
@@ -201,10 +253,7 @@ class JobService:
 
     def _read_finished(self, project_id: str) -> tuple[ProjectSpec, ProjectStatus]:
         """Read a job that a new run may change. Refuse others before any file is written."""
-        try:
-            storage.validate_project_id(project_id)
-        except ValueError as exc:
-            raise JobInputError(str(exc)) from exc
+        self._validate_id(project_id)
         self._check_available(project_id)
         try:
             spec, status = self.get(project_id)

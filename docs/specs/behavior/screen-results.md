@@ -447,23 +447,24 @@ ResultsPage reads/writes across the same locations HomePage documents (see
 - **Observable output:** None on this screen at delete time (no UI trigger).
   After delete, re-navigating to `/jobs/<id>` renders the
   `data-testid="results-not-found"` block (B-RESULTS-011). API consumers get
-  **200** `{"status":"deleted"}` when the project existed, **204** when it
-  didn't (idempotent), **400** for a malformed id.
-- **Backend / side-effects:** `delete_job` now reads the spec for `output_dir`
-  BEFORE rmtree, then removes ALL THREE locations: the canonical project dir
-  (`<PROJECTS_ROOT>/<id>/`), the user-visible output mirror (`spec.output_dir`),
+  **200** `{"status":"deleted"}` when the project existed, **404** when it
+  didn't, **400** for a malformed id.
+- **Backend / side-effects:** `JobService.delete_job` holds the job's lock while
+  it checks and removes the job files. Then `delete_job` removes the rest. Together they remove ALL THREE locations: the canonical project dir
+  (`<PROJECTS_ROOT>/<id>/`), the app-managed output mirror (`spec.output_dir`),
   and the per-job meta sidecar (`<JOBS_META_ROOT>/<id>/`). Best-effort removal
   of the id from prefs `recent_projects`. (Previously only the canonical dir was
   removed, orphaning the mirror + meta so a deleted job's ZIP still downloaded.)
-- **Bad-state / error:** A queued or running job → **409**, and nothing is
-  removed. Malformed id → 400. Deleting an unknown id → 204 no-op
-  (idempotent). After delete, `GET /api/jobs/{id}/download` now **404s** (the
+- **Bad-state / error:** A job that any copy of the app is running → **409**, and
+  nothing is removed. Files that cannot be locked or removed → **503** with the
+  reason, and the job stays listed. Malformed id → 400. Unknown id → 404. After
+  delete, `GET /api/jobs/{id}/download` now **404s** (the
   mirror is gone — no orphan to fall back to).
 - **Tier(s):** A
 - **Regression:** yes (fixed in commit `5b05c11` — delete now also removes the
   output mirror + meta sidecar so a deleted job's ZIP no longer downloads)
 - **Test:** `tests/e2e/test_click_paths_results.py::test_delete_removes_all_artifacts_and_blocks_download`,
-  `::test_delete_missing_job_is_idempotent_204` (+ backend unit:
+  `::test_delete_missing_job_is_404` (+ backend unit:
   `tests/test_routes_jobs.py::TestDeleteJob::test_delete_removes_output_mirror_and_meta_sidecar`,
   `::test_delete_then_download_is_404`)
 
