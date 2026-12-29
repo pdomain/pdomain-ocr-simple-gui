@@ -1,6 +1,10 @@
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Progress, JobStatusPip, Button } from "@pdomain/pdomain-ui/primitives";
+import { useDeleteJob } from "../api/useDeleteJob";
 import { useOcrJob } from "../api/useOcrJob";
+import { BusyButton } from "../components/BusyButton";
+import { DeleteJobDialog } from "../components/DeleteJobDialog";
 import { JobOutputActions } from "../components/JobOutputActions";
 import { JobPagesTable } from "../components/JobPagesTable";
 import { JOB_DOWNLOAD_OPTIONS, jobDownloadUrl } from "../lib/jobDownloads";
@@ -22,6 +26,30 @@ export default function ResultsPage() {
     cancelError,
     cancel,
   } = useOcrJob(id ?? null);
+  const deleteJob = useDeleteJob();
+  const [deletingOldJob, setDeletingOldJob] = useState(false);
+
+  // Cancel and Re-run replace the button that the user pressed. Move the
+  // keyboard focus to the title then, so that it does not fall off the page.
+  // Not to the next button: a held Enter key would press it.
+  const title = useRef<HTMLHeadingElement>(null);
+  const keepFocus = useRef(false);
+  useEffect(() => {
+    if (!keepFocus.current || !title.current) return;
+    if (document.activeElement !== document.body) return;
+    keepFocus.current = false;
+    title.current.focus({ preventScroll: true });
+  });
+
+  function rerunJob() {
+    keepFocus.current = true;
+    void rerun();
+  }
+
+  function cancelJob() {
+    keepFocus.current = true;
+    void cancel();
+  }
 
   // 404 is terminal and distinct: the job does not exist (deleted / never
   // existed). Show a dedicated "not found" block with a way back home rather
@@ -106,6 +134,7 @@ export default function ResultsPage() {
     pages,
     progress_message,
     can_cancel,
+    left_by_old_version,
   } = jobData;
 
   const progressValue =
@@ -123,7 +152,9 @@ export default function ResultsPage() {
   return (
     <div data-testid={APP_TEST_IDS.resultsPage} className="results-page">
       <header className="results-page__header">
-        <h1 className="results-page__title">{name}</h1>
+        <h1 ref={title} tabIndex={-1} className="results-page__title">
+          {name}
+        </h1>
         <JobStatusPip state={state} />
       </header>
 
@@ -153,17 +184,15 @@ export default function ResultsPage() {
               Job cancelled. {pages_done} of {page_count} pages were read.
             </p>
           )}
-          <Button
+          <BusyButton
             variant="primary"
-            disabled={rerunPending}
+            busy={rerunPending}
             aria-label={isFailed ? "Re-run failed job" : "Re-run cancelled job"}
             data-testid={APP_TEST_IDS.rerunFailedButton}
-            onClick={() => {
-              void rerun();
-            }}
+            onClick={rerunJob}
           >
             {rerunPending ? "Re-running…" : "Re-run job"}
-          </Button>
+          </BusyButton>
         </div>
       )}
 
@@ -190,19 +219,32 @@ export default function ResultsPage() {
           </p>
           {can_cancel && (
             <div className="results-page__cancel">
-              <Button
+              <BusyButton
                 variant="danger"
-                disabled={cancelling}
+                busy={cancelling}
                 data-testid={APP_TEST_IDS.cancelJobButton}
-                onClick={() => {
-                  void cancel();
-                }}
+                onClick={cancelJob}
               >
                 {cancelling ? "Cancelling…" : "Cancel job"}
-              </Button>
+              </BusyButton>
               <p role="status" data-testid={APP_TEST_IDS.jobCancelStatus}>
                 {cancelling &&
                   "The job stops after the pages being read now. Finished pages are kept."}
+              </p>
+            </div>
+          )}
+          {left_by_old_version && (
+            <div className="results-page__cancel">
+              <Button
+                variant="danger"
+                data-testid={APP_TEST_IDS.deleteOldJobButton}
+                onClick={() => setDeletingOldJob(true)}
+              >
+                Delete job
+              </Button>
+              <p>
+                Version 0.5.7 or earlier started this job. This version cannot
+                tell whether it is still running.
               </p>
             </div>
           )}
@@ -236,9 +278,7 @@ export default function ResultsPage() {
           key={output_dir}
           outputDir={output_dir}
           rerunPending={rerunPending}
-          onRerun={() => {
-            void rerun();
-          }}
+          onRerun={rerunJob}
         />
       )}
 
@@ -250,6 +290,14 @@ export default function ResultsPage() {
           }
         />
       )}
+
+      <DeleteJobDialog
+        job={deletingOldJob && id ? { id, name } : null}
+        fromOldVersion
+        onConfirm={(jobId) => deleteJob(jobId, { oldVersionClosed: true })}
+        onClose={() => setDeletingOldJob(false)}
+        onDeleted={() => navigate("/")}
+      />
     </div>
   );
 }

@@ -1,7 +1,13 @@
 // Tests for ResultsPage — M4 task #230
 
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { screen, waitFor, act, fireEvent } from "@testing-library/react";
+import {
+  screen,
+  waitFor,
+  within,
+  act,
+  fireEvent,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Routes, Route, useParams } from "react-router-dom";
 import ResultsPage from "../ResultsPage";
@@ -869,11 +875,38 @@ describe("ResultsPage", () => {
 describe("ResultsPage cancel", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it("deletes a job of an old version only after its warning", async () => {
+    const user = userEvent.setup();
+    const { fetchMock, update } = renderWithCancel(() =>
+      Promise.reject(new Error()),
+    );
+    update({ can_cancel: false, left_by_old_version: true });
+
+    await user.click(await screen.findByTestId("delete-old-job-button"));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(
+      "This job was started by version 0.5.7 or earlier. If that version is still open, close it first. Deleting removes the job's text and edits.",
+    );
+    expect(within(dialog).getByText("Cancel")).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByTestId("delete-old-job-button")).toHaveFocus();
+
+    await user.click(screen.getByTestId("delete-old-job-button"));
+    await user.click(await screen.findByTestId("delete-job-confirm"));
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/jobs/proj-abc?old_version_closed=true",
+      expect.objectContaining({ method: "DELETE" }),
+    );
+    expect(await screen.findByText("home")).toBeInTheDocument();
+  });
+
   function renderWithCancel(reply: () => Promise<unknown>) {
     let status = {
       ...fixtures.jobStatus("running"),
       can_cancel: true,
       cancel_requested: false,
+      left_by_old_version: false,
     };
     const fetchMock = vi.fn((url: string, init?: RequestInit) =>
       init?.method === "POST" && url.endsWith("/cancel")
@@ -884,6 +917,7 @@ describe("ResultsPage cancel", () => {
     renderWithProviders(
       <Routes>
         <Route path="/jobs/:id" element={<ResultsPage />} />
+        <Route path="/" element={<p>home</p>} />
       </Routes>,
       { route: "/jobs/proj-abc" },
     );
@@ -904,10 +938,17 @@ describe("ResultsPage cancel", () => {
     button.focus();
     await user.keyboard("{Enter}");
 
-    expect(fetchMock).toHaveBeenCalledWith("/api/jobs/proj-abc/cancel", {
-      method: "POST",
-    });
-    expect(await screen.findByText("Cancelling…")).toBeDisabled();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/jobs/proj-abc/cancel",
+      expect.objectContaining({ method: "POST" }),
+    );
+    const cancelling = await screen.findByText("Cancelling…");
+    expect(cancelling).toHaveAttribute("aria-disabled", "true");
+    expect(cancelling).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(
+      fetchMock.mock.calls.filter(([url]) => url.endsWith("/cancel")),
+    ).toHaveLength(1);
     expect(screen.getByTestId("job-cancel-status")).toHaveTextContent(
       "pages being read now",
     );
@@ -917,6 +958,21 @@ describe("ResultsPage cancel", () => {
       await screen.findByTestId("rerun-failed-button", {}, { timeout: 3000 }),
     ).toBeEnabled();
     expect(screen.queryByTestId("cancel-job-button")).not.toBeInTheDocument();
+    // The pressed button is gone, so the title has the keyboard focus.
+    const title = screen.getByRole("heading", { name: "test-project" });
+    expect(title).toHaveFocus();
+
+    screen.getByTestId("rerun-failed-button").focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/jobs/proj-abc/rerun",
+        expect.objectContaining({ method: "POST" }),
+      ),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "test-project" }),
+    ).toHaveFocus();
   });
 
   it("explains a failed cancel and lets the user try again", async () => {
@@ -934,13 +990,17 @@ describe("ResultsPage cancel", () => {
   it("still shows cancelling after the page is opened again", async () => {
     const { update } = renderWithCancel(() => Promise.reject(new Error()));
     update({ cancel_requested: true });
-    expect(await screen.findByText("Cancelling…")).toBeDisabled();
+    expect(await screen.findByText("Cancelling…")).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
 
   it("offers no cancel for a job that this copy does not run", async () => {
     const { update } = renderWithCancel(() => Promise.reject(new Error()));
     update({ can_cancel: false });
     expect(await screen.findByTestId("progress-bar")).toBeInTheDocument();
+    expect(screen.queryByTestId("delete-old-job-button")).toBeNull();
     expect(screen.queryByTestId("cancel-job-button")).not.toBeInTheDocument();
   });
 });

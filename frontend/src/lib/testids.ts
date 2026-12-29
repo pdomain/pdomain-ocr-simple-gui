@@ -39,6 +39,7 @@ export const APP_TEST_IDS = {
   appHeader: "app-header",
   jobsPillCount: "jobs-pill-count",
   shortcutsCheatsheet: "shortcuts-cheatsheet",
+  deleteOldJobButton: "delete-old-job-button",
   deleteJobDialog: "delete-job-dialog",
   deleteJobCancel: "delete-job-cancel",
   deleteJobConfirm: "delete-job-confirm",

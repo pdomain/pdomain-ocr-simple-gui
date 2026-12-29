@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button } from "@pdomain/pdomain-ui/primitives";
+import { BusyButton } from "./BusyButton";
 import { APP_TEST_IDS } from "../lib/testids";
 
 interface JobOutputActionsProps {
@@ -48,15 +49,15 @@ export function JobOutputActions({
       >
         {confirmedCopies > 0 ? "Copied!" : "Copy path"}
       </Button>
-      <Button
+      <BusyButton
         variant="ghost"
-        disabled={rerunPending}
+        busy={rerunPending}
         aria-label="Re-run all"
         data-testid={APP_TEST_IDS.rerunAllButton}
         onClick={onRerun}
       >
         {rerunPending ? "Re-running…" : "Re-run all"}
-      </Button>
+      </BusyButton>
     </div>
   );
 }
