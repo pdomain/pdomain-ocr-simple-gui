@@ -313,7 +313,10 @@ A queued or running project that another copy owns also returns **409**.
 2. Read `project.json`. Confirm the page index exists.
 3. Read the page sidecar (best-effort). If absent, seed it with
    `{"page_idx": <idx>}`.
-4. Set `sidecar["edited_text"] = body.text`.
+4. Set `sidecar["edited_text"] = body.text`. Set `sidecar["edit_scan"]` to
+   `body.scan_sha256`, the hash that came with the page the browser showed.
+   Without a value, keep the record that is there. The save does not read the
+   scan.
 5. `write_page_artifacts(spec, idx, sidecar, body.text)` writes the page
    JSON atomically and writes its text under `<project_dir>/pages/`.
 6. `refresh_page_outputs(spec, idx)` copies the page's canonical `.txt`
@@ -409,8 +412,8 @@ returns 404.
 | `<output_dir>/<stem>.json` | `write_output_page_files()` — per-page mirror |
 | `<output_dir>/<name>.txt` | `write_combined_outputs()` — combined mirror |
 | `<jobs_meta_root>/{id}/output_mode.json` | `write_job_output_mode()` — job creation |
-| `<projects_root>/{id}/<name>.viewer.webp` | `prepare_viewer_image()` when the viewer needs a WebP transcode |
-| `<projects_root>/{id}/<name>.viewer.png` | `prepare_viewer_image()` when the viewer needs a PNG transcode |
+| `<projects_root>/{id}/<name>.<hash>.viewer.webp` | `read_viewer_image()` when the viewer needs a WebP transcode |
+| `<projects_root>/{id}/<name>.<hash>.viewer.png` | `read_viewer_image()` when the viewer needs a PNG transcode |
 
 `<projects_root>` defaults to `~/.local/share/pdomain-ocr-simple-gui/projects/`.
 If `~/.local/share/pdomain-suite/simple-gui/projects/` already holds jobs from

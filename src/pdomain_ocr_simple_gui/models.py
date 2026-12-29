@@ -85,6 +85,7 @@ class PageResponse(BaseModel):
     replaced_edit: str | None = None
     # An edit with no record of its scan, until the person saves the page.
     unverified_edit: bool = False
+    scan_sha256: str | None = None
     width: int = 800
     height: int = 1200
 

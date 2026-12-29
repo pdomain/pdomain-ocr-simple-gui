@@ -323,7 +323,7 @@ class TestGetPageImage:
 
         assert resp.status_code == 200
         assert list(scan.parent.iterdir()) == [scan]
-        assert (get_project_dir(project_id) / f"scan.jpg.viewer{suffix}").is_file()
+        assert len(list(get_project_dir(project_id).glob(f"scan.jpg.*.viewer{suffix}"))) == 1
 
     async def test_404_when_image_file_missing(
         self,
@@ -351,7 +351,7 @@ class TestGetPageImage:
         url = f"/api/pages/{project_id}/0/image"
         first = await async_client.get(url)
         assert first.status_code == 200
-        cache = get_project_dir(project_id) / f"{source.name}.viewer.png"
+        (cache,) = get_project_dir(project_id).glob(f"{source.name}.*.viewer.png")
         mtime = cache.stat().st_mtime_ns
         second = await async_client.get(url)
         assert second.status_code == 200
@@ -360,11 +360,12 @@ class TestGetPageImage:
 
         with Image.new("RGB", (10, 10), "blue") as image:
             image.save(source)
-        os.utime(cache, ns=(mtime, source.stat().st_mtime_ns - 2_000_000_000))
+        os.utime(source, ns=(1_000_000_000, 1_000_000_000))  # older than the transcode
         third = await async_client.get(url)
         assert third.status_code == 200
         assert third.content != first.content
-        assert cache.read_bytes() == third.content
+        caches = get_project_dir(project_id).glob(f"{source.name}.*.viewer.png")
+        assert third.content in [path.read_bytes() for path in caches]
 
 
 class TestPutPageText:

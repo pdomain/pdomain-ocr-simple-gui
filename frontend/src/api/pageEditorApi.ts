@@ -8,6 +8,8 @@ export interface PageData {
   readonly text: string;
   readonly replacedEdit: string | null;
   readonly unverifiedEdit: boolean;
+  /** Hash of the scan that goes with this text, or null if it cannot be read. */
+  readonly scanSha256: string | null;
   readonly width: number;
   readonly height: number;
 }
@@ -22,8 +24,14 @@ function pageUrl(projectId: string, pageIdx: number): string {
   return `/api/pages/${projectId}/${pageIdx}`;
 }
 
-export function pageImageUrl(projectId: string, pageIdx: number): string {
-  return `${pageUrl(projectId, pageIdx)}/image`;
+/** With *scan*, the server refuses to answer with any other image. */
+export function pageImageUrl(
+  projectId: string,
+  pageIdx: number,
+  scan: string | null,
+): string {
+  const url = `${pageUrl(projectId, pageIdx)}/image`;
+  return scan === null ? url : `${url}?scan=${scan}`;
 }
 
 export class PageResponseError extends Error {
@@ -59,6 +67,7 @@ export async function readPage(
     replacedEdit:
       typeof data.replaced_edit === "string" ? data.replaced_edit : null,
     unverifiedEdit: data.unverified_edit === true,
+    scanSha256: typeof data.scan_sha256 === "string" ? data.scan_sha256 : null,
     width: data.width,
     height: data.height,
   };
@@ -126,11 +135,14 @@ export async function savePageText(
   projectId: string,
   pageIdx: number,
   text: string,
+  scan: string | null,
 ): Promise<void> {
   const response = await apiFetch(`${pageUrl(projectId, pageIdx)}/text`, {
     method: "PUT",
     headers: jsonHeaders,
-    body: JSON.stringify({ text }),
+    body: JSON.stringify(
+      scan === null ? { text } : { text, scan_sha256: scan },
+    ),
   });
   if (!response.ok) throw new Error("Save failed");
 }

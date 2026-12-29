@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 import json
 import locale
@@ -262,12 +263,17 @@ def scan_stamp(info: os.stat_result, content: bytes) -> JSONObject:
     }
 
 
-def stamp_file(image: Path) -> JSONObject:
-    """Return the record of a scan file without holding it in memory."""
+@functools.lru_cache(maxsize=4096)
+def _file_sha256(path: Path, size: int, mtime_ns: int) -> str:
+    del size, mtime_ns  # they only tell one version of the file from another
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def scan_sha256(image: Path) -> str:
+    """Return the hash of a scan, remembered for its path, size and time."""
     info = image.stat()
-    with image.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    return {"size": info.st_size, "mtime_ns": info.st_mtime_ns, "sha256": digest}
+    return _file_sha256(image, info.st_size, info.st_mtime_ns)
 
 
 def _same_size_and_time(recorded: JSONValue, size: JSONValue, mtime_ns: JSONValue) -> bool:

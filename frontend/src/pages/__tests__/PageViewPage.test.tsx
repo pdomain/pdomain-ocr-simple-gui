@@ -768,6 +768,53 @@ describe("PageViewPage", () => {
     });
   });
 
+  it("saves the scan value it loaded, and shows that scan's image", async () => {
+    const user = userEvent.setup();
+    const loaded = "a".repeat(64);
+    const replaced = "b".repeat(64);
+    let scan = loaded;
+    const saved: unknown[] = [];
+    (globalThis as any).fetch = vi
+      .fn()
+      .mockImplementation((url: string, opts?: RequestInit) => {
+        if (url.endsWith("/text")) {
+          saved.push(JSON.parse(String(opts?.body)));
+          scan = replaced; // the folder holds another scan by now
+          return Promise.resolve(Response.json({ status: "saved" }));
+        }
+        if (url.endsWith("/words")) {
+          return Promise.resolve(Response.json({ words: [] }));
+        }
+        if (url.includes("/api/jobs/")) {
+          return Promise.resolve(Response.json(makeJobStatus(3)));
+        }
+        return Promise.resolve(
+          Response.json({ ...makePageData(0, "old text"), scan_sha256: scan }),
+        );
+      });
+    renderWithRoute("proj-abc", 0);
+    const text = screen.getByRole("textbox", { name: "OCR text" });
+    await waitFor(() => expect(text).toHaveValue("old text"));
+
+    for (const times of [1, 2]) {
+      await user.type(text, "!");
+      await user.click(screen.getByRole("button", { name: /^save/i }));
+      await waitFor(() => expect(saved).toHaveLength(times));
+      await waitFor(() => expect(mockToastSuccess).toHaveBeenCalled());
+    }
+
+    expect(saved).toEqual([
+      { text: "old text!", scan_sha256: loaded },
+      { text: "old text!!", scan_sha256: loaded },
+    ]);
+    const canvas = screen.getByTestId("page-image-canvas");
+    const shown = canvas.querySelector("[data-canvas-src]") ?? canvas;
+    expect(shown).toHaveAttribute(
+      "data-canvas-src",
+      `/api/pages/proj-abc/0/image?scan=${loaded}`,
+    );
+  });
+
   it("shows a failed page result as an OCR error and keeps the draft", async () => {
     const user = userEvent.setup();
     renderPageView("proj-abc", 0, {

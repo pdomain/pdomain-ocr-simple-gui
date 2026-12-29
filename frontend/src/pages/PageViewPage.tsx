@@ -43,6 +43,7 @@ function PageEditor({ id, pageIdx }: { id: string; pageIdx: number }) {
     rerunning,
     canWrite,
     text,
+    scanSha256,
     setText,
     save,
     rerun,
@@ -56,7 +57,7 @@ function PageEditor({ id, pageIdx }: { id: string; pageIdx: number }) {
     navigate(`/jobs/${id}/pages/${newIdx}`);
   }
 
-  const imageSrc = pageImageUrl(id, pageIdx);
+  const imageSrc = pageImageUrl(id, pageIdx, scanSha256);
   const pageWidth = pageData?.width ?? 800;
   const pageHeight = pageData?.height ?? 1200;
 

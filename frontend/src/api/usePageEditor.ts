@@ -29,6 +29,7 @@ interface PageEditor {
   readonly rerunning: boolean;
   readonly canWrite: boolean;
   readonly text: string;
+  readonly scanSha256: string | null;
   readonly setText: (value: string) => void;
   readonly save: () => void;
   readonly rerun: (engine: EngineId) => void;
@@ -37,7 +38,11 @@ interface PageEditor {
 /** The calling editor is keyed by project and page so drafts reset on navigation. */
 export function usePageEditor(projectId: string, pageIdx: number): PageEditor {
   const client = useQueryClient();
-  const [draft, setDraft] = useState<string | null>(null);
+  // A draft keeps the scan that was on screen when it was started.
+  const [draft, setDraft] = useState<{
+    readonly text: string;
+    readonly scan: string | null;
+  } | null>(null);
   const pageKey = ["ocr-page", projectId, pageIdx] as const;
   const jobKey = ["ocr-page-job", projectId] as const;
   const saveKey = [...pageKey, "save"] as const;
@@ -63,13 +68,20 @@ export function usePageEditor(projectId: string, pageIdx: number): PageEditor {
 
   const saveMutation = useMutation({
     mutationKey: saveKey,
-    mutationFn: (text: string) => savePageText(projectId, pageIdx, text),
-    onSuccess: async (_, text) => {
+    mutationFn: ({ text, scan }: { text: string; scan: string | null }) =>
+      savePageText(projectId, pageIdx, text, scan),
+    onSuccess: async (_, { text, scan }) => {
       await client.cancelQueries({ queryKey: pageKey, exact: true });
       client.setQueryData(pageOptions.queryKey, (previous) =>
         previous === undefined
           ? undefined
-          : { ...previous, text, replacedEdit: null, unverifiedEdit: false },
+          : {
+              ...previous,
+              text,
+              scanSha256: scan,
+              replacedEdit: null,
+              unverifiedEdit: false,
+            },
       );
     },
   });
@@ -91,7 +103,8 @@ export function usePageEditor(projectId: string, pageIdx: number): PageEditor {
     : page.isLoadingError
       ? "error"
       : null;
-  const text = draft ?? page.data?.text ?? "";
+  const text = draft?.text ?? page.data?.text ?? "";
+  const scanSha256 = draft ? draft.scan : (page.data?.scanSha256 ?? null);
   const canWrite =
     page.data !== undefined && fetchError === null && !saving && !rerunning;
 
@@ -105,16 +118,24 @@ export function usePageEditor(projectId: string, pageIdx: number): PageEditor {
     rerunning,
     canWrite,
     text,
-    setText: setDraft,
+    scanSha256,
+    setText: (value) =>
+      setDraft((current) => ({
+        text: value,
+        scan: current ? current.scan : scanSha256,
+      })),
     save: () => {
       if (!canWrite) return;
-      saveMutation.mutate(text, {
-        onSuccess: () => {
-          setDraft((current) => (current === draft ? null : current));
-          toast.success("Saved");
+      saveMutation.mutate(
+        { text, scan: scanSha256 },
+        {
+          onSuccess: () => {
+            setDraft((current) => (current === draft ? null : current));
+            toast.success("Saved");
+          },
+          onError: () => toast.error("Save failed"),
         },
-        onError: () => toast.error("Save failed"),
-      });
+      );
     },
     rerun: (engine) => {
       if (!canWrite) return;

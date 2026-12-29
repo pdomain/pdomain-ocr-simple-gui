@@ -73,8 +73,9 @@ Evidence:
 - Tests: `tests/`, `frontend/src/**/__tests__/`, `tests/e2e/`
 - Artifacts: the Vite build is packaged under `src/pdomain_ocr_simple_gui/frontend/`
 - Verified: 2026-11-07 with source inspection
-- `viewer_images.prepare_viewer_image()` writes
-  `<project_dir>/<name>.viewer.webp` or `<project_dir>/<name>.viewer.png`.
+- `viewer_images.read_viewer_image()` writes
+  `<project_dir>/<name>.<hash>.viewer.webp` or `.viewer.png`, where `<hash>`
+  comes from the scan's content.
   `collect_images` skips an old `<name>.viewer.png` left beside a scan.
   `_IMAGE_SUFFIXES` includes `.png` and omits `.webp`.
   `tests/` has 47 top-level `test_*.py` files. `tests/e2e/` has 23, of

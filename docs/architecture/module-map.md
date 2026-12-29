@@ -51,7 +51,7 @@ Compatibility alias modules (`desktop_runtime.py`, `desktop_update_worker.py`, `
 | `layout_pass.py` | PP-DocLayout-Plus-L detection on the upright page, passed to `Page.reorganize_page` (word dropping off) | `reorganize_ocr_page()`, `LayoutSession`, `load_layout_detector()`, `detect_page_layout()` |
 | `page_words.py` | Read word overlays from current and legacy OCR sidecars | `load_page_words()` |
 | `pipeline.py` | Image collection, batch OCR, and shared page processing | `collect_images()`, `run_project()`, `process_ocr_page()`, `extract_words()`, `OCRDispatcher` (Protocol) |
-| `viewer_images.py` | Find page scans and cache browser transcodes in the project directory | `resolve_page_image()`, `prepare_viewer_image()` |
+| `viewer_images.py` | Find page scans and cache browser transcodes in the project directory | `resolve_page_image()`, `read_viewer_image()` |
 
 ### `desktop_shell/`
 
