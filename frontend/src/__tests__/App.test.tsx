@@ -503,6 +503,49 @@ describe("App", () => {
     });
   });
 
+  it.each([
+    [
+      "a refusal",
+      () =>
+        Promise.resolve({
+          ok: false,
+          status: 409,
+          json: async () => ({ detail: "This job is still running." }),
+        }),
+      "Could not delete the job. This job is still running.",
+    ],
+    [
+      "a dropped connection",
+      () => Promise.reject(new TypeError("Failed to fetch")),
+      "Could not delete the job. The app did not answer.",
+    ],
+  ])("keeps the delete dialog open and explains %s", async (_, reply, text) => {
+    const job = { project_id: "proj-done", name: "Scan", state: "succeeded" };
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockImplementation(
+      (url: string, opts?: RequestInit) => {
+        if (opts?.method === "DELETE") return reply();
+        return Promise.resolve({
+          ok: true,
+          json: async () =>
+            url.includes("/api/jobs")
+              ? [job]
+              : { mode: "local", is_containerized: false },
+        });
+      },
+    );
+    renderApp();
+
+    fireEvent.click(await screen.findByTestId("job-delete-proj-done"));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete job" }));
+
+    const dialog = await screen.findByRole("alertdialog");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(text);
+    expect(
+      within(dialog).getByRole("button", { name: "Delete job" }),
+    ).toBeEnabled();
+    expect(screen.getByTestId("job-row")).toBeInTheDocument();
+  });
+
   it("renders no dead header affordances", () => {
     renderApp();
     expect(screen.queryByTestId("app-header-bell")).toBeNull();

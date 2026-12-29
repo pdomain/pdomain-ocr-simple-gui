@@ -207,6 +207,17 @@ def test_trash_button_deletes_row_and_backend(page: Page, live_server_url: str, 
         expect(trash_button).to_be_focused()
         assert httpx.get(f"{live_server_url}/api/jobs/{project_id}", timeout=10.0).status_code == 200
 
+    # A dropped connection keeps the dialog open and says so.
+    page.route(f"**/api/jobs/{project_id}", lambda route: route.abort())
+    trash_button.press("Enter")
+    page.keyboard.press("Tab")
+    page.keyboard.press("Enter")
+    expect(dialog.get_by_role("alert")).to_contain_text("The app did not answer")
+    expect(page.get_by_test_id("delete-job-confirm")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(trash_button).to_be_focused()
+    page.unroute(f"**/api/jobs/{project_id}")
+
     # Unroute the intercept so the dock fetches real data after the delete.
     page.unroute("**/api/jobs")
 
@@ -218,6 +229,8 @@ def test_trash_button_deletes_row_and_backend(page: Page, live_server_url: str, 
     # Observable: the job row disappears from the dock.
     # The React Query cache is invalidated; the dock re-fetches real data.
     expect(page.get_by_test_id(trash_testid)).to_have_count(0, timeout=10_000)
+    expect(dialog).to_have_count(0)
+    expect(page.get_by_test_id("slide-over-panel-close")).to_be_focused()
 
     # Backend effect: GET /api/jobs no longer contains the deleted project_id.
     jobs_resp = httpx.get(f"{live_server_url}/api/jobs", timeout=10.0)

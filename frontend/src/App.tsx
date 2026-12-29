@@ -73,6 +73,7 @@ import ResultsPage from "./pages/ResultsPage";
 import PageViewPage from "./pages/PageViewPage";
 import TesseractHelpPage from "./pages/TesseractHelpPage";
 import { apiFetch } from "./api/apiFetch";
+import { sendJobRequest } from "./api/jobRequest";
 import { settingsPanels } from "./appSettings";
 import { DeleteJobDialog } from "./components/DeleteJobDialog";
 import { DesktopControls } from "./components/DesktopControls";
@@ -199,8 +200,7 @@ interface ActiveJobsResult {
  * - `pill`: ActiveJob[] for JobsPill (in-flight only — queued|running).
  * - `dock`: Job[] for AppShell.jobs.activeJobs (all jobs that have state).
  *
- * The desktop Quit dialog can stop all jobs between batches. The jobs
- * dock has no per-job cancel or pause action.
+ * The jobs dock has no cancel or pause action; ResultsPage cancels a job.
  * onJobOpen navigates to /jobs/:id via the caller's useNavigate hook.
  */
 function useActiveJobs(): ActiveJobsResult {
@@ -451,20 +451,21 @@ function AppShellWithHeader() {
    *
    * pdomain-ui 0.6.0: AppShellJobsProps.onJobDelete renders a trash button on
    * finished/failed job rows. That button opens DeleteJobDialog, which calls
-   * this only after the user confirms.
+   * this only after the user confirms, and shows the returned error.
    */
-  async function deleteJob(id: string): Promise<void> {
-    try {
-      await apiFetch(`/api/jobs/${id}`, { method: "DELETE" });
-    } finally {
-      await queryClient.invalidateQueries({ queryKey: ["active-jobs"] });
-    }
+  async function deleteJob(id: string): Promise<string | null> {
+    const error = await sendJobRequest(
+      `/api/jobs/${id}`,
+      "DELETE",
+      "Could not delete the job",
+    );
+    await queryClient.invalidateQueries({ queryKey: ["active-jobs"] });
+    return error;
   }
 
   /**
    * onJobOpen — opens the ResultsPage for a completed job.
-   * simple-gui has no cancel/pause API (ocr-container-meta#395), so those
-   * callbacks are omitted.
+   * A running job is cancelled on its ResultsPage. There is no pause API.
    */
   const jobsProps: AppShellJobsProps = {
     activeJobs: dock,
@@ -509,9 +510,7 @@ function AppShellWithHeader() {
       />
       <DeleteJobDialog
         job={jobToDelete}
-        onConfirm={(id) => {
-          void deleteJob(id);
-        }}
+        onConfirm={deleteJob}
         onClose={() => setJobToDelete(null)}
       />
     </>
