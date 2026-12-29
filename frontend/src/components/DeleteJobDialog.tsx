@@ -51,6 +51,8 @@ export function DeleteJobDialog({
     const failure = await onConfirm(id);
     if (current !== attempt.current) return;
     if (failure === null) {
+      // The button that opened the dialog goes away with its job.
+      returnFocusTo.current = null;
       close();
       onDeleted?.();
     } else {
@@ -74,7 +76,6 @@ export function DeleteJobDialog({
           }}
           // Radix restores focus only to its own trigger, and this dialog has none.
           onCloseAutoFocus={() => {
-            // The delete button is gone once its job is deleted.
             const target = returnFocusTo.current?.isConnected
               ? returnFocusTo.current
               : document.querySelector(

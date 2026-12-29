@@ -418,6 +418,7 @@ def _write_page_sidecar(projects_root: Path, project_id: str) -> None:
     pages_dir.mkdir(parents=True, exist_ok=True)
     # Page name matches what was written in the status pages list.
     (pages_dir / "page-001.json").write_text(json.dumps(_SEEDED_PAGE_SIDECAR, indent=2), encoding="utf-8")
+    (pages_dir / "page-001.txt").write_text("Hello World\n", encoding="utf-8")
 
 
 def _write_output_txt(outputs_root: Path, project_id: str) -> None:
