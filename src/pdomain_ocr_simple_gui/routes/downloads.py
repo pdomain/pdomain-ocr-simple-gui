@@ -1,13 +1,14 @@
 """Download endpoint — streams a job's output directory as a zip archive.
 
 Supports filtering by content type via ``?include=`` query param:
-- ``text`` — only ``.txt`` files (plus any image files present)
-- ``json`` — only ``.json`` files (plus any image files present)
-- ``text,json`` / ``text+json`` (default) — both text and JSON, plus images
+- ``text`` — only ``.txt`` files
+- ``json`` — only ``.json`` files
+- ``text,json`` / ``text+json`` (default) — both
 
-Image files are always included regardless of filter, preserving the legacy
-zip contents. The choice of text-vs-JSON has moved from job-creation time to
-download time — see ``CreateJobRequest`` for the deprecated flags.
+Other files are left out: when output is saved next to the source, this folder
+also holds the user's scans. The choice of text-vs-JSON has moved from
+job-creation time to download time — see ``CreateJobRequest`` for the
+deprecated flags.
 """
 
 from __future__ import annotations
@@ -77,14 +78,8 @@ def _resolve_job_output_dir(job_id: str) -> Path | None:
 
 def _should_include(path: Path, tokens: set[str]) -> bool:
     """Decide whether *path* belongs in the zip given the include tokens."""
-    suffix = path.suffix.lower()
-    if suffix == ".txt":
-        return "text" in tokens
-    if suffix == ".json":
-        return "json" in tokens
-    # Non-text/JSON files (images, etc.) are always included to preserve
-    # legacy behaviour — the previous endpoint zipped everything in the dir.
-    return True
+    token = {".txt": "text", ".json": "json"}.get(path.suffix.lower())
+    return token in tokens
 
 
 @router.get("/api/jobs/{job_id}/download")

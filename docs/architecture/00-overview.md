@@ -218,7 +218,7 @@ All screens live inside `<AppShell deployMode="local" launcherSlot="header">` fr
 
 Job config is inline on the home page, in `JobConfigInline`, not a modal dialog.
 
-The Results page exposes managed-mode downloads after success. The loaded Page view exposes the same two fixed actions without an output-mode gate: images+text, and images+text+JSON. They are not include-filter checkboxes. Both hit the job-level download API and zip the **output mirror**.
+The Results page exposes managed-mode downloads after success. The loaded Page view exposes the same two fixed actions without an output-mode gate: text, and text + JSON. They are not include-filter checkboxes. Both hit the job-level download API and zip the **output mirror**.
 
 Edited-page truth separation is still deferred.
 

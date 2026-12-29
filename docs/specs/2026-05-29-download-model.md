@@ -44,7 +44,7 @@ the OCR engine's **original** output and the user's **modified** text.
 
 Today every download — the two download buttons on PageViewPage
 (`B-PAGEVIEW-016`) and the two on ResultsPage (`B-RESULTS-006` /
-`B-RESULTS-007`), "images + text" and "images + text + JSON" — hits the same
+`B-RESULTS-007`), "text" and "text + JSON" — hits the same
 job-level endpoint
 `GET /api/jobs/{id}/download?include=<tokens>` and streams the `spec.output_dir`
 mirror as a ZIP. That mirror is written **only** by `pipeline.run_project`; it
@@ -86,7 +86,7 @@ Split download into two intents, at two scopes:
 
 M4 shipped (`B-RESULTS-006`, commit `aa6759a`) a managed-mode-only
 **include-filter**: text/json checkboxes on the ResultsPage download button
-that drove the `?include=text,json` query param (images always included).
+that drove the `?include=text,json` query param (images were always included then).
 Commit `8d49ad3` (2026-06-04) replaced the checkboxes with two explicit
 buttons, `?include=text` and `?include=text,json`, on both ResultsPage and
 PageViewPage. The filter is a *member selector on the single combined ZIP* — it is the seam this
@@ -94,7 +94,7 @@ download model has to grow out of, not replace blindly. When this spec is
 picked up it MUST reconcile with that filter:
 
 - The "original vs modified" intent is a **superset** of today's text/json
-  toggle: "original" ≈ `include=text,json(+images)`, "modified" ≈
+  toggle: "original" ≈ `include=text,json`, "modified" ≈
   `include=text` but sourced from the **live sidecar `edited_text`**, not the
   stale `output_dir` mirror.
 - On ResultsPage the buttons render **only** in managed output mode

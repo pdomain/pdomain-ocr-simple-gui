@@ -130,7 +130,7 @@ def test_upload_ocr_edit_rerun_export(page: Page, live_server_url_real_ocr_cpu: 
     page.get_by_test_id("page-save-button").click()
     expect(page.get_by_text("Saved", exact=True).first).to_be_visible(timeout=15_000)
 
-    after_edit = _download_zip(page, "download-images-text-json")
+    after_edit = _download_zip(page, "download-text-json")
     assert after_edit[f"{PAGE_STEM}.txt"] == edited
     assert _page_json(after_edit).get("edited_text") == edited
     assert any(name != f"{PAGE_STEM}.txt" and EDIT_MARKER in body for name, body in after_edit.items()), (
@@ -144,7 +144,7 @@ def test_upload_ocr_edit_rerun_export(page: Page, live_server_url_real_ocr_cpu: 
     rerun.click()
     expect(page.get_by_text("Re-run complete", exact=True).first).to_be_visible(timeout=300_000)
 
-    after_rerun = _download_zip(page, "download-images-text-json")
+    after_rerun = _download_zip(page, "download-text-json")
     tesseract_text = _engine_text(after_rerun)
     _assert_word_boxes_on_page(after_rerun, "Tesseract")
     # The fixture page is clean enough that both engines can return the same

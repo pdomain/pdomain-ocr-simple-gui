@@ -57,7 +57,7 @@ surface (DOM / toasts / route).
 | Prev / Next page | `data-testid="page-prev-button" \| "page-next-button"` | `APP_TEST_IDS.pagePrevButton` / `.pageNextButton` |
 | Save edits | `data-testid="page-save-button"` | `APP_TEST_IDS.pageSaveButton` |
 | Re-run DocTR / Tesseract | `data-testid="page-rerun-doctr" \| "page-rerun-tesseract"` | `APP_TEST_IDS.pageRerunDoctr` / `.pageRerunTesseract` |
-| Download images+text / images+text+JSON | `data-testid="download-images-text" \| "download-images-text-json"` | `JOB_DOWNLOAD_OPTIONS` in `jobDownloads.ts` |
+| Download text / text + JSON | `data-testid="download-text" \| "download-text-json"` | `JOB_DOWNLOAD_OPTIONS` in `jobDownloads.ts` |
 | Job progress message (job in flight) | `data-testid="page-progress-message"` | `APP_TEST_IDS.pageProgressMessage` |
 | Editor toolbar | `data-testid="page-editor-toolbar"` | literal in `PageEditorToolbar.tsx` |
 | OCR text textarea | `data-testid="ocr-text"` or `get_by_label("OCR text")` | literal in `PageViewPage.tsx` + `aria-label="OCR text"`; the e2e tests select by label |
@@ -426,19 +426,19 @@ against `storage.py`:
   `frontend/src/pages/__tests__/PageViewPage.test.tsx` ("page-not-found" /
   "page-error" cases)
 
-### B-PAGEVIEW-016 — Download from the page (images+text / images+text+JSON)
+### B-PAGEVIEW-016 — Download from the page (text / text + JSON)
 
 - **Flow(s):** —
-- **Trigger:** Click `data-testid="download-images-text"` (or `mod+shift+t`)
-  for the images+text zip, or `data-testid="download-images-text-json"` (or
-  `mod+d`) for the images+text+JSON zip. Both buttons live in the page's own
+- **Trigger:** Click `data-testid="download-text"` (or `mod+shift+t`)
+  for the text zip, or `data-testid="download-text-json"` (or
+  `mod+d`) for the text + JSON zip. Both buttons live in the page's own
   editor toolbar (`page-editor-toolbar`) — these shortcuts are bound only on
   PageViewPage, not globally.
 - **Preconditions:** `PageEditorToolbar.tsx` enables both download buttons
   once the page has loaded, regardless of the job's output mode.
 - **Observable output:** Browser navigates to (downloads) the job-level zip
-  via `window.location.href`; no in-page state change. `download-images-text`
-  → `?include=text`; `download-images-text-json` →
+  via `window.location.href`; no in-page state change. `download-text`
+  → `?include=text`; `download-text-json` →
   `?include=${encodeURIComponent("text,json")}`.
 - **Backend / side-effects:** `GET /api/jobs/{id}/download?include=<tokens>`
   streams the `spec.output_dir` mirror as a zip filtered by include tokens

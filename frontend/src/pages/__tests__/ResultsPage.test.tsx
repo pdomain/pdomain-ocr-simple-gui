@@ -432,9 +432,9 @@ describe("ResultsPage", () => {
       }),
     );
     await waitFor(() => {
-      expect(screen.getByTestId("download-images-text")).toBeInTheDocument();
+      expect(screen.getByTestId("download-text")).toBeInTheDocument();
     });
-    expect(screen.getByTestId("download-images-text-json")).toBeInTheDocument();
+    expect(screen.getByTestId("download-text-json")).toBeInTheDocument();
   });
 
   it("hides download buttons when output_mode is next_to_source", async () => {
@@ -448,12 +448,8 @@ describe("ResultsPage", () => {
     await waitFor(() => {
       expect(screen.getByText("test-project")).toBeInTheDocument();
     });
-    expect(
-      screen.queryByTestId("download-images-text"),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByTestId("download-images-text-json"),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId("download-text")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("download-text-json")).not.toBeInTheDocument();
   });
 
   // ---------------------------------------------------------------------------
@@ -472,9 +468,9 @@ describe("ResultsPage", () => {
       }),
     );
     await waitFor(() => {
-      expect(screen.getByTestId("download-images-text")).toBeInTheDocument();
+      expect(screen.getByTestId("download-text")).toBeInTheDocument();
     });
-    expect(screen.getByTestId("download-images-text-json")).toBeInTheDocument();
+    expect(screen.getByTestId("download-text-json")).toBeInTheDocument();
     // No checkboxes — the fieldset/include toggles are gone.
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     // Old single download button is gone.
@@ -483,8 +479,8 @@ describe("ResultsPage", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("download-images-text button assigns ?include=text URL", async () => {
-    // Task 9: "Download (images + text)" drives include=text.
+  it("download-text button assigns ?include=text URL", async () => {
+    // Task 9: "Download (text)" drives include=text.
     const assignSpy = vi.fn();
     const original = window.location;
     Object.defineProperty(window, "location", {
@@ -501,10 +497,10 @@ describe("ResultsPage", () => {
         }),
       );
       await waitFor(() => {
-        expect(screen.getByTestId("download-images-text")).toBeInTheDocument();
+        expect(screen.getByTestId("download-text")).toBeInTheDocument();
       });
       const user = userEvent.setup();
-      await user.click(screen.getByTestId("download-images-text"));
+      await user.click(screen.getByTestId("download-text"));
       expect(assignSpy).toHaveBeenCalledTimes(1);
       const url = assignSpy.mock.calls[0]?.[0] as string;
       expect(url).toContain("include=text");
@@ -517,8 +513,8 @@ describe("ResultsPage", () => {
     }
   });
 
-  it("download-images-text-json button assigns ?include=text,json URL", async () => {
-    // Task 9: "Download (images + text + JSON)" drives include=text,json.
+  it("download-text-json button assigns ?include=text,json URL", async () => {
+    // Task 9: "Download (text + JSON)" drives include=text,json.
     const assignSpy = vi.fn();
     const original = window.location;
     Object.defineProperty(window, "location", {
@@ -535,12 +531,10 @@ describe("ResultsPage", () => {
         }),
       );
       await waitFor(() => {
-        expect(
-          screen.getByTestId("download-images-text-json"),
-        ).toBeInTheDocument();
+        expect(screen.getByTestId("download-text-json")).toBeInTheDocument();
       });
       const user = userEvent.setup();
-      await user.click(screen.getByTestId("download-images-text-json"));
+      await user.click(screen.getByTestId("download-text-json"));
       expect(assignSpy).toHaveBeenCalledTimes(1);
       const url = assignSpy.mock.calls[0]?.[0] as string;
       expect(url).toContain("include=text%2Cjson");
@@ -566,12 +560,8 @@ describe("ResultsPage", () => {
     await waitFor(() => {
       expect(screen.getByTestId("progress-bar")).toBeInTheDocument();
     });
-    expect(
-      screen.queryByTestId("download-images-text"),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByTestId("download-images-text-json"),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId("download-text")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("download-text-json")).not.toBeInTheDocument();
   });
 
   // ---------------------------------------------------------------------------

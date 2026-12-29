@@ -194,10 +194,10 @@ def test_upload_ocr_download_flow(
     # (See module docstring: FakeDispatcher does not produce managed-mode jobs
     # from a file-picker upload without UI interaction with OutputConfigPanel.)
     # Task 9: replaced single download-results-button + checkboxes with two
-    # explicit buttons.  Use download-images-text-json (images + text + JSON).
+    # explicit buttons.  Use download-text-json (text + JSON).
     page.goto(f"{live_server_url}/jobs/{seeded_managed_job_id}")
     expect(page.get_by_test_id("results-page")).to_be_visible(timeout=15_000)
-    btn = page.get_by_test_id("download-images-text-json")
+    btn = page.get_by_test_id("download-text-json")
     expect(btn).to_be_visible(timeout=10_000)
 
     with page.expect_download(timeout=10_000) as dl_info:

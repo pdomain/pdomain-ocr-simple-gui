@@ -38,7 +38,7 @@ in the [behavior-spec index](README.md) are the method. The old
   5. B-RESULTS-010 — click a page-row to open page view
   6. B-PAGEVIEW-010 — edit OCR text and save; toast "Saved"; sidecar updated
   7. B-RESULTS-006 — open a pre-seeded managed job's results page; click
-     "Download (images + text + JSON)" (`download-images-text-json`); browser
+     "Download (text + JSON)" (`download-text-json`); browser
      download event fires with a non-empty `.zip`
 - **Expected end state (UI + backend):** ResultsPage has
   `data-testid="results-page"` visible with succeeded status. The managed

@@ -48,24 +48,22 @@ def test_page_view_shows_both_download_buttons(
 ) -> None:
     """Task 16: both download buttons are visible on the PageView toolbar.
 
-    Task 9 added 'download-images-text' and 'download-images-text-json'
+    Task 9 added 'download-text' and 'download-text-json'
     to the PageView toolbar (same two buttons as ResultsPage).
     """
     page.goto(f"{live_server_url}/jobs/{seeded_managed_job_id}/pages/0")
     expect(page.get_by_test_id("page-view-page")).to_be_visible(timeout=15_000)
     expect(page.get_by_label("OCR text")).to_be_enabled(timeout=10_000)
 
-    expect(page.get_by_test_id("download-images-text")).to_be_visible(timeout=10_000)
-    expect(page.get_by_test_id("download-images-text-json")).to_be_visible(timeout=10_000)
+    expect(page.get_by_test_id("download-text")).to_be_visible(timeout=10_000)
+    expect(page.get_by_test_id("download-text-json")).to_be_visible(timeout=10_000)
 
 
 # TASK 16 — Download button network requests use correct ?include= parameter
 
 
-def test_download_images_text_request_url(
-    page: Page, live_server_url: str, seeded_managed_job_id: str
-) -> None:
-    """Task 16: 'download-images-text' fires a request with ?include=text.
+def test_download_text_request_url(page: Page, live_server_url: str, seeded_managed_job_id: str) -> None:
+    """Task 16: 'download-text' fires a request with ?include=text.
 
     Intercepts the download network request and asserts the URL contains
     ``include=text`` (not json) AND the response is 200.
@@ -73,7 +71,7 @@ def test_download_images_text_request_url(
     page.goto(f"{live_server_url}/jobs/{seeded_managed_job_id}/pages/0")
     expect(page.get_by_label("OCR text")).to_be_enabled(timeout=15_000)
 
-    btn = page.get_by_test_id("download-images-text")
+    btn = page.get_by_test_id("download-text")
     expect(btn).to_be_visible(timeout=10_000)
 
     # Intercept the download request before clicking.
@@ -99,10 +97,8 @@ def test_download_images_text_request_url(
     assert resp.content[:2] == b"PK", "Expected ZIP magic bytes PK"
 
 
-def test_download_images_text_json_request_url(
-    page: Page, live_server_url: str, seeded_managed_job_id: str
-) -> None:
-    """Task 16: 'download-images-text-json' fires a request with ?include=text,json.
+def test_download_text_json_request_url(page: Page, live_server_url: str, seeded_managed_job_id: str) -> None:
+    """Task 16: 'download-text-json' fires a request with ?include=text,json.
 
     Intercepts the download network request and asserts the URL contains
     ``include=text%2Cjson`` or ``include=text,json`` AND the response is 200.
@@ -110,7 +106,7 @@ def test_download_images_text_json_request_url(
     page.goto(f"{live_server_url}/jobs/{seeded_managed_job_id}/pages/0")
     expect(page.get_by_label("OCR text")).to_be_enabled(timeout=15_000)
 
-    btn = page.get_by_test_id("download-images-text-json")
+    btn = page.get_by_test_id("download-text-json")
     expect(btn).to_be_visible(timeout=10_000)
 
     with page.expect_request(

@@ -317,7 +317,7 @@ Page view download buttons.
    refresh the mirror, so it matches the canonical pages tree:
    - Walk the output dir recursively (`rglob("*")`).
    - Filter: `.txt` included when `"text" in tokens`; `.json` included
-     when `"json" in tokens`; all other files (images etc.) always included.
+     when `"json" in tokens`; all other files, such as scans, left out.
    - Archive each file with a path relative to the output dir root.
 4. Stream the zip as `application/zip` with
    `Content-Disposition: attachment; filename="<job_id>.zip"`.
@@ -330,8 +330,8 @@ which save and rerun do not refresh.
 
 **UI contract:** Results exposes the actions after success in managed mode.
 Page view exposes them when loaded, without an output-mode gate. Both offer
-two fixed download actions — images+text (`?include=text`) and
-images+text+JSON (`?include=text,json`) — not include-filter checkboxes.
+two fixed download actions — text (`?include=text`) and
+text + JSON (`?include=text,json`) — not include-filter checkboxes.
 Both still call this job-level endpoint (whole-job ZIP).
 
 ---

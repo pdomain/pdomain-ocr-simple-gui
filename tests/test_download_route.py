@@ -112,7 +112,7 @@ def test_download_finds_legacy_job_in_configured_data_root(
 
 
 def test_download_include_text_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """?include=text returns only .txt files (plus images, if any)."""
+    """?include=text returns only .txt files and no images."""
     _make_job(
         tmp_path,
         monkeypatch,
@@ -128,8 +128,7 @@ def test_download_include_text_only(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert "page-001.txt" in names
     assert "combined.txt" in names
     assert "page-001.json" not in names
-    # images preserved (current zip already includes them)
-    assert "page-001.png" in names
+    assert "page-001.png" not in names
 
 
 def test_download_include_json_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -148,7 +147,7 @@ def test_download_include_json_only(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     names = set(zf.namelist())
     assert "page-001.json" in names
     assert "page-001.txt" not in names
-    assert "page-001.png" in names
+    assert "page-001.png" not in names
 
 
 def test_download_include_both_explicit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

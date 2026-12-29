@@ -40,14 +40,14 @@ def test_download_zip_from_results_page(page: Page, live_server_url: str, seeded
     """Covers: B-RESULTS-006 — managed job download fires a non-empty .zip.
 
     Task 9 replaced a single download button + checkboxes with two explicit
-    download buttons: ``download-images-text`` (images + text) and
-    ``download-images-text-json`` (images + text + JSON).
+    download buttons: ``download-text`` (text) and
+    ``download-text-json`` (text + JSON).
     """
     page.goto(f"{live_server_url}/jobs/{seeded_managed_job_id}")
-    btn = page.get_by_test_id("download-images-text-json")
+    btn = page.get_by_test_id("download-text-json")
     expect(btn).to_be_visible(timeout=15_000)
     # The text-only button is also present.
-    expect(page.get_by_test_id("download-images-text")).to_be_visible()
+    expect(page.get_by_test_id("download-text")).to_be_visible()
 
     with page.expect_download() as dl_info:
         btn.click()
@@ -64,17 +64,17 @@ def test_download_zip_from_results_page(page: Page, live_server_url: str, seeded
     assert "page-001.json" in members
 
 
-def test_download_images_text_button_drops_json(
+def test_download_text_button_drops_json(
     page: Page, live_server_url: str, seeded_managed_job_id: str
 ) -> None:
-    """Covers: B-RESULTS-006 — download-images-text button omits JSON from ZIP.
+    """Covers: B-RESULTS-006 — download-text button omits JSON from ZIP.
 
     Task 9 replaced the checkbox-filter model with two explicit buttons.
-    ``download-images-text`` passes ``?include=text``; the resulting ZIP
+    ``download-text`` passes ``?include=text``; the resulting ZIP
     must contain the .txt member and NOT the .json member.
     """
     page.goto(f"{live_server_url}/jobs/{seeded_managed_job_id}")
-    text_btn = page.get_by_test_id("download-images-text")
+    text_btn = page.get_by_test_id("download-text")
     expect(text_btn).to_be_visible(timeout=15_000)
 
     with page.expect_download() as dl_info:
@@ -118,8 +118,8 @@ def test_download_button_hidden_for_non_managed(page: Page, live_server_url: str
     page.goto(f"{live_server_url}/jobs/{seeded_job_id}")
     expect(page.get_by_test_id("results-page")).to_be_visible(timeout=15_000)
     # Both download buttons must be absent for next_to_source.
-    expect(page.get_by_test_id("download-images-text")).to_have_count(0)
-    expect(page.get_by_test_id("download-images-text-json")).to_have_count(0)
+    expect(page.get_by_test_id("download-text")).to_have_count(0)
+    expect(page.get_by_test_id("download-text-json")).to_have_count(0)
 
     # Backend effect: output_mode is next_to_source, not managed.
     resp = httpx.get(f"{live_server_url}/api/jobs/{seeded_job_id}", timeout=10.0)

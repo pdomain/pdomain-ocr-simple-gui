@@ -570,8 +570,8 @@ describe("PageViewPage", () => {
       "Save edits",
       "Re-run with DocTR",
       "Re-run with Tesseract",
-      "Download images + text",
-      "Download images + text + JSON",
+      "Download text",
+      "Download text + JSON",
     ]);
   });
 
@@ -1279,12 +1279,12 @@ describe("PageViewPage", () => {
   });
 
   // ---------------------------------------------------------------------------
-  // Task 9: mirrored download shortcuts — download-images-text / -text-json
+  // Task 9: mirrored download shortcuts — download-text / -text-json
   // ---------------------------------------------------------------------------
 
   it.each([
-    ["Download images + text", "mod+shift+t", "text"],
-    ["Download images + text + JSON", "mod+d", "text%2Cjson"],
+    ["Download text", "mod+shift+t", "text"],
+    ["Download text + JSON", "mod+d", "text%2Cjson"],
   ])(
     "uses the same ZIP URL for %s by button and shortcut",
     async (label, keys, include) => {

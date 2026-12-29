@@ -72,11 +72,11 @@ ResultsPage reads/writes across the same locations HomePage documents (see
   backend still accepts any combination of these tokens; ResultsPage's UI
   drives only two fixed combinations via two explicit buttons (Task 9, commit
   `8d49ad3`, replacing the earlier text/json filter-checkbox pair):
-  `download-images-text` sends `?include=text`; `download-images-text-json`
+  `download-text` sends `?include=text`; `download-text-json`
   sends `?include=text,json` (URL-encoded). There is no UI path to
   `?include=json` alone — only the API supports it directly.
 - A `.txt` file is included iff `text` ∈ tokens; a `.json` file iff
-  `json` ∈ tokens; **every other file (images, etc.) is ALWAYS included**
+  `json` ∈ tokens; **every other file, such as a scan, is left out**
   regardless of tokens (legacy "zip everything" behaviour).
 - Unknown token → **400** `"include has unknown token(s) …"`. Empty/blank
   include → **400**. Output dir missing → **404** `"job output not found"`.
@@ -221,18 +221,18 @@ ResultsPage reads/writes across the same locations HomePage documents (see
 ### B-RESULTS-006 — Download results zip (managed mode) — two explicit buttons
 
 - **Flow(s):** F-UPLOAD-OCR-DOWNLOAD-01
-- **Trigger:** User clicks "Download (images + text)"
-  (`data-testid="download-images-text"`) or "Download (images + text + JSON)"
-  (`data-testid="download-images-text-json"`).
+- **Trigger:** User clicks "Download (text)"
+  (`data-testid="download-text"`) or "Download (text + JSON)"
+  (`data-testid="download-text-json"`).
 - **Preconditions:** `state === "succeeded"` **AND** `output_mode === "managed"`
   (`showDownload` — both buttons only render for that combination; see
   `ResultsPage.tsx`).
 - **Observable output:** No filter checkboxes — Task 9 (commit `8d49ad3`,
   2026-06-04) replaced the single button + text/json filter-checkbox pair with
   two always-enabled buttons that drive fixed `include` values. Clicking
-  "Download (images + text)" does
+  "Download (text)" does
   `window.location.assign('/api/jobs/<id>/download?include=text')`; clicking
-  "Download (images + text + JSON)" does
+  "Download (text + JSON)" does
   `window.location.assign('/api/jobs/<id>/download?include=' +
   encodeURIComponent('text,json'))`. In Playwright this surfaces as a
   `download` event with a `<id>.zip` filename. Neither button has a `disabled`
@@ -242,7 +242,7 @@ ResultsPage reads/writes across the same locations HomePage documents (see
 - **Backend / side-effects:** `GET /api/jobs/{id}/download?include=<tokens>`
   streams the **output mirror** (`spec.output_dir`) as a zip. With
   `text,json` the members are the per-page `<stem>.txt` + `<stem>.json` + the
-  combined `<sanitized-name>.txt` (and any images, always included); with
+  combined `<sanitized-name>.txt` (never images); with
   `text` only, the `.json` member is **excluded** (asserted against real ZIP
   membership). 200, `Content-Disposition: attachment; filename="<id>.zip"`.
 - **Bad-state / error:** Output dir missing → endpoint 404 (`"job output not
@@ -257,13 +257,13 @@ ResultsPage reads/writes across the same locations HomePage documents (see
   > were removed over a month before this correction. Confirmed against
   > current `ResultsPage.tsx` and `frontend/src/lib/testids.ts`.
 - **Test:** `tests/e2e/test_click_paths_downloads.py::test_download_zip_from_results_page`,
-  `::test_download_images_text_button_drops_json`,
+  `::test_download_text_button_drops_json`,
   `::test_download_bad_include_token_rejected`;
   `frontend/src/pages/__tests__/ResultsPage.test.tsx` ("shows download
   buttons when output_mode is managed and state is succeeded",
   "renders two explicit download buttons (no checkboxes) in managed mode",
-  "download-images-text button assigns ?include=text URL",
-  "download-images-text-json button assigns ?include=text,json URL")
+  "download-text button assigns ?include=text URL",
+  "download-text-json button assigns ?include=text,json URL")
 
 ### B-RESULTS-007 — Download buttons hidden for non-managed / non-succeeded
 
@@ -272,8 +272,8 @@ ResultsPage reads/writes across the same locations HomePage documents (see
   `output_mode !== "managed"` (e.g. `next_to_source` / `specified`), OR any job
   not yet succeeded.
 - **Preconditions:** As above.
-- **Observable output:** Neither `data-testid="download-images-text"` nor
-  `data-testid="download-images-text-json"` is in the DOM (`showDownload` is
+- **Observable output:** Neither `data-testid="download-text"` nor
+  `data-testid="download-text-json"` is in the DOM (`showDownload` is
   `false`). (The download endpoint still exists and works by URL; only the
   in-page buttons are gated.)
 - **Backend / side-effects:** None (no button → no request from this screen).

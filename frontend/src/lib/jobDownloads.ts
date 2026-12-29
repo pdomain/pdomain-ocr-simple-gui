@@ -1,15 +1,15 @@
 export const JOB_DOWNLOAD_OPTIONS = [
   {
     include: "text",
-    label: "images + text",
+    label: "text",
     shortcut: "mod+shift+t",
-    testId: "download-images-text",
+    testId: "download-text",
   },
   {
     include: "text,json",
-    label: "images + text + JSON",
+    label: "text + JSON",
     shortcut: "mod+d",
-    testId: "download-images-text-json",
+    testId: "download-text-json",
   },
 ] as const;
 

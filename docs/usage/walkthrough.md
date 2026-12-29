@@ -283,16 +283,16 @@ download buttons are on that job page.
 
 | Job-page button | Text and data requested |
 | --- | --- |
-| **Download (images + text)** | Per-page text and the combined project text. |
-| **Download (images + text + JSON)** | The same text, plus structured page data. |
+| **Download (text)** | Per-page text and the combined project text. |
+| **Download (text + JSON)** | The same text, plus structured page data. |
 
 JSON is a structured data format for software. The page data can contain
 recognized text, word positions and saved edited text. Edited text does not
 mean the original word boxes have been adjusted to match your corrections.
 
-The page-view shortcuts use **⤓ images + text** and **⤓ images + text + JSON**.
-Despite these labels, neither ZIP from this 386-page Managed run contained source
-images. Keep your prepared originals.
+The page-view shortcuts use **⤓ text** and **⤓ text + JSON**.
+Neither ZIP contains images, so keep your prepared originals. The picture is from
+version 0.5.7, when the buttons still said "images + text".
 
 Extract both downloads. Check for a text file for each of the 386 source stems,
 from `f001.txt` through `p384.txt`, plus the combined project text. Check that

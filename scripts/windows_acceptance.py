@@ -350,7 +350,7 @@ def drive_browser(rec: Recorder, args: AcceptanceArgs, fixture: Fixture, server:
             page.get_by_test_id("page-save-button").click()
             expect(page.get_by_text("Saved", exact=True).first).to_be_visible(timeout=UI_TIMEOUT_MS)
 
-            after_edit = download_zip(page, "download-images-text-json")
+            after_edit = download_zip(page, "download-text-json")
             _ = (out_dir / "zip-after-edit.json").write_text(
                 json.dumps(after_edit.files, indent=1), encoding="utf-8"
             )
@@ -381,7 +381,7 @@ def drive_browser(rec: Recorder, args: AcceptanceArgs, fixture: Fixture, server:
                 timeout=RERUN_TIMEOUT_MS
             )
 
-            after_rerun = download_zip(page, "download-images-text-json")
+            after_rerun = download_zip(page, "download-text-json")
             rerun_data = page_json(after_rerun, stem)
             rec.require(
                 "rerun-page-text-keeps-edit",

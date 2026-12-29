@@ -671,15 +671,15 @@ def test_page_download_triggers_job_zip(page: Page, live_server_url: str, seeded
 
     Task 9 replaced the page-download-text / page-download-json / page-download-both
     toolbar buttons with the same two buttons used on the results page:
-    ``download-images-text`` (``?include=text``) and
-    ``download-images-text-json`` (``?include=text,json``).
+    ``download-text`` (``?include=text``) and
+    ``download-text-json`` (``?include=text,json``).
     We assert the click triggers the download event rather than re-asserting
     ZIP membership (covered by test_click_paths_downloads.py).
     """
     page.goto(f"{live_server_url}/jobs/{seeded_managed_job_id}/pages/0")
     expect(page.get_by_label("OCR text")).to_be_enabled(timeout=15_000)
     with page.expect_download(timeout=10_000) as dl_info:
-        page.get_by_test_id("download-images-text").click()
+        page.get_by_test_id("download-text").click()
     download = dl_info.value
     assert download.url.endswith("/download?include=text")
 
@@ -816,7 +816,7 @@ def test_download_click_does_not_scroll_editor_sideways(
     page.goto(f"{live_server_url}/jobs/{seeded_managed_job_id}/pages/0")
     expect(page.get_by_label("OCR text")).to_be_enabled(timeout=15_000)
 
-    for test_id in ("download-images-text", "download-images-text-json"):
+    for test_id in ("download-text", "download-text-json"):
         with page.expect_download(timeout=10_000):
             page.get_by_test_id(test_id).click()
 
