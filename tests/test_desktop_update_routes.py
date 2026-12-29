@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import httpx
 from fastapi.testclient import TestClient
 
 from pdomain_ocr_simple_gui.app import app
@@ -66,3 +67,29 @@ def test_desktop_rejects_legacy_in_place_update(monkeypatch) -> None:
     response = client.post("/api/suite/update")
     assert response.status_code == 409
     assert "Settings" in response.json()["detail"]
+
+
+def test_check_reads_hashed_index_links(monkeypatch) -> None:
+    """The published index adds ``#sha256=`` to each link; the check must still find the release."""
+    monkeypatch.delenv("PDOMAIN_OCR_UPDATE_MANIFEST", raising=False)
+    monkeypatch.delenv("PDOMAIN_INDEX_URL", raising=False)
+    monkeypatch.setattr(updates, "_version", lambda: "0.5.7")
+    base = "https://github.com/pdomain/pdomain-ocr-simple-gui/releases/download"
+    page = "".join(
+        f'<a href="{base}/v{v}/pdomain_ocr_simple_gui-{v}-py3-none-any.whl#sha256={"0" * 64}">{v}</a>'
+        for v in ("0.5.7", "99.0.0", "99.1.0.dev1")
+    )
+    requested: list[str] = []
+
+    def fake_get(url: str, **_kwargs: object) -> httpx.Response:
+        requested.append(url)
+        return httpx.Response(200, text=page, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+
+    offer = TestClient(app).get("/api/updates/check").json()
+
+    assert requested == ["https://pdomain.github.io/pdomain-index-pip/simple/pdomain-ocr-simple-gui/"]
+    assert offer["latest"] == "99.0.0"
+    assert offer["update_available"] is True
+    assert offer["changelog_url"]

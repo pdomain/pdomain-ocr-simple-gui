@@ -40,6 +40,11 @@ All notable changes to `pdomain-ocr-simple-gui` are documented here.
 - The app keeps hold of the port it chose, so another program cannot take it
   during startup. Links to IPv6 addresses are written correctly.
 
+### Update check
+
+- The update check finds new releases again. It now needs `pdomain-ops` 0.12.9,
+  which reads index links that carry a `#sha256=` fragment.
+
 ### OCR workflow
 
 - Word boxes appear in the right place after Tesseract reads a page. Pages
@@ -85,7 +90,7 @@ All notable changes to `pdomain-ocr-simple-gui` are documented here.
 
 ### Required package versions
 
-- `pdomain-ops` is now `>=0.12.8`.
+- `pdomain-ops` is now `>=0.12.9`.
 
 ---
 
