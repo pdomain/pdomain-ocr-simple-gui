@@ -98,8 +98,8 @@ ResultsPage reads/writes across the same locations HomePage documents (see
   - **5xx / network** → swallowed: the pollFn returns a non-terminal status so
     `useLongJob` **keeps polling**; `useOcrJob` sets `transientError` (a
     non-fatal "retrying…" banner), cleared on the next successful poll.
-- Results has no per-job cancel control. The desktop Quit dialog can stop
-  active OCR jobs between batches and save completed results.
+- **Cancel job** stops one job between batches and keeps the finished pages
+  (B-RESULTS-015).
 
 ### B-RESULTS-001 — Job page loads and shows name + status pip
 
@@ -455,7 +455,8 @@ ResultsPage reads/writes across the same locations HomePage documents (see
   and the per-job meta sidecar (`<JOBS_META_ROOT>/<id>/`). Best-effort removal
   of the id from prefs `recent_projects`. (Previously only the canonical dir was
   removed, orphaning the mirror + meta so a deleted job's ZIP still downloaded.)
-- **Bad-state / error:** Malformed id → 400. Deleting an unknown id → 204 no-op
+- **Bad-state / error:** A queued or running job → **409**, and nothing is
+  removed. Malformed id → 400. Deleting an unknown id → 204 no-op
   (idempotent). After delete, `GET /api/jobs/{id}/download` now **404s** (the
   mirror is gone — no orphan to fall back to).
 - **Tier(s):** A
@@ -465,6 +466,31 @@ ResultsPage reads/writes across the same locations HomePage documents (see
   `::test_delete_missing_job_is_idempotent_204` (+ backend unit:
   `tests/test_routes_jobs.py::TestDeleteJob::test_delete_removes_output_mirror_and_meta_sidecar`,
   `::test_delete_then_download_is_404`)
+
+### B-RESULTS-015 — Cancel a queued or running job
+
+- **Flow(s):** —
+- **Trigger:** Click **Cancel job** (`data-testid="cancel-job-button"`), or
+  reach it with Tab and press Enter.
+- **Preconditions:** The job is queued or running and this copy of the app runs
+  it (`can_cancel` in GET `/api/jobs/{id}`). The button is absent for a job that
+  another copy runs and for a single-page rerun.
+- **Observable output:** The button reads "Cancelling…" and is disabled, and a
+  line says that the job stops after the pages being read now. When the job
+  stops, the page shows how many pages were read and a **Re-run job** button.
+  Opening the page again during the wait still shows "Cancelling…"
+  (`cancel_requested`).
+- **Backend / side-effects:** POST `/api/jobs/{id}/cancel` → **202** and sets
+  the job's stop signal. The pipeline checks it between batches. Pages not yet
+  started become `cancelled`.
+- **Bad-state / error:** A refusal or a dropped connection shows an alert, and
+  the button can be used again. A finished job → **409**. A missing job → **404**.
+  If the last batch is already being read, the job can still succeed.
+- **Tier(s):** B
+- **Regression:** no
+- **Test:** `frontend/src/pages/__tests__/ResultsPage.test.tsx`
+  ("ResultsPage cancel"),
+  `tests/test_job_ownership.py::test_cancel_stops_a_running_job_after_the_current_pages`
 
 ## Known regressions
 

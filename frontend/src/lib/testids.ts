@@ -42,6 +42,9 @@ export const APP_TEST_IDS = {
   deleteJobDialog: "delete-job-dialog",
   deleteJobCancel: "delete-job-cancel",
   deleteJobConfirm: "delete-job-confirm",
+  deleteJobError: "delete-job-error",
+  cancelJobButton: "cancel-job-button",
+  jobCancelStatus: "job-cancel-status",
   // ---------------------------------------------------------------------------
   homePage: "home-page",
   sourcePickerDropZone: "source-picker-drop",

@@ -865,3 +865,82 @@ describe("ResultsPage", () => {
     });
   });
 });
+
+describe("ResultsPage cancel", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function renderWithCancel(reply: () => Promise<unknown>) {
+    let status = {
+      ...fixtures.jobStatus("running"),
+      can_cancel: true,
+      cancel_requested: false,
+    };
+    const fetchMock = vi.fn((url: string, init?: RequestInit) =>
+      init?.method === "POST" && url.endsWith("/cancel")
+        ? reply()
+        : Promise.resolve({ ok: true, status: 200, json: async () => status }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    renderWithProviders(
+      <Routes>
+        <Route path="/jobs/:id" element={<ResultsPage />} />
+      </Routes>,
+      { route: "/jobs/proj-abc" },
+    );
+    return {
+      fetchMock,
+      update: (change: Partial<typeof status>) => {
+        status = { ...status, ...change };
+      },
+    };
+  }
+
+  it("cancels a running job from the keyboard and shows progress", async () => {
+    const user = userEvent.setup();
+    const { fetchMock, update } = renderWithCancel(() =>
+      Promise.resolve({ ok: true, status: 202, json: async () => ({}) }),
+    );
+    const button = await screen.findByRole("button", { name: "Cancel job" });
+    button.focus();
+    await user.keyboard("{Enter}");
+
+    expect(fetchMock).toHaveBeenCalledWith("/api/jobs/proj-abc/cancel", {
+      method: "POST",
+    });
+    expect(await screen.findByText("Cancelling…")).toBeDisabled();
+    expect(screen.getByTestId("job-cancel-status")).toHaveTextContent(
+      "pages being read now",
+    );
+
+    update({ state: "cancelled", can_cancel: false });
+    expect(
+      await screen.findByTestId("rerun-failed-button", {}, { timeout: 3000 }),
+    ).toBeEnabled();
+    expect(screen.queryByTestId("cancel-job-button")).not.toBeInTheDocument();
+  });
+
+  it("explains a failed cancel and lets the user try again", async () => {
+    const user = userEvent.setup();
+    renderWithCancel(() => Promise.reject(new TypeError("Failed to fetch")));
+
+    await user.click(await screen.findByRole("button", { name: "Cancel job" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not cancel the job. The app did not answer.",
+    );
+    expect(screen.getByRole("button", { name: "Cancel job" })).toBeEnabled();
+  });
+
+  it("still shows cancelling after the page is opened again", async () => {
+    const { update } = renderWithCancel(() => Promise.reject(new Error()));
+    update({ cancel_requested: true });
+    expect(await screen.findByText("Cancelling…")).toBeDisabled();
+  });
+
+  it("offers no cancel for a job that this copy does not run", async () => {
+    const { update } = renderWithCancel(() => Promise.reject(new Error()));
+    update({ can_cancel: false });
+    expect(await screen.findByTestId("progress-bar")).toBeInTheDocument();
+    expect(screen.queryByTestId("cancel-job-button")).not.toBeInTheDocument();
+  });
+});

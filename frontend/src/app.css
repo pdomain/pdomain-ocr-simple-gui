@@ -590,6 +590,24 @@ form > [class*="Field"] {
   font-family: var(--mono-font);
 }
 
+.results-page__cancel {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.results-page__cancel p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+
+.delete-job__error {
+  margin: 0;
+  font-size: 13px;
+  color: var(--mismatch);
+}
+
 .results-page__actions {
   display: flex;
   align-items: center;

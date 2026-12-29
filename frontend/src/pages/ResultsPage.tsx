@@ -18,6 +18,9 @@ export default function ResultsPage() {
     rerunPending,
     rerunError,
     rerun,
+    cancelling,
+    cancelError,
+    cancel,
   } = useOcrJob(id ?? null);
 
   // 404 is terminal and distinct: the job does not exist (deleted / never
@@ -102,6 +105,7 @@ export default function ResultsPage() {
     output_mode,
     pages,
     progress_message,
+    can_cancel,
   } = jobData;
 
   const progressValue =
@@ -113,6 +117,7 @@ export default function ResultsPage() {
 
   const isRunning = state === "queued" || state === "running";
   const isFailed = state === "failed";
+  const isCancelled = state === "cancelled";
   const showDownload = state === "succeeded" && output_mode === "managed";
 
   return (
@@ -133,19 +138,25 @@ export default function ResultsPage() {
 
       {/* B-RESULTS-004: a failed job surfaces its error text + a rerun control,
           rather than rendering only a bare red pip. */}
-      {isFailed && (
+      {(isFailed || isCancelled) && (
         <div className="results-page__failed">
-          <p
-            role="alert"
-            data-testid={APP_TEST_IDS.resultsError}
-            className="results-page__error"
-          >
-            {error ?? "The job failed. See server logs for details."}
-          </p>
+          {isFailed ? (
+            <p
+              role="alert"
+              data-testid={APP_TEST_IDS.resultsError}
+              className="results-page__error"
+            >
+              {error ?? "The job failed. See server logs for details."}
+            </p>
+          ) : (
+            <p role="status">
+              Job cancelled. {pages_done} of {page_count} pages were read.
+            </p>
+          )}
           <Button
             variant="primary"
             disabled={rerunPending}
-            aria-label="Re-run failed job"
+            aria-label={isFailed ? "Re-run failed job" : "Re-run cancelled job"}
             data-testid={APP_TEST_IDS.rerunFailedButton}
             onClick={() => {
               void rerun();
@@ -177,6 +188,29 @@ export default function ResultsPage() {
           <p className="results-page__progress-label">
             {pages_done} / {page_count} pages complete
           </p>
+          {can_cancel && (
+            <div className="results-page__cancel">
+              <Button
+                variant="danger"
+                disabled={cancelling}
+                data-testid={APP_TEST_IDS.cancelJobButton}
+                onClick={() => {
+                  void cancel();
+                }}
+              >
+                {cancelling ? "Cancelling…" : "Cancel job"}
+              </Button>
+              <p role="status" data-testid={APP_TEST_IDS.jobCancelStatus}>
+                {cancelling &&
+                  "The job stops after the pages being read now. Finished pages are kept."}
+              </p>
+            </div>
+          )}
+          {cancelError && (
+            <p role="alert" className="results-page__error">
+              {cancelError}
+            </p>
+          )}
         </div>
       )}
 

@@ -3,6 +3,7 @@ import { useLongJob } from "@pdomain/pdomain-ui/stores";
 import type { LongJobStatus } from "@pdomain/pdomain-ui/stores";
 import type { JobState } from "@pdomain/pdomain-ui/types";
 import { apiFetch } from "./apiFetch";
+import { sendJobRequest } from "./jobRequest";
 
 /**
  * Error thrown by the job-status fetch carrying the HTTP status code.
@@ -38,6 +39,9 @@ export interface OcrJobData {
   state: JobState;
   pages_done: number;
   page_count: number;
+  /** True when this copy of the app runs the job and can stop it. */
+  can_cancel?: boolean;
+  cancel_requested?: boolean;
   output_dir?: string;
   output_mode?: "next_to_source" | "specified" | "managed";
   /**
@@ -89,6 +93,10 @@ export interface UseOcrJobResult {
   rerunPending: boolean;
   rerunError: string | null;
   rerun: () => Promise<void>;
+  /** True from the click until the job stops. */
+  cancelling: boolean;
+  cancelError: string | null;
+  cancel: () => Promise<void>;
 }
 
 /** Map backend JobState → useLongJob's LongJobStatus. */
@@ -138,6 +146,8 @@ interface JobRun {
   readonly pollError: "not-found" | "transient" | null;
   readonly rerunPending: boolean;
   readonly rerunError: string | null;
+  readonly cancelSent: boolean;
+  readonly cancelError: string | null;
 }
 
 function newJobRun(jobId: string | null, revision: number): JobRun {
@@ -148,6 +158,8 @@ function newJobRun(jobId: string | null, revision: number): JobRun {
     pollError: null,
     rerunPending: false,
     rerunError: null,
+    cancelSent: false,
+    cancelError: null,
   };
 }
 
@@ -206,6 +218,27 @@ export function useOcrJob(
     );
   }
 
+  async function cancel() {
+    if (!jobId || run.cancelSent) return;
+    updateRun((current) => ({
+      ...current,
+      cancelSent: true,
+      cancelError: null,
+    }));
+    const error = await sendJobRequest(
+      `/api/jobs/${jobId}/cancel`,
+      "POST",
+      "Could not cancel the job",
+    );
+    if (error !== null) {
+      updateRun((current) => ({
+        ...current,
+        cancelSent: false,
+        cancelError: error,
+      }));
+    }
+  }
+
   const pollFn = React.useCallback(async () => {
     if (!jobId) return { status: "idle" as const };
     try {
@@ -240,5 +273,8 @@ export function useOcrJob(
     rerunPending: run.rerunPending,
     rerunError: run.rerunError,
     rerun,
+    cancelling: run.cancelSent || run.jobData?.cancel_requested === true,
+    cancelError: run.cancelError,
+    cancel,
   };
 }
