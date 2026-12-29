@@ -74,6 +74,7 @@ import PageViewPage from "./pages/PageViewPage";
 import TesseractHelpPage from "./pages/TesseractHelpPage";
 import { apiFetch } from "./api/apiFetch";
 import { settingsPanels } from "./appSettings";
+import { DeleteJobDialog } from "./components/DeleteJobDialog";
 import { DesktopControls } from "./components/DesktopControls";
 import { uiPrefsConfig } from "./appUiPrefsConfig";
 import {
@@ -440,14 +441,18 @@ function AppShellWithHeader() {
   const dock = [...downloadJobs.dock, ...ocrJobs.dock];
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [jobToDelete, setJobToDelete] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
 
   /**
    * deleteJob — calls DELETE /api/jobs/{id} then invalidates the active-jobs
    * query so the dock refreshes and the deleted row disappears.
    *
    * pdomain-ui 0.6.0: AppShellJobsProps.onJobDelete renders a trash button on
-   * finished/failed job rows. This wires that button to the backend purge
-   * endpoint (same one used by the e2e fixture cleanup script).
+   * finished/failed job rows. That button opens DeleteJobDialog, which calls
+   * this only after the user confirms.
    */
   async function deleteJob(id: string): Promise<void> {
     try {
@@ -468,7 +473,8 @@ function AppShellWithHeader() {
       navigate(`/jobs/${jobId}`);
     },
     onJobDelete: (jobId: string) => {
-      void deleteJob(jobId);
+      const name = dock.find((job) => job.id === jobId)?.project ?? jobId;
+      setJobToDelete({ id: jobId, name });
     },
   };
 
@@ -501,6 +507,13 @@ function AppShellWithHeader() {
             <AppRoutes modelDownload={modelDownload} />
           </>
         }
+      />
+      <DeleteJobDialog
+        job={jobToDelete}
+        onConfirm={(id) => {
+          void deleteJob(id);
+        }}
+        onClose={() => setJobToDelete(null)}
       />
     </>
   );

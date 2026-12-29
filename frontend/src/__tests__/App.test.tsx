@@ -387,7 +387,7 @@ describe("App", () => {
   // pdomain-ui 0.6.0 — trash button wires to DELETE /api/jobs/{id}
   // -------------------------------------------------------------------------
 
-  it("trash button calls DELETE /api/jobs/{id} then refetches active-jobs", async () => {
+  it("trash button deletes the job only after confirmation", async () => {
     // Arrange: one succeeded job appears in the dock.
     // After DELETE, /api/jobs returns empty list — the row disappears.
     const succeededJob = {
@@ -438,7 +438,28 @@ describe("App", () => {
     expect(trashBtn).toBeInTheDocument();
 
     // Click the trash button
+    trashBtn.focus();
     fireEvent.click(trashBtn);
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Delete “Finished scan”?",
+    });
+    const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+    expect(cancel).toHaveFocus();
+    expect(deleted).toBe(false);
+
+    // Cancel keeps the job and returns focus to the trash button
+    fireEvent.click(cancel);
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+    expect(deleted).toBe(false);
+    await waitFor(() => {
+      expect(trashBtn).toHaveFocus();
+    });
+
+    // Confirm deletes it
+    fireEvent.click(trashBtn);
+    fireEvent.click(await screen.findByRole("button", { name: "Delete job" }));
 
     // DELETE should have been called
     await waitFor(() => {

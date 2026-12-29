@@ -39,6 +39,9 @@ export const APP_TEST_IDS = {
   appHeader: "app-header",
   jobsPillCount: "jobs-pill-count",
   shortcutsCheatsheet: "shortcuts-cheatsheet",
+  deleteJobDialog: "delete-job-dialog",
+  deleteJobCancel: "delete-job-cancel",
+  deleteJobConfirm: "delete-job-confirm",
   // ---------------------------------------------------------------------------
   homePage: "home-page",
   sourcePickerDropZone: "source-picker-drop",

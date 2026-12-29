@@ -173,7 +173,9 @@ before each test.
   the existing `useActiveJobs` cache (GET /api/jobs poll), passed to
   `AppShell.jobs.activeJobs`. A finished row's Open button
   (`data-testid="job-row-open"`) navigates to `/jobs/<id>`; its delete button
-  calls DELETE `/api/jobs/{id}` and refetches the list.
+  opens a confirmation dialog that names the job. The dialog starts on
+  **Cancel**, so Enter or Escape keeps the job. **Delete job** calls DELETE
+  `/api/jobs/{id}` and refetches the list.
 - **Bad-state / error:** Jobs button hovered while active → no panel opens.
   `slide-over-panel-close` hides the dock. All jobs complete / GET
   `/api/jobs` returns empty → count badge disappears.

@@ -132,8 +132,9 @@ def test_trash_button_deletes_row_and_backend(page: Page, live_server_url: str, 
     avoid xdist conflicts.  Verifies:
 
     1. The job-delete-{id} button is visible in the dock.
-    2. After click, the dock refreshes and the row is gone.
-    3. GET /api/jobs no longer lists the deleted project_id.
+    2. The dialog starts on Cancel: Enter and Escape keep the job.
+    3. After Tab and Enter, the dock refreshes and the row is gone.
+    4. GET /api/jobs no longer lists the deleted project_id.
     """
     from tests.e2e.conftest import (
         _guard_seeded_roots,
@@ -180,10 +181,24 @@ def test_trash_button_deletes_row_and_backend(page: Page, live_server_url: str, 
     trash_button = page.get_by_test_id(trash_testid)
     expect(trash_button).to_be_visible(timeout=5_000)
 
-    # Unroute the intercept so the dock fetches real data after the click.
+    # Enter opens the dialog. Enter and Escape on the open dialog must both keep the job.
+    dialog = page.get_by_role("alertdialog")
+    for dismiss_key in ("Enter", "Escape"):
+        trash_button.press("Enter")
+        expect(dialog).to_be_visible()
+        expect(page.get_by_test_id("delete-job-cancel")).to_be_focused()
+        page.keyboard.press(dismiss_key)
+        expect(dialog).to_have_count(0)
+        expect(trash_button).to_be_focused()
+        assert httpx.get(f"{live_server_url}/api/jobs/{project_id}", timeout=10.0).status_code == 200
+
+    # Unroute the intercept so the dock fetches real data after the delete.
     page.unroute("**/api/jobs")
 
-    trash_button.click()
+    trash_button.press("Enter")
+    page.keyboard.press("Tab")
+    expect(page.get_by_test_id("delete-job-confirm")).to_be_focused()
+    page.keyboard.press("Enter")
 
     # Observable: the job row disappears from the dock.
     # The React Query cache is invalidated; the dock re-fetches real data.
