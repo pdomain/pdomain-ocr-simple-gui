@@ -159,7 +159,7 @@ async def put_page_text(project_id: str, page_idx: int, body: SaveTextRequest) -
     if not sidecar:
         sidecar = {"page_idx": page_idx}
     sidecar["edited_text"] = body.text
-    write_page_artifacts(spec, page_idx, sidecar, body.text)
+    _ = write_page_artifacts(spec, page_idx, sidecar, body.text)
     refresh_page_outputs(spec, page_idx)
     return {"status": "saved"}
 

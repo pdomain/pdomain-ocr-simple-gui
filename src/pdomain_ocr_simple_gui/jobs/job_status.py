@@ -25,38 +25,54 @@ UNFINISHED_STATES = frozenset({"queued", "running"})
 
 
 def queued_status(spec: ProjectSpec, previous: ProjectStatus | None = None) -> ProjectStatus:
-    """Build the initial status or reset a terminal job for another full run."""
+    """Build the initial status or reset a terminal job for another full run.
+
+    A cancelled or interrupted job keeps the pages it has read. Only an
+    interrupted job has an error of its own. A page error does not count.
+    """
     current = "new" if previous is None else narrow_job_state(previous.state)
     state = assert_job_transition(current, "queue" if previous is None else "rerun_requested")
+    pages: list[PageResult] = []
+    if previous is not None:
+        unfinished = previous.state == "cancelled" or previous.error is not None
+        pages = [
+            page
+            if unfinished and page.state == "succeeded"
+            else PageResult(page_idx=page.page_idx, page_name=page.page_name, state="queued")
+            for page in previous.pages
+        ]
     return ProjectStatus(
         project_id=spec.project_id,
         state=_stored_state(state),
-        page_count=0 if previous is None else previous.page_count,
-        pages_done=0,
-        pages=[]
-        if previous is None
-        else [
-            PageResult(page_idx=page.page_idx, page_name=page.page_name, state="queued")
-            for page in previous.pages
-        ],
+        page_count=len(pages),
+        pages_done=_count_done(pages),
+        pages=pages,
     )
 
 
+def _count_done(pages: Sequence[PageResult]) -> int:
+    return sum(page.state == "succeeded" for page in pages)
+
+
 def seed_batch(spec: ProjectSpec, images: Sequence[Path], *, no_images_error: str) -> None:
-    """Record the pages found at batch startup."""
+    """Record the pages found at batch startup, with the pages already read."""
     _, current = storage.read_project(spec.project_id)
+    done = {page.page_name: page for page in current.pages if page.state == "succeeded"}
+    pages = [
+        done[image.name].model_copy(update={"page_idx": idx})
+        if image.name in done
+        else PageResult(page_idx=idx, page_name=image.name, state="queued")
+        for idx, image in enumerate(images)
+    ]
     state = current.state if images else assert_job_transition(narrow_job_state(current.state), "fail")
     storage.write_project(
         spec,
         ProjectStatus(
             project_id=spec.project_id,
             state=_stored_state(state),
-            page_count=len(images),
-            pages_done=0,
-            pages=[
-                PageResult(page_idx=idx, page_name=image.name, state="queued")
-                for idx, image in enumerate(images)
-            ],
+            page_count=len(pages),
+            pages_done=_count_done(pages),
+            pages=pages,
             error=None if images else no_images_error,
         ),
     )
@@ -71,7 +87,7 @@ def start_batch(spec: ProjectSpec, page_count: int) -> None:
             project_id=spec.project_id,
             state=_stored_state(assert_job_transition(narrow_job_state(current.state), "start")),
             page_count=page_count,
-            pages_done=0,
+            pages_done=_count_done(current.pages),
             pages=current.pages,
         ),
     )
@@ -94,7 +110,7 @@ def update_page_result(spec: ProjectSpec, result: PageResult, *, in_batch: bool 
     """Record a page result and keep a batch running through output publication."""
     stored_spec, current = storage.read_project(spec.project_id)
     pages = [result if page.page_idx == result.page_idx else page for page in current.pages]
-    pages_done = sum(page.state == "succeeded" for page in pages)
+    pages_done = _count_done(pages)
     if in_batch:
         status = current.model_copy(update={"pages": pages, "pages_done": pages_done})
     else:
@@ -105,6 +121,8 @@ def update_page_result(spec: ProjectSpec, result: PageResult, *, in_batch: bool 
             page_count=current.page_count,
             pages_done=pages_done,
             pages=pages,
+            # The other pages of an interrupted job are still missing.
+            error=None if state == "succeeded" else current.error,
             progress_message=current.progress_message,
         )
     storage.write_project(stored_spec, status)
@@ -118,7 +136,7 @@ def finish_batch(
     stopped: bool = False,
 ) -> None:
     """Publish terminal status after the batch outputs have been written."""
-    pages_done = sum(page.state == "succeeded" for page in status.pages)
+    pages_done = _count_done(status.pages)
     pages = status.pages
     if stopped:
         event = "cancel"

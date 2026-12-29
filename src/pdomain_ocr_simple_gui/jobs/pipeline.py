@@ -444,17 +444,21 @@ async def run_project(
     warm_status = job_status.set_progress(spec, "Loading OCR engine")
     await status_callback(warm_status)
 
-    completed = 0
+    # A rerun of a cancelled or interrupted job starts with the pages already read.
+    _, seeded = read_project(spec.project_id)
+    done = {page.page_name for page in seeded.pages if page.state == "succeeded"}
+    unread = [idx for idx, image in enumerate(images) if image.name not in done]
+    completed = total - len(unread)
 
     # Process pages in chunks
     chunk_start = 0
     stopped = False
-    while chunk_start < total:
+    while chunk_start < len(unread):
         if stop_requested is not None and stop_requested():
             stopped = True
             break
-        chunk_end = min(chunk_start + batch_size, total)
-        chunk_indices = list(range(chunk_start, chunk_end))
+        chunk_end = min(chunk_start + batch_size, len(unread))
+        chunk_indices = unread[chunk_start:chunk_end]
         chunk_images = [images[i] for i in chunk_indices]
 
         # Mark chunk pages as running
@@ -504,7 +508,9 @@ async def run_project(
                     spec=spec,
                     layout_session=layout_session,
                 )
-                write_page_artifacts(spec, idx, sidecar_payload, text)
+                saved_sidecar, saved_text = write_page_artifacts(
+                    spec, idx, sidecar_payload, text, preserve_edit=True
+                )
 
                 # Mirror per-page artifacts into spec.output_dir for download.
                 # The sidecar .json is ALWAYS mirrored (no save_json knob) —
@@ -513,8 +519,8 @@ async def run_project(
                     spec,
                     idx,
                     img_path.name,
-                    text,
-                    sidecar_payload,
+                    saved_text,
+                    saved_sidecar,
                 )
 
                 job_status.update_page_result(

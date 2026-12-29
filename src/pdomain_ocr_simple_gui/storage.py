@@ -235,8 +235,11 @@ def write_page_artifacts(
     text: str,
     *,
     preserve_edit: bool = False,
-) -> None:
-    """Write the canonical JSON and text for one page."""
+) -> tuple[JSONObject, str]:
+    """Write the canonical JSON and text for one page, and return what was written.
+
+    With *preserve_edit*, an edit that the user saved earlier replaces *text*.
+    """
     _, status = read_project(spec.project_id)
     page_name = _page_name_for_idx(spec, status, idx)
     pages_dir = _pages_dir(spec)
@@ -250,6 +253,7 @@ def write_page_artifacts(
     pages_dir.mkdir(parents=True, exist_ok=True)
     write_text_atomic(sidecar_path, json.dumps(sidecar, indent=2))
     _ = (pages_dir / f"{page_name}.txt").write_text(text)
+    return sidecar, text
 
 
 def _combined_page_text(spec: ProjectSpec, status: ProjectStatus) -> str:

@@ -446,7 +446,7 @@ class JobService:
                 spec=spec,
                 layout_session=LayoutSession(spec.device),
             )
-            storage.write_page_artifacts(spec, page_idx, sidecar, text, preserve_edit=True)
+            _ = storage.write_page_artifacts(spec, page_idx, sidecar, text, preserve_edit=True)
         except asyncio.CancelledError:
             job_status.update_page_result(
                 spec,
