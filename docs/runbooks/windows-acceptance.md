@@ -113,6 +113,8 @@ differently from Linux, so run them before the next release.
 Preparation:
 
 1. Make a folder with at least 30 page scans, so that a job runs long enough.
+   A fast machine reads about one page a second, so be ready for the steps
+   during a job.
    Copying the fixture page under 30 names is enough:
 
    ```powershell
@@ -135,14 +137,14 @@ Preparation:
 | Kill the app during a job | Start the long job. When a few pages are done, open another PowerShell window, because the app occupies the first. In it, run `Stop-Process -Force -Id (Get-NetTCPConnection -LocalPort 12080 -State Listen).OwningProcess`, with the port from the address bar. Start the app again and open the job. | The job says **failed**, and that the app stopped. Finished pages are still there. **Re-run job** reads only the others, so the page count starts above zero. |
 | Two copies on one folder | Start the long job in the first copy. Open the same job address on the port of the second copy. | The second copy shows **running** and no **Cancel job**. The job finishes normally in the first copy. |
 | Cancel, then run again | Save an edit on a finished page of a real job while it runs. Click **Cancel job**, wait, then click **Re-run job**. | The job says **cancelled**, then **succeeded**. The edit is still there, and the page count starts above zero on the second run. |
-| Ctrl+C once | Start a short job and press Ctrl+C once in the PowerShell window. | The app finishes the job, then stops. |
+| Ctrl+C once | Start a job of about six pages and press Ctrl+C once in the PowerShell window. | The app finishes the job, then stops. |
 | Ctrl+C twice | Start the long job and press Ctrl+C twice. Start the app again and open the job. | The app stops within about 10 seconds. The job says **failed**, and **Re-run job** works. |
 | Delete right after a job | Run a one-page job. Delete it as soon as it says **succeeded**. | The row goes away, and so does the job's folder. |
 | Replace a scan, then run again | Start the long job. When page 3 is done, save an edit on it, then click **Cancel job** and wait. Replace `p03.png` with a different image of the same name, using the commands below. Click **Re-run job**. | The job says **succeeded**. Page 3 shows the new image's text, not the old text or the edit, and says that the earlier edit is saved as `p03.old-scan-edit.txt`. That file is in the output folder. |
 | Save from a page left open | After the row above, open page 4 in a browser tab and leave it. Replace `p04.png` with a different image of the same name, using the commands below with `p04` in place of `p03`. In that tab, change the text and click **Save edits**, without reloading first. That tab says **This edit may belong to an earlier scan. Check it against the picture.** right after the save. Then open the job in a second tab, click **Re-run all** and wait for **succeeded**. Open page 4 in that second tab, because the first tab does not refresh by itself. | The job says **succeeded**. Page 4 shows the new image's text, not the edit, and says that the earlier edit is saved as `p04.old-scan-edit.txt`. |
 | Save from a page left open, after the rerun | Open page 5 in a browser tab and leave it. Replace `p05.png` with a different image of the same name, using the commands below with `p05` in place of `p03`. Open the job in a second tab, click **Re-run all** and wait for **succeeded**. In the first tab, without reloading, change the text and click **Save edits**. Press Ctrl+S twice, then click **This text matches the scan**. | The first save shows **This edit may belong to an earlier scan. Check it against the picture.** beside the new image. Ctrl+S leaves that line. The button removes it. |
 | Letters outside the Windows code page | Run a one-page job. On its page, paste `Congreſs λόγος café` into the text, click **Save edits**, then click **Re-run DocTR**. Download **text**. | The save and the rerun work. The page and the text in the ZIP show the three words unchanged. |
-| Delete a job left by v0.5.7 | Close the app. Install v0.5.7 with the command below. Start it, start the long job, and close the PowerShell window while the job runs. Install the release candidate again, start it and open that job. Click **Delete job** and confirm. | The job says **running** and offers **Delete job**. After you confirm, the row and the job's folder are gone. The scans are still in `scans30`. |
+| Delete a job left by v0.5.7 | Close every copy of the app. Install v0.5.7 with the command below. Start it; it opens on port 8004. Then start the long job, and close the PowerShell window while the job runs. Install the release candidate again, start it and open that job. Click **Delete job** and confirm. | The job says **running** and offers **Delete job**. After you confirm, the row and the job's folder are gone. The scans are still in `scans30`. |
 | Delete while another copy lists jobs | Keep the **Jobs** panel open in the second copy. Delete five finished jobs in the first copy, one after the other. | Each delete works, or shows a clear message and works on the second try. No job folder stays behind. |
 
 To replace `p03.png` with a different image:
@@ -211,6 +213,14 @@ Attach `results.json` to the release notes or the issue that asked for the run.
 The script changes nothing outside `--out-dir` and the app's own job store. If
 a check fails, do not release. Fix the defect and run again. To remove the
 install, run `uv tool uninstall pdomain-ocr-simple-gui`.
+
+## Last run
+
+On 2026-12-29 all 12 script checks and all 13 checks by hand passed for commit
+`7a8332f`, on Windows 11 build 26200 as a standard user, with Edge and DocTR on
+the CPU. A replaced scan of another size was sometimes drawn too small, partly
+under the zoom buttons, and an open page drew the old scan's word boxes over
+the new picture. Neither changes the saved text.
 
 ## Known gaps
 

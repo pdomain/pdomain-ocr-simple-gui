@@ -12,7 +12,7 @@ All notable changes to `pdomain-ocr-simple-gui` are documented here.
 
 ---
 
-## [Unreleased]
+## [0.6.0] — 2026-12-29
 
 ### Before you upgrade
 
