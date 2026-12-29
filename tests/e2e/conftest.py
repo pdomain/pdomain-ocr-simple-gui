@@ -31,6 +31,7 @@ import httpx
 import pytest
 
 from pdomain_ocr_simple_gui.pipeline import NO_IMAGES_ERROR
+from tests.home_isolation import real_model_cache_environment
 
 # Minimal valid 1x1 greyscale PNG — used in fixtures that need a real image file
 # so the OCR pipeline does not find 0 images and immediately mark the job failed.
@@ -215,7 +216,9 @@ def _boot_server(env_overrides: dict[str, str], *, ready_timeout: float = 30.0) 
     """
     _assert_frontend_built()
 
-    env = {**os.environ, **env_overrides}
+    # Every server needs the downloaded models: without them the app shows the
+    # model download page, even with the fake OCR engine.
+    env = {**os.environ, **real_model_cache_environment(), **env_overrides}
     _assert_suite_data_dir_is_tmp(env.get("PD_SUITE_DATA_DIR", ""))
     _assert_app_roots_are_tmp(env)
 

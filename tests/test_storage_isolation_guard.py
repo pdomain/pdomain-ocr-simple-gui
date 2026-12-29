@@ -14,6 +14,7 @@ import pytest
 
 from pdomain_ocr_simple_gui import storage
 from tests.conftest import _assert_roots_under_tmp, _is_under_tmp_tree
+from tests.home_isolation import REAL_HOME
 
 
 class TestIsUnderTmpTree:
@@ -25,7 +26,7 @@ class TestIsUnderTmpTree:
 
     def test_real_home_path_is_rejected(self) -> None:
         """The real home-dir storage path must NOT pass the guard."""
-        real = Path.home() / ".local" / "share" / "pdomain-suite" / "simple-gui" / "projects"
+        real = REAL_HOME / ".local" / "share" / "pdomain-suite" / "simple-gui" / "projects"
         assert _is_under_tmp_tree(real) is False
 
     def test_arbitrary_tmp_path_is_accepted(self) -> None:
@@ -44,14 +45,14 @@ class TestAssertRootsUnderTmp:
 
     def test_raises_when_root_points_at_real_home(self, tmp_path: Path) -> None:
         """A data root at the real home-dir storage must raise RuntimeError."""
-        real_home = Path.home() / ".local" / "share" / "pdomain-suite" / "simple-gui" / "projects"
+        real_home = REAL_HOME / ".local" / "share" / "pdomain-suite" / "simple-gui" / "projects"
         env = {"PD_OCR_SIMPLE_GUI_PROJECTS_ROOT": str(real_home)}
         with pytest.raises(RuntimeError, match="Storage-isolation guard"):
             _assert_roots_under_tmp(env, tmp_path)
 
     def test_error_names_the_offending_var(self, tmp_path: Path) -> None:
         """The raised error must identify which var leaked, for fast triage."""
-        real_home = Path.home() / ".local" / "share" / "pdomain-suite" / "simple-gui" / "outputs"
+        real_home = REAL_HOME / ".local" / "share" / "pdomain-suite" / "simple-gui" / "outputs"
         env = {"PD_OCR_SIMPLE_GUI_OUTPUT_ROOT": str(real_home)}
         with pytest.raises(RuntimeError) as excinfo:
             _assert_roots_under_tmp(env, tmp_path)
@@ -78,7 +79,7 @@ def test_projects_root_is_not_real_home_default() -> None:
     absent or broken the root resolves to the real data directory and this
     test fails.
     """
-    real_default = Path.home() / ".local" / "share" / "pdomain-suite" / "simple-gui" / "projects"
+    real_default = REAL_HOME / ".local" / "share" / "pdomain-suite" / "simple-gui" / "projects"
     actual = storage._projects_root()
     assert actual != real_default, (
         f"_projects_root() returned the real production path {actual!r}. "

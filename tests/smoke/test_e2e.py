@@ -21,6 +21,7 @@ import httpx
 import pytest
 
 from tests.e2e.conftest import _wait_for_bound_port
+from tests.home_isolation import real_model_cache_environment
 
 # The dev-container checkout is not mounted on every machine. Prefer that
 # path, then the sibling pdomain-book-tools tree, then the in-repo page.
@@ -128,6 +129,8 @@ def test_e2e_job_completes(tmp_path: Path) -> None:
 
     server_env = {
         **os.environ,
+        # Real OCR: without this the server would download the models again.
+        **real_model_cache_environment(),
         "PD_OCR_SIMPLE_GUI_PROJECTS_ROOT": str(isolated_projects),
         "PD_OCR_SIMPLE_GUI_OUTPUT_ROOT": str(isolated_output),
         "PD_OCR_SIMPLE_GUI_JOBS_META_ROOT": str(isolated_jobs_meta),

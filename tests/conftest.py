@@ -5,14 +5,43 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from pdomain_ocr_simple_gui.app import app
-from pdomain_ocr_simple_gui.testing.fake_dispatcher import FakeStageDispatcher
+from tests import home_isolation
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
+
+    from pdomain_ocr_simple_gui.testing.fake_dispatcher import FakeStageDispatcher
+
+# Before any import of the app: some modules read the home folder at import.
+home_isolation.isolate()
+
+
+@pytest.fixture(autouse=True)
+def _temporary_home(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give every test its own empty home, with no variable that leads out of it."""
+    for name in home_isolation.cleared_variables():
+        monkeypatch.delenv(name, raising=False)
+    for name, value in home_isolation.isolated_environment(tmp_path_factory.mktemp("home")).items():
+        monkeypatch.setenv(name, value)
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _real_home_is_untouched() -> Generator[None]:
+    """Fail the run when one of the app's files in the real home changed."""
+    before = home_isolation.real_app_files()
+    yield
+    changed = home_isolation.changed_files(before, home_isolation.real_app_files())
+    if changed:
+        pytest.fail(
+            "The real home changed during the test run (or the installed app ran):\n" + "\n".join(changed),
+            pytrace=False,
+        )
 
 
 @pytest.fixture(autouse=True)
@@ -171,6 +200,8 @@ def tmp_prefs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 @pytest.fixture
 async def async_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncClient:
     """Async HTTP client wired to the FastAPI app with tmp storage root."""
+    from pdomain_ocr_simple_gui.app import app
+
     root = tmp_path / "projects"
     root.mkdir()
     monkeypatch.setenv("PD_OCR_SIMPLE_GUI_PROJECTS_ROOT", str(root))
@@ -186,6 +217,8 @@ async def async_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Async
 @pytest.fixture
 async def client_with_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[AsyncClient, str]:
     """Client with a tmp storage root AND a real source directory with one image."""
+    from pdomain_ocr_simple_gui.app import app
+
     root = tmp_path / "projects"
     root.mkdir()
     monkeypatch.setenv("PD_OCR_SIMPLE_GUI_PROJECTS_ROOT", str(root))
@@ -265,6 +298,8 @@ async def secured_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tup
                 legit-project/    <- pre-seeded so GET/DELETE can reach storage
                     project.json
     """
+    from pdomain_ocr_simple_gui.app import app
+
     root = tmp_path / "projects"
     root.mkdir()
     monkeypatch.setenv("PD_OCR_SIMPLE_GUI_PROJECTS_ROOT", str(root))
@@ -324,6 +359,7 @@ def _make_mock_adapter(app_data: dict[str, Any] | None = None) -> MagicMock:
 async def client_with_mock_prefs(monkeypatch: pytest.MonkeyPatch) -> AsyncClient:
     """Async HTTP client with a mocked prefs adapter."""
     import pdomain_ocr_simple_gui.app as app_mod
+    from pdomain_ocr_simple_gui.app import app
 
     mock_adapter = _make_mock_adapter()
     monkeypatch.setattr(app_mod, "_prefs_adapter", mock_adapter)
@@ -335,6 +371,7 @@ async def client_with_mock_prefs(monkeypatch: pytest.MonkeyPatch) -> AsyncClient
 async def client_no_prefs(monkeypatch: pytest.MonkeyPatch) -> AsyncClient:
     """Async HTTP client with prefs adapter set to None."""
     import pdomain_ocr_simple_gui.app as app_mod
+    from pdomain_ocr_simple_gui.app import app
 
     monkeypatch.setattr(app_mod, "_prefs_adapter", None)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
@@ -364,6 +401,7 @@ def use_fake_dispatcher(monkeypatch: pytest.MonkeyPatch) -> FakeStageDispatcher:
             ...  # POST /api/jobs → pipeline uses fake OCR
     """
     import pdomain_ocr_simple_gui.app as app_mod
+    from pdomain_ocr_simple_gui.testing.fake_dispatcher import FakeStageDispatcher
 
     fake = FakeStageDispatcher()
     monkeypatch.setattr(app_mod, "_dispatcher", fake)
