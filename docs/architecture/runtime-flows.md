@@ -318,9 +318,10 @@ A queued or running project that another copy owns also returns **409**.
    Without a value, keep the record that is there. The save does not read the
    scan. `GET /api/pages/{id}/{idx}` sets `unverified_edit` when
    `edit_scan` differs from the scan on disk, and the browser fetches the page
-   again after each save. A save leaves `unverified_edit` and, while the
-   notice shows, `edit_scan` as they are. Only a request with `confirm: true`
-   and a hash clears them.
+   again after each save. The notice also goes when a save sends the current
+   scan's hash, which the browser does not do while the notice shows. The
+   line kept for an edit from an earlier version, `unverified_edit`, goes
+   only with `confirm: true` and a hash, or when a rerun sets the edit aside.
 5. `write_page_artifacts(spec, idx, sidecar, body.text)` writes the page
    JSON atomically and writes its text under `<project_dir>/pages/`.
 6. `refresh_page_outputs(spec, idx)` copies the page's canonical `.txt`

@@ -27,12 +27,13 @@ import json
 import re
 import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 
 import httpx
 import pytest
 from PIL import Image
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Route, expect
 
 pytestmark = [pytest.mark.slow, pytest.mark.e2e]
 
@@ -834,13 +835,22 @@ _CONFIRM = "This text matches the scan"
 _CHECK = "This edit may belong to an earlier scan."
 
 
+def _hold_in(held: list[Route]) -> Callable[[Route], None]:
+    """A route handler that leaves each request unanswered and keeps it."""
+
+    def hold(route: Route) -> None:
+        held.append(route)  # playwright cannot wrap a bare list.append
+
+    return hold
+
+
 def _replace_scan(scan: Path, colour: str) -> None:
     with Image.new("RGB", (80, 40), colour) as image:
         image.save(scan)
 
 
 def _wait_for_success(base_url: str, job_id: str) -> None:
-    deadline = time.monotonic() + 30
+    deadline = time.monotonic() + 90  # a busy build machine can take long
     while httpx.get(f"{base_url}/api/jobs/{job_id}", timeout=5.0).json()["state"] != "succeeded":
         assert time.monotonic() < deadline, "the job did not succeed"
         time.sleep(0.1)
@@ -851,12 +861,13 @@ def _rerun_job(base_url: str, job_id: str) -> None:
     _wait_for_success(base_url, job_id)
 
 
-def _open_job_page(page: Page, base_url: str, data_root: Path) -> tuple[str, Path]:
-    """Run a one-page job and open its page; return the job and its scan."""
+def _open_job_page(page: Page, base_url: str, data_root: Path, *, pages: int = 1) -> tuple[str, Path]:
+    """Run a job and open its first page; return the job and that page's scan."""
     scans = data_root / f"scans-{uuid.uuid4().hex[:12]}"
     scans.mkdir()
     scan = scans / "page-001.png"
-    _replace_scan(scan, "white")
+    for number in range(1, pages + 1):
+        _replace_scan(scans / f"page-{number:03}.png", "white")
     payload = {"name": "Left open", "source_path": str(scans), "engine": "doctr"}
     created = httpx.post(f"{base_url}/api/jobs", json=payload, timeout=10.0)
     job_id = created.raise_for_status().json()["project_id"]
@@ -926,12 +937,71 @@ def test_only_the_button_confirms_an_edit(page: Page, live_server_url: str, e2e_
     expect(textarea).to_have_value("OLD TEXT")
 
     _replace_scan(scan, "red")  # again, while the notice is showing
+    expect(button).to_be_enabled(timeout=10_000)
     button.press("Enter")
     page.wait_for_load_state("networkidle")
     expect(button).to_be_visible(timeout=10_000)
+    expect(button).to_be_enabled(timeout=10_000)  # the new picture has loaded
     button.press("Space")
 
     expect(button).to_be_hidden(timeout=10_000)
     page.reload()
     expect(textarea).to_have_value("OLD TEXT", timeout=15_000)
     expect(button).to_be_hidden()
+
+
+def _assert_old_text_is_flagged_and_set_aside(page: Page, base_url: str, job_id: str) -> None:
+    expect(page.get_by_text(_CHECK)).to_be_visible(timeout=10_000)
+    page_url = f"{base_url}/api/pages/{job_id}/0"
+    assert httpx.get(page_url, timeout=5.0).json()["unverified_edit"] is True
+    _rerun_job(base_url, job_id)
+    after = httpx.get(page_url, timeout=5.0).json()
+    assert after["replaced_edit"] == "page-001.png.old-scan-edit.txt"
+    assert after["text"] != "OLD TEXT"
+
+
+def test_a_save_before_the_page_fetch_finishes_keeps_the_old_scan(
+    page: Page, live_server_url: str, e2e_data_root: Path
+) -> None:
+    """Covers: B-PAGEVIEW-020: a save from remembered text is tied to the scan of that text."""
+    job_id, scan = _open_job_page(page, live_server_url, e2e_data_root, pages=2)
+    _replace_scan(scan, "black")
+    _rerun_job(live_server_url, job_id)
+    held: list[Route] = []
+    page.route(f"**/api/pages/{job_id}/0", _hold_in(held))  # never answered
+
+    page.get_by_role("button", name="Next page").click()
+    expect(page.get_by_text("page-002.png (2 / 2)")).to_be_visible(timeout=10_000)
+    page.get_by_role("button", name="Prev page").click()
+    expect(page.get_by_text("page-001.png (1 / 2)")).to_be_visible(timeout=10_000)
+    page.get_by_label("OCR text").fill("OLD TEXT")
+    assert held
+    # Removing the route would let the held fetch through, so save first.
+    with page.expect_response(lambda r: r.url.endswith(f"/api/pages/{job_id}/0/text")):
+        page.get_by_role("button", name="Save edits").click()
+    page.unroute(f"**/api/pages/{job_id}/0")
+
+    _assert_old_text_is_flagged_and_set_aside(page, live_server_url, job_id)
+
+
+def test_a_save_after_a_failed_fetch_keeps_the_old_scan(
+    page: Page, live_server_url: str, e2e_data_root: Path
+) -> None:
+    """Covers: B-PAGEVIEW-020: text typed during a rerun stays tied to the scan it was typed on."""
+    job_id, scan = _open_job_page(page, live_server_url, e2e_data_root)
+    _replace_scan(scan, "black")
+    # The fake engine cannot run one page, so the job is run and the reply given here.
+    held: list[Route] = []
+    page.route(f"**/api/pages/{job_id}/0/rerun", _hold_in(held))
+    page.get_by_role("button", name="Re-run with DocTR").click()
+    textarea = page.get_by_label("OCR text")
+    textarea.fill("OLD TEXT")
+    _rerun_job(live_server_url, job_id)
+    page.route(f"**/api/pages/{job_id}/0", lambda route: route.fulfill(status=500, body="{}"))
+    with page.expect_response(lambda r: r.url.endswith(f"/api/pages/{job_id}/0")):
+        held[0].fulfill(status=200, body=json.dumps({"page_idx": 0, "state": "succeeded"}))
+    expect(page.get_by_role("button", name="Save edits")).to_be_enabled()
+    page.unroute(f"**/api/pages/{job_id}/0")
+    page.get_by_role("button", name="Save edits").click()
+
+    _assert_old_text_is_flagged_and_set_aside(page, live_server_url, job_id)

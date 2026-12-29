@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ArtifactViewer } from "@pdomain/pdomain-ui/stages/PageWorkbench";
 import {
@@ -59,6 +60,8 @@ function PageEditor({ id, pageIdx }: { id: string; pageIdx: number }) {
   }
 
   const imageSrc = pageImageUrl(id, pageIdx, scanSha256);
+  // The picture that has loaded: only that one can be said to match the text.
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const pageWidth = pageData?.width ?? 800;
   const pageHeight = pageData?.height ?? 1200;
 
@@ -128,12 +131,22 @@ function PageEditor({ id, pageIdx }: { id: string; pageIdx: number }) {
             This edit may belong to an earlier scan. Check it against the
             picture.
           </p>
+          {/* The viewer reports no load, so the same address is loaded here. */}
+          <img
+            key={imageSrc}
+            src={imageSrc}
+            alt=""
+            hidden
+            data-testid="page-check-picture"
+            onLoad={() => setLoadedSrc(imageSrc)}
+            onError={() => setLoadedSrc(null)}
+          />
           {scanSha256 !== null && (
             <Button
               variant="ghost"
               type="button"
               aria-describedby="page-check-notice"
-              disabled={!canWrite}
+              disabled={!canWrite || loadedSrc !== imageSrc}
               onClick={confirm}
             >
               This text matches the scan

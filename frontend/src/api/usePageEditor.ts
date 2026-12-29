@@ -124,17 +124,13 @@ export function usePageEditor(projectId: string, pageIdx: number): PageEditor {
   /** The hash to send with a save that does not confirm anything. */
   function unconfirmedScan(): string | null {
     // Read now, not at the last render: a key can repeat faster than that.
-    const state = client.getQueryState(pageKey);
     const latest = client.getQueryData(pageOptions.queryKey);
-    const held =
-      latest?.unverifiedEdit === true ||
-      state?.fetchStatus !== "idle" ||
-      state.status === "error";
-    if (!held) return scanSha256;
-    // While the person still has to check the edit, or the page is not known
-    // to be current, send at most an older scan that the text was typed
-    // against. Without a value, the server keeps its record.
-    return draft && draft.scan !== latest?.scanSha256 ? draft.scan : null;
+    // Every other save sends the scan that its text belongs to.
+    if (latest?.unverifiedEdit !== true) return scanSha256;
+    // While the person still has to check the edit, send at most an older scan
+    // that the text was typed against. Without a value, the server keeps its
+    // record.
+    return draft && draft.scan !== latest.scanSha256 ? draft.scan : null;
   }
 
   function write(confirm: boolean): void {

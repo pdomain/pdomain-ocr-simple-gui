@@ -528,16 +528,20 @@ against `storage.py`:
 - **Preconditions:** Page loaded before the scan was replaced.
 - **Observable output:** The page says that the edit may belong to an earlier
   scan and offers **This text matches the scan**. The button takes no focus by
-  itself. Saving again, also with a repeated or held Ctrl+S, leaves the line.
-- **Backend / side-effects:** A save records the scan that was shown. Only a
-  request with `confirm: true` clears the line. The next rerun sets an
+  itself and is disabled until the picture has loaded. Saving again, also with
+  a repeated or held Ctrl+S, leaves the line.
+- **Backend / side-effects:** A save records the scan that its text belongs to,
+  also while the page is being fetched or after a fetch failed. Only the button
+  records a newer scan while the line shows. The next rerun sets an
   unconfirmed edit aside.
 - **Bad-state / error:** If the scan changes again before the button is
   pressed, the line comes back.
 - **Tier(s):** A
 - **Regression:** no
 - **Test:** `tests/e2e/test_click_paths_page_viewer.py::test_only_the_button_confirms_an_edit`,
-  `…::test_repeated_ctrl_s_does_not_confirm_an_edit`
+  `…::test_repeated_ctrl_s_does_not_confirm_an_edit`,
+  `…::test_a_save_before_the_page_fetch_finishes_keeps_the_old_scan`,
+  `…::test_a_save_after_a_failed_fetch_keeps_the_old_scan`
 
 ## Known regressions
 

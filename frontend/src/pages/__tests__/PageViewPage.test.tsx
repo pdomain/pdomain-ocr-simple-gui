@@ -2,7 +2,13 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import React from "react";
-import { screen, waitFor, act, within } from "@testing-library/react";
+import {
+  fireEvent,
+  screen,
+  waitFor,
+  act,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Routes, Route } from "react-router-dom";
 import { ConfigProvider } from "../../runtime/ConfigContext";
@@ -832,6 +838,11 @@ describe("PageViewPage", () => {
     return canvas.querySelector("[data-canvas-src]") ?? canvas;
   }
 
+  /** jsdom loads no images, so the event is sent by hand. */
+  function loadPicture(event: "load" | "error" = "load") {
+    fireEvent[event](screen.getByTestId("page-check-picture"));
+  }
+
   async function pressSave(server: { saved: unknown[] }) {
     const before = server.saved.length;
     await act(async () => {
@@ -859,6 +870,7 @@ describe("PageViewPage", () => {
 
     await pressSave(server);
     expect(screen.getByText(check)).toBeInTheDocument();
+    loadPicture();
     await waitFor(() => expect(confirm).toBeEnabled());
     confirm.focus();
     await user.keyboard("{Enter}");
@@ -879,6 +891,7 @@ describe("PageViewPage", () => {
     await openPage();
     await pressSave(server);
     const confirm = await screen.findByRole("button", { name: button });
+    loadPicture();
     await waitFor(() => expect(confirm).toBeEnabled());
     server.onDisk = "c".repeat(64);
 
@@ -889,7 +902,7 @@ describe("PageViewPage", () => {
     expect(await screen.findByText(check)).toBeInTheDocument();
   });
 
-  it("confirms nothing with a save after a failed fetch", async () => {
+  it("sends the old scan's value with a save after a failed fetch", async () => {
     const server = stubReplacedScan();
     await openPage();
     server.fail = true;
@@ -898,8 +911,8 @@ describe("PageViewPage", () => {
     await pressSave(server);
 
     expect(server.saved.slice(1)).toEqual([
-      { text: "old text" },
-      { text: "old text" },
+      { text: "old text", scan_sha256: loaded },
+      { text: "old text", scan_sha256: loaded },
     ]);
   });
 
@@ -928,6 +941,23 @@ describe("PageViewPage", () => {
     });
   });
 
+  it("offers the button only once the picture has loaded", async () => {
+    const server = stubReplacedScan({ fromEarlierVersion: true });
+    await openPage();
+    const confirm = await screen.findByRole("button", { name: button });
+    expect(confirm).toBeDisabled();
+    loadPicture("error");
+    expect(confirm).toBeDisabled();
+
+    await pressSave(server); // saving does not wait for the picture
+    const rerun = screen.getByRole("button", { name: "Re-run with DocTR" });
+    await waitFor(() => expect(rerun).toBeEnabled());
+    expect(confirm).toBeDisabled();
+
+    loadPicture();
+    expect(confirm).toBeEnabled();
+  });
+
   it("clears the line of an earlier-version edit only with the button", async () => {
     const user = userEvent.setup();
     const server = stubReplacedScan({ fromEarlierVersion: true });
@@ -938,6 +968,7 @@ describe("PageViewPage", () => {
     await pressSave(server);
     expect(screen.getByText(check)).toBeInTheDocument();
     const confirm = screen.getByRole("button", { name: button });
+    loadPicture();
     await waitFor(() => expect(confirm).toBeEnabled());
     await user.click(confirm);
 
