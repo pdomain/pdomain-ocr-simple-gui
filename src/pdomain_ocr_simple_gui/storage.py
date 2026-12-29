@@ -334,6 +334,27 @@ def write_combined_outputs(spec: ProjectSpec, status: ProjectStatus) -> None:
     write_text_atomic(out / f"{stem}.txt", text)
 
 
+def list_output_files(spec: ProjectSpec, status: ProjectStatus) -> list[Path]:
+    """Return the files in ``spec.output_dir`` that this job wrote.
+
+    The folder can hold other files of the user. A file is from this job when
+    the project directory has the app's own copy of it.
+    """
+    out = _output_dir(spec)
+    if out is None:
+        return []
+    pages_dir = _pages_dir(spec)
+    names = {
+        f"{Path(page.page_name).stem or page.page_name}{suffix}"
+        for page in status.pages
+        for suffix in (".txt", ".json")
+        if (pages_dir / f"{page.page_name}{suffix}").is_file()
+    }
+    if (get_project_dir(spec.project_id) / "combined.txt").is_file():
+        names.add(f"{_safe_filename_stem(spec.name, 'combined')}.txt")
+    return [out / name for name in sorted(names) if (out / name).is_file()]
+
+
 def refresh_page_outputs(spec: ProjectSpec, idx: int) -> None:
     """Rebuild one page's mirror files and both combined texts from the canonical pages tree.
 

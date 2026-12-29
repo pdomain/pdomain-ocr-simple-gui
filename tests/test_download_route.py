@@ -12,8 +12,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pdomain_ocr_simple_gui.app import create_app
-from pdomain_ocr_simple_gui.models import ProjectSpec, ProjectStatus
-from pdomain_ocr_simple_gui.storage import write_project
+from pdomain_ocr_simple_gui.models import PageResult, ProjectSpec, ProjectStatus
+from pdomain_ocr_simple_gui.storage import get_project_dir, read_project, write_project
 
 
 def _make_job(
@@ -25,7 +25,7 @@ def _make_job(
     json_files: list[str] | None = None,
     image_files: list[str] | None = None,
 ) -> Path:
-    """Materialize a job: write project.json (storage) + populate output_dir.
+    """Materialize a one-page job: its own files in storage + populate output_dir.
 
     Returns the output_dir path.
     """
@@ -38,7 +38,7 @@ def _make_job(
     now = datetime.now(UTC)
     spec = ProjectSpec(
         project_id=job_id,
-        name="test",
+        name="combined",
         source_path=str(tmp_path / "src"),
         output_dir=str(output_dir),
         engine="doctr",
@@ -49,11 +49,15 @@ def _make_job(
     status = ProjectStatus(
         project_id=job_id,
         state="succeeded",
-        page_count=0,
-        pages_done=0,
-        pages=[],
+        page_count=1,
+        pages_done=1,
+        pages=[PageResult(page_idx=0, page_name="page-001.png", state="succeeded")],
     )
     write_project(spec, status)
+    project = get_project_dir(job_id)
+    (project / "pages").mkdir()
+    for own in ("pages/page-001.png.txt", "pages/page-001.png.json", "combined.txt"):
+        (project / own).touch()
 
     for name in txt_files or []:
         (output_dir / name).write_text("text content")
@@ -82,6 +86,29 @@ def test_download_streams_zip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     assert "page-001.txt" in names
     assert "combined.txt" in names
     assert "page-001.json" in names
+
+
+def test_download_leaves_out_other_files_in_the_output_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A folder that the user chose can hold text and JSON that is not from this job."""
+    output = _make_job(
+        tmp_path,
+        monkeypatch,
+        txt_files=["page-001.txt", "page-002.txt", "combined.txt", "my-notes.txt"],
+        json_files=["page-001.json", "settings.json"],
+    )
+    (output / "private").mkdir()
+    (output / "private/page-001.txt").touch()
+    # Page 2 was never read, so its text file is not from this job.
+    spec, status = read_project("job-1")
+    unread = PageResult(page_idx=1, page_name="page-002.png", state="cancelled")
+    write_project(spec, status.model_copy(update={"pages": [*status.pages, unread]}))
+
+    resp = TestClient(create_app()).get("/api/jobs/job-1/download")
+
+    with zipfile.ZipFile(io.BytesIO(resp.content)) as archive:
+        assert sorted(archive.namelist()) == ["combined.txt", "page-001.json", "page-001.txt"]
 
 
 def test_download_missing_job(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
