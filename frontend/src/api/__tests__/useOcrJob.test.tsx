@@ -60,9 +60,7 @@ describe("useOcrJob", () => {
 
       expect(sendRerun).toHaveBeenCalledExactlyOnceWith(
         "/api/jobs/proj-1/rerun",
-        {
-          method: "POST",
-        },
+        expect.objectContaining({ method: "POST" }),
       );
       expect(fetchFn).toHaveBeenCalledTimes(2);
     } finally {

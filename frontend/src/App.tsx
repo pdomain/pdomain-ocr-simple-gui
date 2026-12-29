@@ -65,7 +65,6 @@ import type {
   Job,
   JobStatus,
 } from "@pdomain/pdomain-ui/shell";
-import { useQueryClient } from "@tanstack/react-query";
 import { ConfigProvider } from "./runtime/ConfigContext";
 import { useConfigStatus } from "./runtime/configHooks";
 import { HomePage } from "./pages/HomePage";
@@ -73,7 +72,7 @@ import ResultsPage from "./pages/ResultsPage";
 import PageViewPage from "./pages/PageViewPage";
 import TesseractHelpPage from "./pages/TesseractHelpPage";
 import { apiFetch } from "./api/apiFetch";
-import { sendJobRequest } from "./api/jobRequest";
+import { useDeleteJob } from "./api/useDeleteJob";
 import { settingsPanels } from "./appSettings";
 import { DeleteJobDialog } from "./components/DeleteJobDialog";
 import { DesktopControls } from "./components/DesktopControls";
@@ -439,29 +438,12 @@ function AppShellWithHeader() {
   const pill = [...downloadJobs.pill, ...ocrJobs.pill];
   const dock = [...downloadJobs.dock, ...ocrJobs.dock];
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
+  // The trash button of a finished job opens DeleteJobDialog, which calls this.
+  const deleteJob = useDeleteJob();
   const [jobToDelete, setJobToDelete] = useState<{
     id: string;
     name: string;
   } | null>(null);
-
-  /**
-   * deleteJob — calls DELETE /api/jobs/{id} then invalidates the active-jobs
-   * query so the dock refreshes and the deleted row disappears.
-   *
-   * pdomain-ui 0.6.0: AppShellJobsProps.onJobDelete renders a trash button on
-   * finished/failed job rows. That button opens DeleteJobDialog, which calls
-   * this only after the user confirms, and shows the returned error.
-   */
-  async function deleteJob(id: string): Promise<string | null> {
-    const error = await sendJobRequest(
-      `/api/jobs/${id}`,
-      "DELETE",
-      "Could not delete the job",
-    );
-    await queryClient.invalidateQueries({ queryKey: ["active-jobs"] });
-    return error;
-  }
 
   /**
    * onJobOpen — opens the ResultsPage for a completed job.
@@ -510,7 +492,7 @@ function AppShellWithHeader() {
       />
       <DeleteJobDialog
         job={jobToDelete}
-        onConfirm={deleteJob}
+        onConfirm={(id) => deleteJob(id)}
         onClose={() => setJobToDelete(null)}
       />
     </>

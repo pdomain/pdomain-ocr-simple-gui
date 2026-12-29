@@ -42,6 +42,8 @@ export interface OcrJobData {
   /** True when this copy of the app runs the job and can stop it. */
   can_cancel?: boolean;
   cancel_requested?: boolean;
+  /** An unfinished job of version 0.5.7 or earlier, which can still be running. */
+  left_by_old_version?: boolean;
   output_dir?: string;
   output_mode?: "next_to_source" | "specified" | "managed";
   /**
@@ -196,17 +198,11 @@ export function useOcrJob(
       rerunError: null,
     }));
 
-    let error: string | null = null;
-    try {
-      const response = await apiFetch(`/api/jobs/${jobId}/rerun`, {
-        method: "POST",
-      });
-      if (!response.ok) {
-        error = `Re-run failed (HTTP ${response.status}). Please try again.`;
-      }
-    } catch (err) {
-      error = `Re-run failed: ${err instanceof Error ? err.message : "network error"}.`;
-    }
+    const error = await sendJobRequest(
+      `/api/jobs/${jobId}/rerun`,
+      "POST",
+      "Re-run failed",
+    );
     // Success advances the revision. A failure releases this revision for retry.
     if (error !== null && submittedRevision.current === revision) {
       submittedRevision.current = null;

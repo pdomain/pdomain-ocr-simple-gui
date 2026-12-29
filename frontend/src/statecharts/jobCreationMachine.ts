@@ -1,6 +1,7 @@
 import { assign, fromPromise, setup } from "xstate";
 import { apiFetch } from "../api/apiFetch";
 import { fetchRuntimeConfig } from "../api/config";
+import { refusalDetail } from "../api/jobRequest";
 import {
   type ChosenSource,
   type JobCreationContext,
@@ -92,7 +93,7 @@ async function defaultCreateJob(input: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await refusalDetail(res));
   const data = (await res.json()) as { project_id: string };
   return { projectId: data.project_id };
 }

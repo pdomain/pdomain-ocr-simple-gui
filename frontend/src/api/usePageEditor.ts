@@ -123,7 +123,11 @@ export function usePageEditor(projectId: string, pageIdx: number): PageEditor {
           }
           toast.success("Re-run complete");
         },
-        onError: () => toast.error("Re-run failed"),
+        onError: (error) =>
+          // A TypeError means that there was no answer, and says nothing useful.
+          toast.error(
+            error instanceof TypeError ? "Re-run failed" : error.message,
+          ),
       });
     },
   };

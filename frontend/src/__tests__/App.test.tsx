@@ -3,6 +3,7 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -545,6 +546,46 @@ describe("App", () => {
     ).toBeEnabled();
     expect(screen.getByTestId("job-row")).toBeInTheDocument();
   });
+
+  it.each(["Escape", "Close"])(
+    "%s closes the delete dialog while the app does not answer",
+    async (way) => {
+      const job = { project_id: "proj-done", name: "Scan", state: "succeeded" };
+      let answer = (_: unknown) => {};
+      (globalThis.fetch as ReturnType<typeof vi.fn>).mockImplementation(
+        (url: string, opts?: RequestInit) =>
+          opts?.method === "DELETE"
+            ? new Promise((resolve) => {
+                answer = resolve;
+              })
+            : Promise.resolve({
+                ok: true,
+                json: async () =>
+                  url.includes("/api/jobs")
+                    ? [job]
+                    : { mode: "local", is_containerized: false },
+              }),
+      );
+      renderApp();
+      const trash = await screen.findByTestId("job-delete-proj-done");
+      fireEvent.click(trash);
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Delete job" }),
+      );
+      const dialog = screen.getByRole("alertdialog");
+      if (way === "Escape") fireEvent.keyDown(dialog, { key: "Escape" });
+      else fireEvent.click(within(dialog).getByText("Close"));
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+      // The late answer must not close or change the dialog that is open now.
+      fireEvent.click(trash);
+      answer({ ok: false, status: 409, json: async () => ({ detail: "x" }) });
+      await act(async () => {});
+      expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+      expect(screen.queryByTestId("delete-job-error")).toBeNull();
+      expect(screen.getByRole("button", { name: "Delete job" })).toBeEnabled();
+    },
+  );
 
   it("renders no dead header affordances", () => {
     renderApp();

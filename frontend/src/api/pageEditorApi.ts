@@ -1,6 +1,7 @@
 import type { WordBbox } from "@pdomain/pdomain-ui/stages/PageWorkbench";
 import type { EngineId } from "../runtime/ocrEngines";
 import { apiFetch } from "./apiFetch";
+import { refusalDetail } from "./jobRequest";
 
 export interface PageData {
   readonly page_name: string;
@@ -139,7 +140,9 @@ export async function rerunPage(
     headers: jsonHeaders,
     body: JSON.stringify({ engine }),
   });
-  if (!response.ok) throw new Error("Re-run failed");
+  if (!response.ok) {
+    throw new Error(`Re-run failed. ${await refusalDetail(response)}`);
+  }
   const result: unknown = await response.json();
   if (!isRecord(result) || result.state !== "succeeded") {
     throw new Error("Re-run failed");

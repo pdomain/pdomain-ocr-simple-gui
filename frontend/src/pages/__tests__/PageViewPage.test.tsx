@@ -1001,7 +1001,10 @@ describe("PageViewPage", () => {
           url.endsWith("/text") &&
           opts?.method === "PUT"
         ) {
-          return Promise.resolve({ ok: false, json: async () => ({}) });
+          return Promise.resolve({
+            ok: false,
+            json: async () => ({ detail: "Drive full" }),
+          });
         }
         if (url.includes("/api/pages/") && !url.endsWith("/image")) {
           return Promise.resolve({
@@ -1123,7 +1126,10 @@ describe("PageViewPage", () => {
           url.endsWith("/rerun") &&
           opts?.method === "POST"
         ) {
-          return Promise.resolve({ ok: false, json: async () => ({}) });
+          return Promise.resolve({
+            ok: false,
+            json: async () => ({ detail: "Drive full" }),
+          });
         }
         if (url.includes("/api/pages/") && !url.endsWith("/image")) {
           return Promise.resolve({
@@ -1143,7 +1149,7 @@ describe("PageViewPage", () => {
       screen.getByRole("button", { name: /re-run with doctr/i }),
     );
     await waitFor(() => {
-      expect(mockToastError).toHaveBeenCalledWith("Re-run failed");
+      expect(mockToastError).toHaveBeenCalledWith("Re-run failed. Drive full");
     });
   });
 
@@ -1189,7 +1195,10 @@ describe("PageViewPage", () => {
           url.endsWith("/rerun") &&
           opts?.method === "POST"
         ) {
-          return Promise.resolve({ ok: false, json: async () => ({}) });
+          return Promise.resolve({
+            ok: false,
+            json: async () => ({ detail: "Drive full" }),
+          });
         }
         if (url.includes("/api/pages/") && !url.endsWith("/image")) {
           return Promise.resolve({
@@ -1209,7 +1218,7 @@ describe("PageViewPage", () => {
       screen.getByRole("button", { name: /re-run with tesseract/i }),
     );
     await waitFor(() => {
-      expect(mockToastError).toHaveBeenCalledWith("Re-run failed");
+      expect(mockToastError).toHaveBeenCalledWith("Re-run failed. Drive full");
     });
   });
 
@@ -1236,7 +1245,10 @@ describe("PageViewPage", () => {
           url.endsWith("/rerun") &&
           opts?.method === "POST"
         ) {
-          return Promise.resolve({ ok: false, json: async () => ({}) });
+          return Promise.resolve({
+            ok: false,
+            json: async () => ({ detail: "Drive full" }),
+          });
         }
         if (url.includes("/api/pages/") && !url.endsWith("/image")) {
           return Promise.resolve({
@@ -1255,7 +1267,7 @@ describe("PageViewPage", () => {
       screen.getByRole("button", { name: /re-run with doctr/i }),
     );
     await waitFor(() => {
-      expect(mockToastError).toHaveBeenCalledWith("Re-run failed");
+      expect(mockToastError).toHaveBeenCalledWith("Re-run failed. Drive full");
     });
     // Text should remain unchanged after failed rerun
     const textarea = screen.getByRole("textbox") as HTMLTextAreaElement;
