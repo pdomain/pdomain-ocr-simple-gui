@@ -13,7 +13,13 @@ from typing import TYPE_CHECKING, final
 
 from pdomain_ocr_simple_gui import storage
 from pdomain_ocr_simple_gui.jobs import job_status
-from pdomain_ocr_simple_gui.jobs.job_ownership import LOCK_NAME, claim_abandoned_job, claim_job, release_job
+from pdomain_ocr_simple_gui.jobs.job_ownership import (
+    LOCK_NAME,
+    claim_abandoned_job,
+    claim_job,
+    is_claimed,
+    release_job,
+)
 from pdomain_ocr_simple_gui.jobs.layout_pass import LayoutSession
 from pdomain_ocr_simple_gui.jobs.pipeline import (
     NO_IMAGES_ERROR,
@@ -166,7 +172,8 @@ class JobService:
             )
         if not status.run_lock:
             # A version without locks wrote this status and can still be running the job.
-            return spec, status
+            left = not is_claimed(spec.project_id)
+            return spec, status.model_copy(update={"left_by_old_version": left})
         lock = claim_abandoned_job(spec.project_id)
         if lock is None:
             return spec, status
@@ -190,9 +197,11 @@ class JobService:
         """Read every job."""
         return [self._view(spec, status) for spec, status in storage.list_projects()]
 
-    def delete_job(self, project_id: str) -> ProjectSpec | None:
+    def delete_job(self, project_id: str, *, old_version_closed: bool = False) -> ProjectSpec | None:
         """Delete the files of a job that no copy is running, and return its spec.
 
+        An unfinished job of v0.5.7 or earlier needs the user's word that this
+        version is closed, because that version holds no lock.
         A folder that holds no job is cleared too, and returns ``None``.
         """
         self._validate_id(project_id)
@@ -200,11 +209,11 @@ class JobService:
         if not storage.get_project_dir(project_id).is_dir():
             raise JobNotFoundError("Project not found")
         # Check before locking too, so that a refusal leaves no lock file.
-        spec = self._read_deletable(project_id)
+        spec = self._read_deletable(project_id, old_version_closed)
         self._active[project_id] = _ActiveRun()
         try:
             self._claim(project_id)
-            if self._read_deletable(project_id) is None and spec is not None:
+            if self._read_deletable(project_id, old_version_closed) is None and spec is not None:
                 raise JobNotFoundError("Project not found")
             try:
                 storage.delete_project(project_id, keep=LOCK_NAME)
@@ -218,13 +227,13 @@ class JobService:
         return spec
 
     @staticmethod
-    def _read_deletable(project_id: str) -> ProjectSpec | None:
+    def _read_deletable(project_id: str, old_version_closed: bool) -> ProjectSpec | None:
         try:
             spec, status = storage.read_project(project_id)
         except FileNotFoundError:
             return None
         # With a mark, the lock tells whether the job is still running.
-        if not status.run_lock:
+        if not status.run_lock and not old_version_closed:
             _refuse_unfinished(status)
         return spec
 

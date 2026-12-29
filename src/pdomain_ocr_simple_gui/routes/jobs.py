@@ -94,12 +94,17 @@ async def get_job(project_id: str, jobs: JobServiceDependency) -> ProjectStatus:
     },
     dependencies=[Depends(require_token)],
 )
-async def delete_job(project_id: str, jobs: JobServiceDependency) -> Response:
-    """Delete the project, its managed output, and its job metadata."""
+async def delete_job(
+    project_id: str, jobs: JobServiceDependency, *, old_version_closed: bool = False
+) -> Response:
+    """Delete the project, its managed output, and its job metadata.
+
+    *old_version_closed* also allows a job that v0.5.7 or earlier left unfinished.
+    """
     from pdomain_ocr_simple_gui.app import get_prefs_adapter
 
     with job_http_errors():
-        spec = jobs.delete_job(project_id)
+        spec = jobs.delete_job(project_id, old_version_closed=old_version_closed)
     # The output mirror of a folder without a readable job cannot be located.
     output_dir = "" if spec is None else spec.output_dir
     artifacts.remove_job_outputs(project_id, output_dir, artifacts.read_job_output_mode(project_id))

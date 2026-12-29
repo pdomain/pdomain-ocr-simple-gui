@@ -52,6 +52,17 @@ def release_job(lock: FileLock) -> None:
         path.parent.rmdir()
 
 
+def is_claimed(project_id: str) -> bool:
+    """Tell whether a copy holds the lock. When in doubt, say that one does."""
+    if not (get_project_dir(project_id) / LOCK_NAME).exists():
+        return False
+    lock = claim_abandoned_job(project_id)
+    if lock is None:
+        return True
+    release_job(lock)
+    return False
+
+
 def claim_abandoned_job(project_id: str) -> FileLock | None:
     """Take over an unfinished job with a ``run_lock`` mark when its owner is gone."""
     try:

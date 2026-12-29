@@ -59,6 +59,8 @@ class ProjectStatus(BaseModel):
     # Set on API replies from the copy of the app that runs the job.
     can_cancel: bool = False
     cancel_requested: bool = False
+    # An unfinished job that v0.5.7 or earlier started. Nobody can tell whether it still runs.
+    left_by_old_version: bool = False
     # True in every status stored by a version that locks the jobs it runs.
     # Versions up to v0.5.7 drop this field when they rewrite project.json.
     run_lock: bool = False

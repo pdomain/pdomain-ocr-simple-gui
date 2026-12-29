@@ -164,6 +164,45 @@ async def test_a_run_leaves_no_lock_file(client_with_source: tuple[AsyncClient, 
     assert not (get_project_dir(job_id) / "run.lock").exists()
 
 
+async def test_job_of_an_old_version_can_be_deleted_after_a_warning(
+    client_with_source: tuple[AsyncClient, str],
+) -> None:
+    client, source = client_with_source
+    _ = _write_unfinished_job(source)
+    _drop_new_version_mark()
+
+    assert (await client.get("/api/jobs/job-1")).json()["left_by_old_version"] is True
+    assert (await client.delete("/api/jobs/job-1")).status_code == 409
+    assert (await client.delete("/api/jobs/job-1?old_version_closed=true")).status_code == 200
+    assert not get_project_dir("job-1").exists()
+
+
+@pytest.mark.parametrize("marked", [True, False])
+async def test_a_locked_job_is_never_offered_as_an_old_one(
+    client_with_source: tuple[AsyncClient, str], other_copy: subprocess.Popen[str], marked: bool
+) -> None:
+    client, _ = client_with_source
+    if not marked:
+        _drop_new_version_mark()
+    stored = _job_files()
+
+    assert (await client.get("/api/jobs/job-1")).json()["left_by_old_version"] is False
+    assert (await client.delete("/api/jobs/job-1?old_version_closed=true")).status_code == 409
+    assert _job_files() == stored
+    assert other_copy.poll() is None
+
+
+async def test_a_finished_job_of_an_old_version_is_deleted_as_usual(
+    client_with_source: tuple[AsyncClient, str],
+) -> None:
+    client, source = client_with_source
+    _write_finished_job(source)
+    _drop_new_version_mark()
+
+    assert (await client.get("/api/jobs/job-1")).json()["left_by_old_version"] is False
+    assert (await client.delete("/api/jobs/job-1")).status_code == 200
+
+
 def _write_finished_job(source: str) -> None:
     _ = _write_unfinished_job(source)
     spec, status = read_project("job-1")
