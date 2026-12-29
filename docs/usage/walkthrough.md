@@ -75,12 +75,8 @@ picture below shows the test build, which adds a Start menu icon.
 
 The Windows capture shows two browser tabs and a reconnecting notice. If the
 page says it is reconnecting because the app stopped, open the app again.
-A second open uses the app that is already running.
 
-The browser top bar has no Quit button. Closing one browser tab leaves the app
-running while another tab is open. After the last browser window or tab closes,
-the app stops about a minute later, once current work finishes, unless **Keep
-app running after all windows and tabs close** is on under **Settings → App**.
+How the app stops depends on how you started it. See [Stop the app](#stop-the-app).
 
 ## Before you start
 
@@ -316,18 +312,24 @@ The header Jobs list is separate from the gear menu's **Settings > Jobs**.
 
 ![The header Jobs list with the succeeded full-book job](images/four-men/10-jobs-list.png)
 
-Keep downloads before using **Delete**. The prior 0.5.7 review found that deletion
-happened without confirmation and left uploaded image copies behind. Do not
-use Delete as a promise of complete file cleanup.
+Keep your downloads before using **Delete**. The app asks before it deletes a
+job. Version 0.5.7 and earlier did not ask. Uploaded image copies stay on disk
+after a delete.
+
+A running job has no **Delete** button. Open the job and click **Cancel job**
+first. The job stops after the pages it is reading now, and finished pages stay.
 
 These are default Linux locations inside your home folder; configured locations
 may differ. Replace `<job ID>` with the identifier from the browser address.
 
 | What | Default location inside your home folder |
 | --- | --- |
-| Job data, recognized text and edits | `.local/share/pdomain-suite/simple-gui/projects/<job ID>/` |
+| Job data, recognized text and edits | `.local/share/pdomain-ocr-simple-gui/projects/<job ID>/` |
 | Output files used for ZIPs | `.local/share/pdomain-ocr-simple-gui/outputs/<job ID>/` |
 | Uploaded image copies | `.local/share/pdomain-ocr-simple-gui/uploads/` |
+
+If `.local/share/pdomain-suite/simple-gui/projects/` already holds jobs from
+version 0.5.7 or earlier, the app keeps using that folder.
 
 To change where new jobs are stored, open the gear menu, select **Jobs**, enter
 a folder and click **Save**. Existing jobs stay in their earlier location.
@@ -336,17 +338,26 @@ a folder and click **Save**. Existing jobs stay in their earlier location.
 
 ## Stop the app
 
-Save edits and wait for OCR to finish before stopping. Close every OCR Simple
-GUI browser window and tab. The app stops about a minute after the last tab
-closes, once current work finishes, unless **Keep app running after all
-windows and tabs close** is on under **Settings → App**.
+Save your edits first. Stopping the app keeps stored jobs on disk, but it does
+not keep text that you have not saved.
 
-Closing one browser tab while another stays open leaves the app running.
-Closing the last tab keeps stored jobs on disk, and unfinished OCR keeps
-running until it completes, then the app stops. Unsaved text is not a saved
-result. We verified the completed 386-page job and the saved p014 correction
-after closing and reopening a tab, then after stopping and restarting the
-server.
+**Started from the applications menu (Linux AppImage install).** Close every OCR
+Simple GUI browser window and tab. The app stops about a minute after the last
+tab closes, once current work finishes, unless **Keep app running after all
+windows and tabs close** is on under **Settings → App**. Opening the app from the
+menu again uses the copy that is already running.
+
+**Started from a terminal with `pdomain-ocr-simple-gui`.** This is how the app
+starts on Windows and macOS. Closing the browser tabs does not stop it. Go to
+that terminal and press Ctrl+C. If a job is running, the app finishes it first.
+Press Ctrl+C again to stop at once: the job is then marked failed, and you can
+run it again.
+
+Running the command a second time starts a second copy of the app on another
+port. To open the first copy again, use the address that its terminal printed.
+
+We verified the completed 386-page job and the saved p014 correction after
+closing and reopening a tab, then after stopping and restarting the server.
 
 Do not stop the app by matching its process name. That can stop more than the
 copy you started.

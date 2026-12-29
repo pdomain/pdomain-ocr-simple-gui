@@ -88,7 +88,10 @@ The install stayed on the CPU when the installer prints `falling back to CPU`, `
 
 The **GPU setup guide** button in the Linux install window opens this page.
 
-If OCR Simple GUI is already open, close all of its browser windows and tabs and wait about a minute for it to stop. The app stops once current work finishes, unless **Keep app running after all windows and tabs close** is on under **Settings → App**. Turn that setting off before closing the tabs if you enabled it.
+If OCR Simple GUI is already running, stop it first:
+
+- **Started from the Linux applications menu:** close all of its browser windows and tabs and wait about a minute. The app stops once current work finishes, unless **Keep app running after all windows and tabs close** is on under **Settings → App**. Turn that setting off before you close the tabs.
+- **Started from a terminal, as on Windows and macOS:** press Ctrl+C in that terminal. Closing the browser tabs does not stop it.
 
 Then open OCR Simple GUI from your applications menu on Linux. If you installed from a terminal, run `pdomain-ocr-simple-gui`.
 

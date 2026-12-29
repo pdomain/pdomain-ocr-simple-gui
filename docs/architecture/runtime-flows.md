@@ -393,7 +393,9 @@ and its managed mirror, the download endpoint returns 404.
 | `<projects_root>/{id}/<name>.viewer.webp` | `prepare_viewer_image()` when the viewer needs a WebP transcode |
 | `<projects_root>/{id}/<name>.viewer.png` | `prepare_viewer_image()` when the viewer needs a PNG transcode |
 
-`<projects_root>` defaults to `~/.local/share/pdomain-suite/simple-gui/projects/`.
+`<projects_root>` defaults to `~/.local/share/pdomain-ocr-simple-gui/projects/`.
+If `~/.local/share/pdomain-suite/simple-gui/projects/` already holds jobs from
+v0.5.7 or earlier, the app keeps using that folder.
 Override with `PD_OCR_SIMPLE_GUI_PROJECTS_ROOT` or the `jobs_location` pref.
 
 `<output_dir>` is resolved from `spec.output_dir` (set at job creation).

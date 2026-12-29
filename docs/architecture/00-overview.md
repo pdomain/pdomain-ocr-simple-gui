@@ -89,7 +89,7 @@ Evidence:
 | Frontend | React 19 + Vite + TypeScript + Tailwind CSS 4 + `@pdomain/pdomain-ui` |
 | OCR | `pdomain-book-tools` (DocTR / Tesseract runners) |
 | Suite plumbing | `pdomain-ops` (`LocalStageDispatcher`, `PrefsAdapter`, `register_self`) |
-| Storage | JSON sidecar files in `~/.local/share/pdomain-suite/simple-gui/projects/` |
+| Storage | JSON sidecar files in `~/.local/share/pdomain-ocr-simple-gui/projects/` |
 | Tests | pytest + pytest-asyncio + httpx; Playwright e2e; vitest for frontend |
 
 ---
@@ -177,12 +177,16 @@ When `PDOMAIN_OCR_FAKE_DISPATCHER` is set, lifespan swaps in `FakeStageDispatche
 ## 6. Storage layout
 
 ```text
-~/.local/share/pdomain-suite/simple-gui/projects/{project_id}/
+~/.local/share/pdomain-ocr-simple-gui/projects/{project_id}/
   project.json            ProjectSpec + ProjectStatus (state, pages, timestamps)
   pages/<page_name>.json  Page sidecar (DocTR export dict + text, words, edits)
   pages/<page_name>.txt   Extracted or edited text per page
   combined.txt            All pages joined
+  run.lock                Held by the copy of the app that runs the job
 ```
+
+If `~/.local/share/pdomain-suite/simple-gui/projects/` already holds jobs from
+v0.5.7 or earlier, the app keeps using that folder.
 
 The output mirror, the jobs-meta sidecar, and the viewer caches are documented in [runtime flows](runtime-flows.md#storage-paths-summary). The viewer caches are `<project_dir>/<name>.viewer.webp` and `<project_dir>/<name>.viewer.png`.
 

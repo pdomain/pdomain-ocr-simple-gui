@@ -45,7 +45,8 @@ The HomePage backend writes to **four** distinct locations (env-overridable):
 
 - **Canonical project state** — `<PD_OCR_SIMPLE_GUI_PROJECTS_ROOT>/<project_id>/`
   (env var wins, then the Settings → Jobs `jobs_location` pref, then the
-  default `~/.local/share/pdomain-suite/simple-gui/projects/`):
+  default `~/.local/share/pdomain-ocr-simple-gui/projects/`, or the v0.5.7 folder
+  `~/.local/share/pdomain-suite/simple-gui/projects/` when it already holds jobs):
   - `project.json` — `{spec, status}` (ProjectSpec + ProjectStatus).
   - `pages/<page_name>.json` — per-page sidecar. **`<page_name>` is the source
     image filename WITH extension** (e.g. `scan.png.json`, `page-001.png.json`),
