@@ -735,3 +735,61 @@ async def test_deleting_the_job_during_a_save_answers_404(
 
     assert saved.status_code == 404
     assert not get_project_dir(job_id).exists()
+
+
+@pytest.mark.parametrize("whole_job", [True, False])
+async def test_a_save_after_the_rerun_finished_says_to_check_it_until_saved_again(
+    client_with_source: tuple[AsyncClient, str],
+    tmp_path: Path,
+    read_pages: list[str],
+    *,
+    whole_job: bool,
+) -> None:
+    client, source = client_with_source
+    job_id = await _run_three_pages(client, source, tmp_path / "out")
+    page_url = f"/api/pages/{job_id}/0"
+    shown = await _shown_scan(client, job_id, 0)
+    _replace_with_an_older_scan(Path(source, "page0.png"))
+    stage = AsyncMock(return_value=AsyncMock(metadata={"pages": [{"type": "Page", "items": []}]}))
+    rerun_url = f"/api/jobs/{job_id}/rerun" if whole_job else f"{page_url}/rerun"
+    with patch.object(FakeStageDispatcher, "run_stage", stage, create=True):
+        assert (await client.post(rerun_url)).status_code in (200, 202)
+    new_text = (await client.get(page_url)).json()["text"]
+
+    await _save(client, job_id, 0, text="OLD TEXT", scan=shown)
+
+    page = (await client.get(page_url)).json()
+    assert (page["text"], page["unverified_edit"]) == ("OLD TEXT", True)
+    mirrored = json.loads((tmp_path / "out" / "page0.json").read_text(encoding="utf-8"))
+    assert mirrored["text"] == new_text  # the new OCR text is still there
+
+    await _save_from_the_page(client, job_id, 0, "OLD TEXT")
+
+    assert (await client.get(page_url)).json()["unverified_edit"] is False
+
+
+async def test_a_page_loaded_after_its_scan_was_replaced_says_to_check_the_edit(
+    client_with_source: tuple[AsyncClient, str], tmp_path: Path, read_pages: list[str]
+) -> None:
+    client, source = client_with_source
+    job_id = await _run_three_pages(client, source, tmp_path / "out")
+    await _save_from_the_page(client, job_id, 0, "MY EDIT")
+    assert (await client.get(f"/api/pages/{job_id}/0")).json()["unverified_edit"] is False
+    _replace_with_an_older_scan(Path(source, "page0.png"))
+
+    assert (await client.get(f"/api/pages/{job_id}/0")).json()["unverified_edit"] is True
+
+
+async def test_a_scan_with_a_long_name_can_be_shown(
+    client_with_source: tuple[AsyncClient, str], tmp_path: Path, read_pages: list[str]
+) -> None:
+    client, source = client_with_source
+    Path(source, "page0.png").unlink()
+    with Image.new("RGB", (8, 8), "red") as image:
+        image.save(Path(source, "p" * 194 + ".tiff"))
+    payload = {"name": "Book", "source_path": source, "output_dir": "", "engine": "doctr"}
+    job_id = (await client.post("/api/jobs", json=payload)).json()["project_id"]
+
+    assert (await client.get(f"/api/pages/{job_id}/0/image")).status_code == 200
+    (cached,) = get_project_dir(job_id).glob("*.viewer.png")
+    assert len(cached.name) < 40

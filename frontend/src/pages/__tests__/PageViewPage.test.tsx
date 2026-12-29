@@ -768,51 +768,109 @@ describe("PageViewPage", () => {
     });
   });
 
-  it("saves the scan value it loaded, and shows that scan's image", async () => {
-    const user = userEvent.setup();
+  /** A server whose folder holds another scan once the first save is stored. */
+  function stubReplacedScan() {
     const loaded = "a".repeat(64);
     const replaced = "b".repeat(64);
-    let scan = loaded;
     const saved: unknown[] = [];
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let holding = false;
     (globalThis as any).fetch = vi
       .fn()
-      .mockImplementation((url: string, opts?: RequestInit) => {
+      .mockImplementation(async (url: string, opts?: RequestInit) => {
         if (url.endsWith("/text")) {
           saved.push(JSON.parse(String(opts?.body)));
-          scan = replaced; // the folder holds another scan by now
-          return Promise.resolve(Response.json({ status: "saved" }));
+          return Response.json({ status: "saved" });
         }
-        if (url.endsWith("/words")) {
-          return Promise.resolve(Response.json({ words: [] }));
-        }
+        if (url.endsWith("/words")) return Response.json({ words: [] });
         if (url.includes("/api/jobs/")) {
-          return Promise.resolve(Response.json(makeJobStatus(3)));
+          return Response.json(makeJobStatus(3));
         }
-        return Promise.resolve(
-          Response.json({ ...makePageData(0, "old text"), scan_sha256: scan }),
-        );
+        const last = saved.at(-1) as
+          { text: string; scan_sha256: string } | undefined;
+        if (last === undefined) {
+          return Response.json({
+            ...makePageData(0, "old text"),
+            scan_sha256: loaded,
+          });
+        }
+        if (holding) await held;
+        return Response.json({
+          ...makePageData(0, last.text),
+          scan_sha256: replaced,
+          unverified_edit: last.scan_sha256 !== replaced,
+        });
       });
+    return {
+      loaded,
+      replaced,
+      saved,
+      hold: () => {
+        holding = true;
+      },
+      release: () => release(),
+    };
+  }
+
+  const check =
+    "This edit may belong to an earlier scan. Check it against the picture.";
+
+  function shownImage(): Element {
+    const canvas = screen.getByTestId("page-image-canvas");
+    return canvas.querySelector("[data-canvas-src]") ?? canvas;
+  }
+
+  it("asks to check a save against a replaced scan until saved again", async () => {
+    const user = userEvent.setup();
+    const { loaded, replaced, saved } = stubReplacedScan();
     renderWithRoute("proj-abc", 0);
     const text = screen.getByRole("textbox", { name: "OCR text" });
     await waitFor(() => expect(text).toHaveValue("old text"));
-
-    for (const times of [1, 2]) {
-      await user.type(text, "!");
-      await user.click(screen.getByRole("button", { name: /^save/i }));
-      await waitFor(() => expect(saved).toHaveLength(times));
-      await waitFor(() => expect(mockToastSuccess).toHaveBeenCalled());
-    }
-
-    expect(saved).toEqual([
-      { text: "old text!", scan_sha256: loaded },
-      { text: "old text!!", scan_sha256: loaded },
-    ]);
-    const canvas = screen.getByTestId("page-image-canvas");
-    const shown = canvas.querySelector("[data-canvas-src]") ?? canvas;
-    expect(shown).toHaveAttribute(
+    expect(shownImage()).toHaveAttribute(
       "data-canvas-src",
       `/api/pages/proj-abc/0/image?scan=${loaded}`,
     );
+
+    await user.type(text, "!");
+    await user.click(screen.getByRole("button", { name: "Save edits" }));
+
+    expect(await screen.findByText(check)).toBeInTheDocument();
+    expect(shownImage()).toHaveAttribute(
+      "data-canvas-src",
+      `/api/pages/proj-abc/0/image?scan=${replaced}`,
+    );
+    await user.click(screen.getByRole("button", { name: "Save edits" }));
+    await waitFor(() =>
+      expect(screen.queryByText(check)).not.toBeInTheDocument(),
+    );
+    expect(saved).toEqual([
+      { text: "old text!", scan_sha256: loaded },
+      { text: "old text!", scan_sha256: replaced },
+    ]);
+  });
+
+  it("keeps text typed while the page is fetched after a save", async () => {
+    const user = userEvent.setup();
+    const { loaded, saved, hold, release } = stubReplacedScan();
+    renderWithRoute("proj-abc", 0);
+    const text = screen.getByRole("textbox", { name: "OCR text" });
+    await waitFor(() => expect(text).toHaveValue("old text"));
+    hold();
+    await user.type(text, "!");
+    await user.click(screen.getByRole("button", { name: "Save edits" }));
+    await waitFor(() => expect(mockToastSuccess).toHaveBeenCalled());
+
+    await user.type(text, "?");
+    await act(async () => release());
+
+    expect(await screen.findByText(check)).toBeInTheDocument();
+    expect(text).toHaveValue("old text!?");
+    await user.click(screen.getByRole("button", { name: "Save edits" }));
+    await waitFor(() => expect(saved).toHaveLength(2));
+    expect(saved[1]).toEqual({ text: "old text!?", scan_sha256: loaded });
   });
 
   it("shows a failed page result as an OCR error and keeps the draft", async () => {
@@ -1492,18 +1550,20 @@ describe("PageViewPage replaced scan notice", () => {
     "This scan was replaced. Your earlier edit is saved as p03.old-scan-edit.txt.";
 
   function stubPage(replacedEdit: string | null) {
+    let stored = replacedEdit;
     globalThis.fetch = (async (url: string, opts?: RequestInit) => {
       if (url.endsWith("/words")) {
         return { ok: true, json: async () => ({ words: [] }) };
       }
       if (opts?.method === "PUT") {
+        stored = null;
         return { ok: true, json: async () => ({ status: "saved" }) };
       }
       return {
         ok: true,
         json: async () => ({
           ...makePageData(),
-          replaced_edit: replacedEdit,
+          replaced_edit: stored,
           page_count: 1,
         }),
       };
@@ -1536,23 +1596,25 @@ describe("PageViewPage replaced scan notice", () => {
 
 describe("PageViewPage unverified edit line", () => {
   const line =
-    "This edit was made in an earlier version. Check that it still matches the scan.";
+    "This edit may belong to an earlier scan. Check it against the picture.";
 
   it("goes away when the unchanged text is saved", async () => {
     const saved: string[] = [];
+    let unverified = true;
     globalThis.fetch = (async (url: string, opts?: RequestInit) => {
       if (url.endsWith("/words")) {
         return { ok: true, json: async () => ({ words: [] }) };
       }
       if (opts?.method === "PUT") {
         saved.push(String(opts.body));
+        unverified = false;
         return { ok: true, json: async () => ({ status: "saved" }) };
       }
       return {
         ok: true,
         json: async () => ({
           ...makePageData(),
-          unverified_edit: true,
+          unverified_edit: unverified,
           page_count: 1,
         }),
       };

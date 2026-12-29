@@ -328,7 +328,8 @@ data folder. The page then says where the edit is, until you save a new edit on
 that page. The ZIP downloads do not include the old edit.
 
 An edit made in version 0.5.7 or earlier has no record of its scan. After a
-rerun, its page asks you to check that the edit still matches the scan. Click
+rerun, its page says that the edit may belong to an earlier scan. The page says
+the same after you save from a page that still showed an earlier scan. Click
 **Save edits** to confirm it, with or without changes.
 
 While a job runs, its job data folder holds a file named `run.lock`. Do not

@@ -37,8 +37,9 @@ def read_viewer_image(source: Path, content: bytes, fmt: ViewerImageFormat, proj
     if source.suffix.lower() == suffix:
         return content
 
+    # Not named after the scan: Windows paths are short.
     digest = hashlib.sha256(content).hexdigest()[:16]
-    cached = get_project_dir(project_id) / f"{source.name}.{digest}.viewer{suffix}"
+    cached = get_project_dir(project_id) / f"{digest}.viewer{suffix}"
     if cached.exists():
         return cached.read_bytes()
 
@@ -53,7 +54,7 @@ def read_viewer_image(source: Path, content: bytes, fmt: ViewerImageFormat, proj
         else:
             with image.convert("RGB") as converted:
                 converted.save(encoded, format="WEBP", quality=80)
-    partial = cached.with_name(f"{cached.name}.{uuid4().hex}.partial")
+    partial = cached.with_name(f"{uuid4().hex[:12]}.partial")
     _ = partial.write_bytes(encoded.getvalue())
     _ = partial.replace(cached)
     return encoded.getvalue()

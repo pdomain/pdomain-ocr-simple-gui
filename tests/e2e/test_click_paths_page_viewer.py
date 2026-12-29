@@ -25,11 +25,13 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import uuid
 from pathlib import Path
 
 import httpx
 import pytest
+from PIL import Image
 from playwright.sync_api import Page, expect
 
 pytestmark = [pytest.mark.slow, pytest.mark.e2e]
@@ -824,3 +826,46 @@ def test_download_click_does_not_scroll_editor_sideways(
     assert m["slotScrollLeft"] == 0, m
     assert m["saveInside"] and m["rerunInside"] and m["textareaInside"], m
     expect(page.get_by_label("OCR text")).to_be_in_viewport()
+
+
+# B-PAGEVIEW-013: a page left open saves after its scan was replaced and read again
+
+
+def test_a_save_from_a_page_left_open_after_a_rerun_shows_the_notice(
+    page: Page, live_server_url: str, e2e_data_root: Path
+) -> None:
+    """Covers: B-PAGEVIEW-013: the old text is saved, and the page says to check it."""
+    scans = e2e_data_root / f"scans-{uuid.uuid4().hex[:12]}"
+    scans.mkdir()
+    scan = scans / "page-001.png"
+    with Image.new("RGB", (80, 40), "white") as image:
+        image.save(scan)
+    payload = {"name": "Left open", "source_path": str(scans), "engine": "doctr"}
+    created = httpx.post(f"{live_server_url}/api/jobs", json=payload, timeout=10.0)
+    job_id = created.raise_for_status().json()["project_id"]
+    _wait_for_success(live_server_url, job_id)
+    page.goto(f"{live_server_url}/jobs/{job_id}/pages/0")
+    textarea = page.get_by_label("OCR text")
+    expect(textarea).not_to_have_value("", timeout=15_000)
+
+    with Image.new("RGB", (80, 40), "black") as image:
+        image.save(scan)
+    _ = httpx.post(f"{live_server_url}/api/jobs/{job_id}/rerun", timeout=10.0).raise_for_status()
+    _wait_for_success(live_server_url, job_id)
+    textarea.fill("OLD TEXT")
+    page.get_by_role("button", name="Save edits").click()
+
+    notice = page.get_by_text("This edit may belong to an earlier scan.")
+    expect(notice).to_be_visible(timeout=10_000)
+    expect(textarea).to_have_value("OLD TEXT")
+    page.reload()
+    expect(notice).to_be_visible(timeout=15_000)
+    page.get_by_role("button", name="Save edits").click()
+    expect(notice).to_be_hidden(timeout=10_000)
+
+
+def _wait_for_success(base_url: str, job_id: str) -> None:
+    deadline = time.monotonic() + 30
+    while httpx.get(f"{base_url}/api/jobs/{job_id}", timeout=5.0).json()["state"] != "succeeded":
+        assert time.monotonic() < deadline, "the job did not succeed"
+        time.sleep(0.1)

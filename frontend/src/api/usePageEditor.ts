@@ -83,6 +83,9 @@ export function usePageEditor(projectId: string, pageIdx: number): PageEditor {
               unverifiedEdit: false,
             },
       );
+      // The server may have something to say about what was just saved. Not
+      // awaited, and a draft typed meanwhile keeps its own scan.
+      void client.invalidateQueries({ queryKey: pageKey, exact: true });
     },
   });
 

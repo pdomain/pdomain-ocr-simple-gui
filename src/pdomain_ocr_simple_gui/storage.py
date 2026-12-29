@@ -344,6 +344,15 @@ def _edit_is_stale(sidecar_path: Path, saved: JSONObject, scan: JSONObject) -> b
     return _scan_replaced(sidecar_path, saved, scan)
 
 
+def edit_is_of_another_scan(sidecar: JSONObject, sha256: str | None) -> bool:
+    """Return whether the saved edit is recorded against another scan than *sha256*.
+
+    False when either is unknown.
+    """
+    made_on = sidecar.get(EDIT_SCAN_KEY)
+    return sha256 is not None and isinstance(made_on, dict) and made_on.get("sha256") != sha256
+
+
 def confirm_page_scan(spec: ProjectSpec, image: Path) -> bool:
     """Return whether the saved result of a page was read from the scan *image* holds now.
 

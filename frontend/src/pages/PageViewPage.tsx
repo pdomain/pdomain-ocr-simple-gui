@@ -123,8 +123,7 @@ function PageEditor({ id, pageIdx }: { id: string; pageIdx: number }) {
       ) : null}
       {pageData?.unverifiedEdit ? (
         <p role="status" className="page-view-page__notice">
-          This edit was made in an earlier version. Check that it still matches
-          the scan.
+          This edit may belong to an earlier scan. Check it against the picture.
         </p>
       ) : null}
       <Textarea

@@ -20,6 +20,7 @@ from pdomain_ocr_simple_gui.storage import (
     EDIT_SCAN_KEY,
     REPLACED_EDIT_KEY,
     UNVERIFIED_EDIT_KEY,
+    edit_is_of_another_scan,
     read_page_sidecar,
     read_project,
     refresh_page_outputs,
@@ -33,6 +34,7 @@ if TYPE_CHECKING:
 
     from pdomain_ocr_simple_gui.jobs.pipeline import JsonObject
     from pdomain_ocr_simple_gui.jobs.viewer_images import ViewerImageFormat
+    from pdomain_ocr_simple_gui.storage import JSONObject
 
 logger = logging.getLogger(__name__)
 
@@ -126,7 +128,9 @@ async def get_page(project_id: str, page_idx: int) -> PageResponse:
         state=page_entry.state,
         text=text,
         replaced_edit=_json_str(sidecar.get(REPLACED_EDIT_KEY)),
-        unverified_edit=sidecar.get(UNVERIFIED_EDIT_KEY) is True,
+        # Also a save from a page that still showed an earlier scan.
+        unverified_edit=sidecar.get(UNVERIFIED_EDIT_KEY) is True
+        or edit_is_of_another_scan(cast("JSONObject", sidecar), shown_scan),
         scan_sha256=shown_scan,
         width=width,
         height=height,
