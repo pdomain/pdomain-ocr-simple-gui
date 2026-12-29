@@ -423,6 +423,7 @@ class JobService:
         dispatcher = self._dispatcher()
         page_idx = page.page_idx
         running = PageResult(page_idx=page_idx, page_name=page.page_name, state="running")
+        stamp = storage.scan_stamp(image)
         job_status.update_page_result(spec, running)
         try:
             from pdomain_ocr_simple_gui.model_download import prepare_ocr_dispatch
@@ -446,7 +447,7 @@ class JobService:
                 spec=spec,
                 layout_session=LayoutSession(spec.device),
             )
-            _ = storage.write_page_artifacts(spec, page_idx, sidecar, text, preserve_edit=True)
+            _ = storage.write_page_artifacts(spec, page_idx, sidecar, text, preserve_edit=True, scan=stamp)
         except asyncio.CancelledError:
             job_status.update_page_result(
                 spec,

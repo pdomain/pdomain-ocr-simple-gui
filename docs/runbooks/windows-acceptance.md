@@ -2,7 +2,7 @@
 Status: active
 Owner: CT
 Created: 2026-11-13
-Last verified: 2026-12-16
+Last verified: 2026-12-29
 Kind: runbook
 ---
 
@@ -41,17 +41,32 @@ tool in Microsoft Edge and never imports the app package.
   catches permission and path bugs that an administrator hides.
 - The Microsoft Visual C++ Redistributable (x64), so DocTR can load.
   See [README Tier 3](../../README.md#tier-3--manual-install-via-uv).
-- The app installed with the PowerShell command from README Tier 3.
-- A checkout of this repo at the release commit. The script uses the fixtures
-  under `tests/e2e/fixtures`.
+- Git, Node.js 24 and pnpm 11, to build the web pages.
+- A checkout of this repo at the release commit, with its tags. The build takes
+  the version from git, and the script uses the fixtures under
+  `tests/e2e/fixtures`.
 
 ## Steps
 
-Install the release candidate (add `--reinstall` to replace an older install):
+Install the release candidate. The package index holds only published versions,
+so build the wheel from the checkout and install that file. The index still
+supplies the dependencies. Run this in the repo checkout:
 
 ```powershell
-uv tool install pdomain-ocr-simple-gui --python 3.13 --index-strategy first-index --index pdomain=https://pdomain.github.io/pdomain-index-pip/simple/
+cd frontend
+pnpm install --frozen-lockfile
+pnpm run build
+cd ..
+Remove-Item -Recurse -Force C:\Users\Public\rc-wheel -ErrorAction SilentlyContinue
+uv build --wheel --out-dir C:\Users\Public\rc-wheel
+$wheel = (Get-ChildItem C:\Users\Public\rc-wheel\*.whl).FullName
+uv tool install $wheel --reinstall --python 3.13 --index-strategy first-index --index pdomain=https://pdomain.github.io/pdomain-index-pip/simple/
+uv tool list
 ```
+
+Stop if a build step fails. Before you start the checks, compare the version
+that `uv tool list` shows for `pdomain-ocr-simple-gui` with the version in the
+wheel's file name. They must match, and it must not be the published version.
 
 Run the acceptance script from the repo checkout:
 
@@ -97,22 +112,55 @@ differently from Linux, so run them before the next release.
 Preparation:
 
 1. Make a folder with at least 30 page scans, so that a job runs long enough.
+   Copying the fixture page under 30 names is enough:
+
+   ```powershell
+   New-Item -ItemType Directory -Force C:\Users\Public\scans30
+   1..30 | ForEach-Object { Copy-Item tests\e2e\fixtures\known_good_page.png ("C:\Users\Public\scans30\p{0:d2}.png" -f $_) }
+   ```
+
 2. Open **Settings > Storage** in the app and note the projects folder. Each job
    has a folder there, named after the last part of the job's web address.
 3. Start the app from PowerShell with `pdomain-ocr-simple-gui`. When a check
    needs a second copy, run the same command in a second window. It uses the
    next free port.
+4. To see that finished pages are not read again, watch the job page after you
+   click **Re-run job**. The page count starts above zero, at the number of
+   pages already read, for example **8 / 30 pages complete**.
 
 | Check | Steps | Expected result |
 |-------|-------|-----------------|
 | Normal run | Run a small job to the end. Look in its folder. | The job says **succeeded**. There is no `run.lock`. |
-| Kill the app during a job | Start the long job. When a few pages are done, run `Stop-Process -Force -Id (Get-NetTCPConnection -LocalPort 12080 -State Listen).OwningProcess`, with the port from the address bar. Start the app again and open the job. | The job says **failed**, and that the app stopped. Finished pages are still there. **Re-run job** reads only the others. |
+| Kill the app during a job | Start the long job. When a few pages are done, open another PowerShell window, because the app occupies the first. In it, run `Stop-Process -Force -Id (Get-NetTCPConnection -LocalPort 12080 -State Listen).OwningProcess`, with the port from the address bar. Start the app again and open the job. | The job says **failed**, and that the app stopped. Finished pages are still there. **Re-run job** reads only the others, so the page count starts above zero. |
 | Two copies on one folder | Start the long job in the first copy. Open the same job address on the port of the second copy. | The second copy shows **running** and no **Cancel job**. The job finishes normally in the first copy. |
-| Cancel, then run again | Save an edit on a finished page of a real job while it runs. Click **Cancel job**, wait, then click **Re-run job**. | The job says **cancelled**, then **succeeded**. The edit is still there, and finished pages are not read again. |
+| Cancel, then run again | Save an edit on a finished page of a real job while it runs. Click **Cancel job**, wait, then click **Re-run job**. | The job says **cancelled**, then **succeeded**. The edit is still there, and the page count starts above zero on the second run. |
 | Ctrl+C once | Start a short job and press Ctrl+C once in the PowerShell window. | The app finishes the job, then stops. |
-| Ctrl+C twice | Start the long job and press Ctrl+C twice. Start the app again and open the job. | The app stops at once. The job says **failed**, and **Re-run job** works. |
+| Ctrl+C twice | Start the long job and press Ctrl+C twice. Start the app again and open the job. | The app stops within about 10 seconds. The job says **failed**, and **Re-run job** works. |
 | Delete right after a job | Run a one-page job. Delete it as soon as it says **succeeded**. | The row goes away, and so does the job's folder. |
+| Replace a scan, then run again | Start the long job. When page 3 is done, save an edit on it, then click **Cancel job** and wait. Replace `p03.png` with a different image of the same name, using the commands below. Click **Re-run job**. | The job says **succeeded**. Page 3 shows the new image's text, not the old text or the edit. The output folder holds the edit in `p03.old-scan-edit.txt`. |
+| Delete a job left by v0.5.7 | Close the app. Install v0.5.7 with the command below. Start it, start the long job, and close the PowerShell window while the job runs. Install the release candidate again, start it and open that job. Click **Delete job** and confirm. | The job says **running** and offers **Delete job**. After you confirm, the row and the job's folder are gone. The scans are still in `scans30`. |
 | Delete while another copy lists jobs | Keep the **Jobs** panel open in the second copy. Delete five finished jobs in the first copy, one after the other. | Each delete works, or shows a clear message and works on the second try. No job folder stays behind. |
+
+To replace `p03.png` with a different image:
+
+```powershell
+Add-Type -AssemblyName System.Drawing
+$image = New-Object System.Drawing.Bitmap 1200, 400
+$draw = [System.Drawing.Graphics]::FromImage($image)
+$draw.Clear([System.Drawing.Color]::White)
+$draw.DrawString("REPLACED SCAN", (New-Object System.Drawing.Font "Arial", 72), [System.Drawing.Brushes]::Black, 50, 100)
+$image.Save("C:\Users\Public\scans30\p03.png", [System.Drawing.Imaging.ImageFormat]::Png)
+$draw.Dispose(); $image.Dispose()
+```
+
+To install v0.5.7 for the old-job check:
+
+```powershell
+uv tool install pdomain-ocr-simple-gui==0.5.7 --reinstall --python 3.13 --index-strategy first-index --index pdomain=https://pdomain.github.io/pdomain-index-pip/simple/
+```
+
+Afterwards, install the release candidate again with `uv tool install $wheel`
+and the same options as in **Steps**.
 
 Write down the Windows version, the app version and the result of each check.
 Attach the notes with `results.json`. A failed check stops the release.

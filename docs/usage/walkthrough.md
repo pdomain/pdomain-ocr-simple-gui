@@ -317,7 +317,17 @@ after a delete.
 
 A running job has no **Delete** button. Open the job and click **Cancel job**
 first. The job stops after the pages it is reading now, and finished pages stay.
-**Re-run job** then reads only the pages that are left.
+**Re-run job** then reads only the pages that are left. It also reads a finished
+page again if its scan has changed since it was read.
+
+If you replace a scan that has a saved edit, the next run shows the new text.
+Your old edit is not deleted. It is saved as `<page>.old-scan-edit.txt` in the
+job's output folder, and as `pages/<page file>.old-scan-edit.txt` in its job
+data folder. The ZIP downloads do not include it.
+
+While a job runs, its job data folder holds a file named `run.lock`. Do not
+delete it by hand. The app uses it to stop a second copy from changing or
+deleting the running job.
 
 A job that version 0.5.7 or earlier left unfinished still says **running**. Close
 that version, open the job in this one and click **Delete job**.

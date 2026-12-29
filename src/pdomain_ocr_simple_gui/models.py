@@ -64,6 +64,9 @@ class ProjectStatus(BaseModel):
     # True in every status stored by a version that locks the jobs it runs.
     # Versions up to v0.5.7 drop this field when they rewrite project.json.
     run_lock: bool = False
+    # Set when a page rerun starts on a cancelled or interrupted job, so that a
+    # failed page does not hide that other work was left unfinished.
+    unfinished: bool = False
     page_count: int
     pages_done: int
     pages: list[PageResult]

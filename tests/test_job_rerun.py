@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from pdomain_ocr_simple_gui.storage import read_project, write_project
+from pdomain_ocr_simple_gui.storage import get_project_dir, read_project, write_project
+from pdomain_ocr_simple_gui.testing.fake_dispatcher import FakeStageDispatcher
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -18,7 +20,6 @@ if TYPE_CHECKING:
     from pdomain_ops.gpu.types import OcrBatchRequest
 
     from pdomain_ocr_simple_gui.models import ApiJobState
-    from pdomain_ocr_simple_gui.testing.fake_dispatcher import FakeStageDispatcher
 
 
 @pytest.fixture
@@ -124,4 +125,167 @@ async def test_rerun_after_a_page_error_reads_all_pages(
 
     assert (await client.post(f"/api/jobs/{job_id}/rerun")).status_code == 202
 
+    assert read_pages == ["0", "1", "2"]
+
+
+def _cancel_after(job_id: str, finished: int) -> None:
+    """Store the job as cancelled with only its first *finished* pages read."""
+    spec, status = read_project(job_id)
+    pages = [
+        page if page.page_idx < finished else page.model_copy(update={"state": "cancelled"})
+        for page in status.pages
+    ]
+    write_project(spec, status.model_copy(update={"state": "cancelled", "pages": pages}))
+
+
+def _sidecar(job_id: str, page: str) -> Path:
+    return get_project_dir(job_id) / "pages" / f"{page}.json"
+
+
+@pytest.mark.parametrize("replacement_mtime_ns", [None, 1_000_000_000])
+async def test_rerun_reads_a_finished_page_whose_scan_was_replaced(
+    client_with_source: tuple[AsyncClient, str],
+    *,
+    tmp_path: Path,
+    read_pages: list[str],
+    use_fake_dispatcher: FakeStageDispatcher,
+    replacement_mtime_ns: int | None,
+) -> None:
+    client, source = client_with_source
+    output = tmp_path / "out"
+    job_id = await _run_three_pages(client, source, output)
+    _ = await client.put(f"/api/pages/{job_id}/1/text", json={"text": "EDIT OF OLD SCAN"})
+    _cancel_after(job_id, 2)
+    scan = Path(source, "page1.png")
+    _ = scan.write_bytes(b"another image")
+    if replacement_mtime_ns is not None:  # a copy that keeps an older time
+        os.utime(scan, ns=(replacement_mtime_ns, replacement_mtime_ns))
+    read_pages.clear()
+
+    with patch.object(use_fake_dispatcher, "_text", "new scan text"):
+        assert (await client.post(f"/api/jobs/{job_id}/rerun")).status_code == 202
+
+    assert read_pages == ["1", "2"]
+    assert "new scan text" in (await client.get(f"/api/pages/{job_id}/1")).json()["text"]
+    assert "new scan text" in (output / "page1.txt").read_text(encoding="utf-8")
+    kept = get_project_dir(job_id) / "pages" / "page1.png.old-scan-edit.txt"
+    assert kept.read_text(encoding="utf-8") == "EDIT OF OLD SCAN"
+    assert (output / "page1.old-scan-edit.txt").read_text(encoding="utf-8") == "EDIT OF OLD SCAN"
+
+
+async def test_page_rerun_sets_aside_the_edit_of_a_replaced_scan(
+    client_with_source: tuple[AsyncClient, str], tmp_path: Path, read_pages: list[str]
+) -> None:
+    client, source = client_with_source
+    job_id = await _run_three_pages(client, source, tmp_path / "out")
+    _ = await client.put(f"/api/pages/{job_id}/0/text", json={"text": "EDIT OF OLD SCAN"})
+    _ = Path(source, "page0.png").write_bytes(b"another image")
+
+    stage = AsyncMock(return_value=AsyncMock(metadata={"pages": [{"type": "Page", "items": []}]}))
+    with patch.object(FakeStageDispatcher, "run_stage", stage, create=True):
+        assert (await client.post(f"/api/pages/{job_id}/0/rerun")).json()["state"] == "succeeded"
+
+    assert (await client.get(f"/api/pages/{job_id}/0")).json()["text"] != "EDIT OF OLD SCAN"
+    kept = get_project_dir(job_id) / "pages" / "page0.png.old-scan-edit.txt"
+    assert kept.read_text(encoding="utf-8") == "EDIT OF OLD SCAN"
+
+
+@pytest.mark.parametrize("replaced", [False, True])
+async def test_rerun_reads_a_page_with_no_record_of_its_scan(
+    client_with_source: tuple[AsyncClient, str], tmp_path: Path, read_pages: list[str], replaced: bool
+) -> None:
+    client, source = client_with_source
+    job_id = await _run_three_pages(client, source, tmp_path / "out")
+    _ = await client.put(f"/api/pages/{job_id}/0/text", json={"text": "MY EDIT"})
+    _cancel_after(job_id, 1)
+    sidecar = _sidecar(job_id, "page0.png")
+    data = json.loads(sidecar.read_text(encoding="utf-8"))
+    del data["source_image"]
+    _ = sidecar.write_text(json.dumps(data), encoding="utf-8")
+    if replaced:
+        later = sidecar.stat().st_mtime_ns + 1_000_000_000
+        os.utime(Path(source, "page0.png"), ns=(later, later))
+    read_pages.clear()
+
+    assert (await client.post(f"/api/jobs/{job_id}/rerun")).status_code == 202
+
+    assert read_pages == ["0", "1", "2"]
+    text = (await client.get(f"/api/pages/{job_id}/0")).json()["text"]
+    kept = get_project_dir(job_id) / "pages" / "page0.png.old-scan-edit.txt"
+    assert (text == "MY EDIT") is not replaced
+    assert kept.exists() is replaced
+
+
+@pytest.mark.parametrize("damage", [b"{not json", b"[]", b"\xff\xfe\x00"])
+@pytest.mark.parametrize("cancelled", [False, True])
+async def test_rerun_survives_a_damaged_page_file_and_keeps_a_copy(
+    client_with_source: tuple[AsyncClient, str],
+    *,
+    tmp_path: Path,
+    read_pages: list[str],
+    damage: bytes,
+    cancelled: bool,
+) -> None:
+    client, source = client_with_source
+    job_id = await _run_three_pages(client, source, tmp_path / "out")
+    _ = await client.put(f"/api/pages/{job_id}/0/text", json={"text": "MY EDIT"})
+    if cancelled:
+        _cancel_after(job_id, 2)
+    sidecar = _sidecar(job_id, "page0.png")
+    _ = sidecar.write_bytes(damage)
+    read_pages.clear()
+
+    assert (await client.post(f"/api/jobs/{job_id}/rerun")).status_code == 202
+
+    job = (await client.get(f"/api/jobs/{job_id}")).json()
+    assert (job["state"], job["pages_done"]) == ("succeeded", 3)
+    assert read_pages == (["0", "2"] if cancelled else ["0", "1", "2"])
+    assert sidecar.with_name("page0.png.json.damaged").read_bytes() == damage
+    assert sidecar.with_name("page0.png.txt.damaged").read_text(encoding="utf-8") == "MY EDIT"
+    assert json.loads(sidecar.read_text(encoding="utf-8"))["text"]
+
+
+async def test_rerun_restores_the_outputs_of_finished_pages(
+    client_with_source: tuple[AsyncClient, str], tmp_path: Path, read_pages: list[str]
+) -> None:
+    client, source = client_with_source
+    output = tmp_path / "out"
+    job_id = await _run_three_pages(client, source, output)
+    _ = await client.put(f"/api/pages/{job_id}/0/text", json={"text": "MY EDIT"})
+    _cancel_after(job_id, 2)
+    (output / "page0.txt").unlink()
+    (output / "page0.json").unlink()
+    _ = (output / "page1.txt").write_text("stale", encoding="utf-8")
+    right = (output / "page1.json").stat().st_ino
+
+    assert (await client.post(f"/api/jobs/{job_id}/rerun")).status_code == 202
+
+    assert (output / "page0.txt").read_text(encoding="utf-8") == "MY EDIT"
+    assert json.loads((output / "page0.json").read_text(encoding="utf-8"))["edited_text"] == "MY EDIT"
+    assert (output / "page1.txt").read_text(encoding="utf-8") == _sidecar(job_id, "page1.png").with_suffix(
+        ".txt"
+    ).read_text(encoding="utf-8")
+    assert (output / "page1.json").stat().st_ino == right  # a right file is left alone
+
+
+@pytest.mark.parametrize("finished", [1, 2])
+async def test_failed_page_rerun_of_a_cancelled_job_keeps_finished_pages(
+    client_with_source: tuple[AsyncClient, str],
+    tmp_path: Path,
+    read_pages: list[str],
+    finished: int,
+) -> None:
+    client, source = client_with_source
+    job_id = await _run_three_pages(client, source, tmp_path / "out")
+    _cancel_after(job_id, finished)
+    broken = AsyncMock(side_effect=RuntimeError("engine broke"))
+    with patch.object(FakeStageDispatcher, "run_stage", broken, create=True):
+        assert (await client.post(f"/api/pages/{job_id}/2/rerun")).json()["state"] == "failed"
+    read_pages.clear()
+
+    assert (await client.post(f"/api/jobs/{job_id}/rerun")).status_code == 202
+
+    assert read_pages == ["0", "1", "2"][finished:]
+    read_pages.clear()
+    assert (await client.post(f"/api/jobs/{job_id}/rerun")).status_code == 202
     assert read_pages == ["0", "1", "2"]

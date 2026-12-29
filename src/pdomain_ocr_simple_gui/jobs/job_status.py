@@ -34,7 +34,7 @@ def queued_status(spec: ProjectSpec, previous: ProjectStatus | None = None) -> P
     state = assert_job_transition(current, "queue" if previous is None else "rerun_requested")
     pages: list[PageResult] = []
     if previous is not None:
-        unfinished = previous.state == "cancelled" or previous.error is not None
+        unfinished = _is_unfinished(previous)
         pages = [
             page
             if unfinished and page.state == "succeeded"
@@ -50,14 +50,27 @@ def queued_status(spec: ProjectSpec, previous: ProjectStatus | None = None) -> P
     )
 
 
+def _is_unfinished(status: ProjectStatus) -> bool:
+    """Return whether a job was cancelled or interrupted, and has not succeeded since."""
+    return status.unfinished or status.state == "cancelled" or status.error is not None
+
+
 def _count_done(pages: Sequence[PageResult]) -> int:
     return sum(page.state == "succeeded" for page in pages)
 
 
 def seed_batch(spec: ProjectSpec, images: Sequence[Path], *, no_images_error: str) -> None:
-    """Record the pages found at batch startup, with the pages already read."""
+    """Record the pages found at batch startup, with the pages already read.
+
+    A page stays read only while its scan is the one that was read.
+    """
     _, current = storage.read_project(spec.project_id)
-    done = {page.page_name: page for page in current.pages if page.state == "succeeded"}
+    read = {page.page_name: page for page in current.pages if page.state == "succeeded"}
+    done = {
+        image.name: read[image.name]
+        for image in images
+        if image.name in read and storage.page_is_current(spec, image)
+    }
     pages = [
         done[image.name].model_copy(update={"page_idx": idx})
         if image.name in done
@@ -124,6 +137,7 @@ def update_page_result(spec: ProjectSpec, result: PageResult, *, in_batch: bool 
             # The other pages of an interrupted job are still missing.
             error=None if state == "succeeded" else current.error,
             progress_message=current.progress_message,
+            unfinished=state != "succeeded" and _is_unfinished(current),
         )
     storage.write_project(stored_spec, status)
 

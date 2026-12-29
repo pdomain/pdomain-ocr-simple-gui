@@ -14,6 +14,11 @@ All notable changes to `pdomain-ocr-simple-gui` are documented here.
 
 ## [Unreleased]
 
+### Before you upgrade
+
+- Close the old version before you start this one. Version 0.5.7 and earlier
+  ignore the new job lock, so the two can change the same job at once.
+
 ### Desktop app
 
 - The app can start from a menu entry without a terminal window. A startup
@@ -70,7 +75,14 @@ All notable changes to `pdomain-ocr-simple-gui` are documented here.
   running it. The job page offers to delete it after a warning.
 - Keep saved edits when a whole job is run again. Before, the new text replaced
   them.
-- Read only the unread pages when a cancelled or interrupted job is run again.
+- Read only the unread pages when a cancelled or interrupted job is run again,
+  also after a failed single-page rerun.
+- Read a finished page again when its scan has changed. A saved edit of the old
+  scan is kept in a file named `<page>.old-scan-edit.txt`.
+- Run a job again even when a saved page file is damaged. The app keeps a copy
+  of the damaged file, ending in `.damaged`.
+- Restore missing or outdated output files of finished pages at the end of a
+  run, so the ZIP holds them.
 - Refuse to delete a job that is still running, also when another copy of the
   app runs it. Show an error when a delete fails or gets no answer.
 - Explain why a job cannot start when its folder cannot be locked, for example

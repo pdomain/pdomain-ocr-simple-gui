@@ -425,6 +425,8 @@ async def run_project(
     from pdomain_ocr_simple_gui.models import PageResult
     from pdomain_ocr_simple_gui.storage import (
         read_project,
+        restore_page_outputs,
+        scan_stamp,
         write_combined_outputs,
         write_output_page_files,
         write_page_artifacts,
@@ -471,6 +473,8 @@ async def run_project(
 
         try:
             # Build OcrBatchRequest — bytes-based, not path-based.
+            # Stamp before reading: a scan replaced during the read is read again.
+            stamps = [scan_stamp(img_path) for img_path in chunk_images]
             # OcrBatchRequest is imported from pdomain_ops.gpu.types (>= 0.4.0).
             image_bytes = [img_path.read_bytes() for img_path in chunk_images]
             source_ids = [f"{spec.project_id}/{idx}" for idx in chunk_indices]
@@ -509,7 +513,7 @@ async def run_project(
                     layout_session=layout_session,
                 )
                 saved_sidecar, saved_text = write_page_artifacts(
-                    spec, idx, sidecar_payload, text, preserve_edit=True
+                    spec, idx, sidecar_payload, text, preserve_edit=True, scan=stamps[local_i]
                 )
 
                 # Mirror per-page artifacts into spec.output_dir for download.
@@ -567,5 +571,6 @@ async def run_project(
 
     _, final_status = read_project(spec.project_id)
     # Publish outputs while the job can still transition to failed.
+    restore_page_outputs(spec, final_status)
     write_combined_outputs(spec, final_status)
     job_status.finish_batch(spec, final_status, total, stopped=stopped)
