@@ -61,9 +61,17 @@ All notable changes to `pdomain-ocr-simple-gui` are documented here.
 
 - Ask before deleting a job. The dialog starts on **Cancel**, so pressing
   Enter does not delete anything.
-- Show a stopped job as cancelled in the jobs panel instead of failed.
-- Wrap the page view's buttons inside the text panel instead of letting them
-  run off the side.
+- Add a **Cancel job** button. The job stops after the pages it is reading now,
+  and finished pages stay.
+- Show a cancelled job as cancelled in the jobs panel instead of failed.
+- Mark a job as failed when the app stopped before the job finished, so it can
+  be run again or deleted. Before, it said "running" forever. A job left behind
+  by v0.5.7 or earlier is not changed.
+- Refuse to delete a job that is still running, and show an error when a delete
+  fails.
+- Rename the ZIP buttons to **text** and **text + JSON**. The ZIP now holds only
+  those files. Before, it could also pick up scans from a folder you chose.
+- Remove a stray curved line from the **running** label.
 - Keep the "Copied!" message on screen for its full time after a second copy.
 
 ### Installers
@@ -81,12 +89,15 @@ All notable changes to `pdomain-ocr-simple-gui` are documented here.
   include them yet.
 - Load packaged frontend assets from uv copy and symlink installations.
 - Correct the uninstall steps in the README, and the projects folder that
-  `uninstall.sh` prints.
+  `uninstall.sh` prints. The script now also removes the menu entries that the
+  AppImage installer adds.
 
 ### Releases
 
-- Build and check every release file before creating the tag or pushing. The
-  script clears only the files it builds from `dist/`.
+- Build and check every release file before creating the tag or pushing, and tag
+  only the commit that was built.
+- After a failed push, check whether the tag arrived before removing it.
+- Keep other files in `dist/` when releasing, cleaning or building the AppImage.
 
 ### Required package versions
 
