@@ -14,6 +14,11 @@ All notable changes to `pdomain-ocr-simple-gui` are documented here.
 
 ## [Unreleased]
 
+### Update check
+
+- The update check finds new releases again. It now needs `pdomain-ops` 0.12.9,
+  which reads index links that carry a `#sha256=` fragment.
+
 ### OCR workflow
 
 - Share OCR processing between batch runs and single-page reruns. Use one

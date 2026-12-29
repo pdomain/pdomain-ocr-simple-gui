@@ -2181,7 +2181,7 @@ requires-dist = [
     { name = "packaging", specifier = ">=24.1" },
     { name = "pdomain-book-contracts", specifier = ">=0.3.1", index = "https://pdomain.github.io/pdomain-index-pip/simple/" },
     { name = "pdomain-book-tools", specifier = ">=0.31.3,<0.32", index = "https://pdomain.github.io/pdomain-index-pip/simple/" },
-    { name = "pdomain-ops", specifier = ">=0.12.8", index = "https://pdomain.github.io/pdomain-index-pip/simple/" },
+    { name = "pdomain-ops", specifier = ">=0.12.9", index = "https://pdomain.github.io/pdomain-index-pip/simple/" },
     { name = "platformdirs", specifier = ">=4.14" },
     { name = "pydantic", specifier = ">=2.13" },
     { name = "pydantic-settings", specifier = ">=2.15" },
@@ -2210,7 +2210,7 @@ e2e = [{ name = "pytest-playwright", specifier = ">=0.9" }]
 
 [[package]]
 name = "pdomain-ops"
-version = "0.12.8"
+version = "0.12.9"
 source = { registry = "https://pdomain.github.io/pdomain-index-pip/simple/" }
 dependencies = [
     { name = "eventsourcing" },
@@ -2229,9 +2229,9 @@ dependencies = [
     { name = "typing-extensions" },
     { name = "uvicorn" },
 ]
-sdist = { url = "https://github.com/pdomain/pdomain-ops/releases/download/v0.12.8/pdomain_ops-0.12.8.tar.gz", hash = "sha256:3e41cec0d5e18d6a4bd3491d0e0514cd65075a051c444adbc11c1297dc617119" }
+sdist = { url = "https://github.com/pdomain/pdomain-ops/releases/download/v0.12.9/pdomain_ops-0.12.9.tar.gz", hash = "sha256:776158651df723eea055137ff8d7a8b73fe16fc5313e709fe467bde888e6e23c" }
 wheels = [
-    { url = "https://github.com/pdomain/pdomain-ops/releases/download/v0.12.8/pdomain_ops-0.12.8-py3-none-any.whl", hash = "sha256:1944865aa94515553d0c1ac6c0e3fe2e9e03d6e59bbffab3349122a1d73ebc6d" },
+    { url = "https://github.com/pdomain/pdomain-ops/releases/download/v0.12.9/pdomain_ops-0.12.9-py3-none-any.whl", hash = "sha256:793ae80cc27a602713fab37297e5676b61141b02f3e1a5e2195d090d2771cfca" },
 ]
 
 [[package]]
