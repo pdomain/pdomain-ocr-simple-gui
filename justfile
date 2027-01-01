@@ -698,3 +698,14 @@ _do-release:
     set -euo pipefail
     if [[ -n "${AI:-}" ]]; then exec just --quiet _ai _do-release; fi
     BUMP="${BUMP:-minor}" ./scripts/do-release.sh
+
+# Audit tests for structural smells and speed hazards.
+test-audit *args:
+    #!/bin/sh
+    set -eu
+    command -v audit-tests >/dev/null 2>&1 || {
+        printf '%s\n' 'audit-tests not found on PATH; install agent-practice-builds' >&2
+        exit 1
+    }
+    if [ "$#" -eq 0 ]; then set -- tests; fi
+    exec audit-tests "$@"
