@@ -19,7 +19,9 @@ Marked ``slow`` and ``e2e`` — excluded from ``just test``, included in
 from __future__ import annotations
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import BrowserContext, Page, expect
+
+from tests.e2e.conftest import _attach_browser_error_guard
 
 pytestmark = [pytest.mark.slow, pytest.mark.e2e]
 
@@ -74,3 +76,34 @@ def test_router_subpath_renders(page: Page, live_server_url: str, seeded_job_id:
     # Observable: the document title is non-empty (SPA has mounted + set title).
     title = page.title()
     assert title != "", "Expected a non-empty page title after routing to /jobs/:id"
+
+
+def test_browser_error_guard_catches_pageerror_console_error_and_5xx(
+    context: BrowserContext, live_server_url: str
+) -> None:
+    """Verify the E2E browser error guard catches synthetic pageerror, console.error, and HTTP 5xx."""
+    probe = context.new_page()
+    try:
+        verify_pageerror = _attach_browser_error_guard(probe, allow_console_errors=True, allow_5xx=True)
+        probe.goto(f"{live_server_url}/")
+        with probe.expect_event("pageerror"):
+            probe.evaluate("() => { setTimeout(() => { throw new Error('synthetic pageerror'); }, 0); }")
+        with pytest.raises(AssertionError, match=r"(?s)Uncaught pageerror\(s\).*synthetic pageerror"):
+            verify_pageerror()
+
+        verify_console = _attach_browser_error_guard(probe)
+        with probe.expect_event("console", predicate=lambda m: m.type == "error"):
+            probe.evaluate("() => console.error('synthetic console error')")
+        with pytest.raises(
+            AssertionError, match=r"(?s)Unexpected console\.error\(s\).*synthetic console error"
+        ):
+            verify_console()
+
+        probe.route("**/api/synthetic-500", lambda route: route.fulfill(status=500, body="boom"))
+        verify_5xx = _attach_browser_error_guard(probe, allow_console_errors=True)
+        with probe.expect_response("**/api/synthetic-500"):
+            probe.evaluate("() => fetch('/api/synthetic-500').then(r => r.status)")
+        with pytest.raises(AssertionError, match=r"(?s)Unexpected HTTP 5xx response\(s\).*500 GET"):
+            verify_5xx()
+    finally:
+        probe.close()

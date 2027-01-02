@@ -139,6 +139,7 @@ def test_stopped_job_reads_cancelled_not_failed(page: Page, live_server_url: str
 # TASK 14 — Trash button deletes the row AND the backend record
 
 
+@pytest.mark.allow_console_errors
 def test_trash_button_deletes_row_and_backend(page: Page, live_server_url: str, e2e_data_root: Path) -> None:
     """Task 14: trash button (job-delete-{id}) removes the row from the dock
     AND the project from GET /api/jobs.

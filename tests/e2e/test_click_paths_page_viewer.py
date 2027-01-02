@@ -111,6 +111,7 @@ def test_word_overlays_render_from_sidecar(page: Page, live_server_url: str, see
     assert "bbox" in words[0]
 
 
+@pytest.mark.allow_console_errors
 def test_word_overlays_empty_when_words_404(page: Page, live_server_url: str) -> None:
     """Covers: B-PAGEVIEW-002 (bad path) — a 404 words fetch degrades to count 0.
 
@@ -484,6 +485,8 @@ def test_save_via_mod_s_persists_edit(
     assert sidecar["edited_text"] == new_text
 
 
+@pytest.mark.allow_5xx
+@pytest.mark.allow_console_errors
 def test_save_failure_toasts_save_failed(page: Page, live_server_url: str, seeded_job_id: str) -> None:
     """Covers: B-PAGEVIEW-011 (bad path) — a non-ok save toasts 'Save failed'.
 
@@ -541,6 +544,7 @@ def test_save_missing_project_returns_404(page: Page, live_server_url: str) -> N
 # B-PAGEVIEW-013 — Re-run single page (DocTR)  [Regression: preserves edit]
 
 
+@pytest.mark.allow_console_errors
 def test_rerun_doctr_toasts_and_preserves_saved_edit(
     page: Page, live_server_url: str, e2e_data_root: Path, seeded_page_rerun_job_id: str
 ) -> None:
@@ -622,6 +626,7 @@ def test_rerun_tesseract_out_of_range_404(page: Page, live_server_url: str, seed
 # B-PAGEVIEW-015 — Page-fetch failure surfaces a not-found / error block [Regression]
 
 
+@pytest.mark.allow_console_errors
 def test_page_fetch_404_shows_not_found_block(page: Page, live_server_url: str, seeded_job_id: str) -> None:
     """Covers: B-PAGEVIEW-015 (Regression) — a 404 page fetch shows page-not-found.
 
@@ -642,6 +647,8 @@ def test_page_fetch_404_shows_not_found_block(page: Page, live_server_url: str, 
     assert resp.status_code == 404
 
 
+@pytest.mark.allow_5xx
+@pytest.mark.allow_console_errors
 def test_page_fetch_error_shows_error_block(page: Page, live_server_url: str) -> None:
     """Covers: B-PAGEVIEW-015 (bad path) — a non-404 page fetch shows page-error.
 
@@ -708,6 +715,7 @@ def test_page_download_unknown_token_400(
 # B-PAGEVIEW-017 — Job-progress message while a job is still running
 
 
+@pytest.mark.allow_console_errors
 def test_progress_message_renders_for_running_job(page: Page, live_server_url: str) -> None:
     """Covers: B-PAGEVIEW-017 — a running job with a message renders it in the toolbar.
 
@@ -877,6 +885,7 @@ def _open_job_page(page: Page, base_url: str, data_root: Path, *, pages: int = 1
     return job_id, scan
 
 
+@pytest.mark.allow_console_errors
 @pytest.mark.parametrize("rerun_first", [False, True])
 @pytest.mark.parametrize("gap_ms", [100, 400, None], ids=["100ms", "400ms", "held"])
 def test_repeated_ctrl_s_does_not_confirm_an_edit(
@@ -917,6 +926,7 @@ def test_repeated_ctrl_s_does_not_confirm_an_edit(
     assert after["text"] != "OLD TEXT"
 
 
+@pytest.mark.allow_console_errors
 def test_only_the_button_confirms_an_edit(page: Page, live_server_url: str, e2e_data_root: Path) -> None:
     """Covers: B-PAGEVIEW-020: the button works by keyboard and follows a further scan change."""
     job_id, scan = _open_job_page(page, live_server_url, e2e_data_root)
@@ -960,6 +970,7 @@ def _assert_old_text_is_flagged_and_set_aside(page: Page, base_url: str, job_id:
     assert after["text"] != "OLD TEXT"
 
 
+@pytest.mark.allow_console_errors
 def test_a_save_before_the_page_fetch_finishes_keeps_the_old_scan(
     page: Page, live_server_url: str, e2e_data_root: Path
 ) -> None:
@@ -984,6 +995,8 @@ def test_a_save_before_the_page_fetch_finishes_keeps_the_old_scan(
     _assert_old_text_is_flagged_and_set_aside(page, live_server_url, job_id)
 
 
+@pytest.mark.allow_5xx
+@pytest.mark.allow_console_errors
 def test_a_save_after_a_failed_fetch_keeps_the_old_scan(
     page: Page, live_server_url: str, e2e_data_root: Path
 ) -> None:

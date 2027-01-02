@@ -23,6 +23,38 @@ SDIST_NAME = "pdomain_ocr_simple_gui-0.6.0.tar.gz"
 STAGED = "dist/release-v0.6.0"
 
 
+_RELEASE_CONTROL_ENV_KEYS = frozenset(
+    {
+        "BUMP",
+        "DRY_RUN",
+        "FORCE",
+        "SKIP_PUSH",
+        "VALIDATE_AGAINST_MASTER",
+        "SETUPTOOLS_SCM_PRETEND_VERSION",
+        "TEST_PREFLIGHT",
+        "FAIL_APPIMAGE",
+        "FAIL_BUILD",
+        "BUILD_VERSION",
+        "NO_SDIST",
+        "COMMIT_DURING_BUILD",
+        "DIRTY_BUILD",
+        "FAIL_GH",
+    }
+)
+
+
+def _sanitized_release_env(extra_bin: Path, overrides: dict[str, str]) -> dict[str, str]:
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in _RELEASE_CONTROL_ENV_KEYS and not key.startswith("RELEASE_")
+    }
+    env["PATH"] = f"{extra_bin}{os.pathsep}{os.environ['PATH']}"
+    env["BUMP"] = "minor"
+    env.update(overrides)
+    return env
+
+
 def _write_executable(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     _ = path.write_text(content, encoding="utf-8")
@@ -110,12 +142,7 @@ printf '%s\\n' "$@" > "{self.gh_log}"
         return subprocess.run(
             ["./scripts/do-release.sh"],
             cwd=self.work,
-            env={
-                **os.environ,
-                "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
-                "BUMP": "minor",
-                **env,
-            },
+            env=_sanitized_release_env(self.bin, env),
             capture_output=True,
             text=True,
             check=False,
@@ -326,6 +353,30 @@ def test_skip_push_builds_and_tags_locally_only(sandbox: ReleaseSandbox) -> None
     assert "v0.6.0" in sandbox.git("tag").splitlines()
     assert (sandbox.work / STAGED / APPIMAGE_NAME).is_file()
     assert not sandbox.gh_log.exists()
+
+
+def test_release_ignores_inherited_release_control_env_vars(
+    sandbox: ReleaseSandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name, value in (
+        ("SKIP_PUSH", "1"),
+        ("DRY_RUN", "1"),
+        ("FORCE", "1"),
+        ("BUMP", "major"),
+        ("VALIDATE_AGAINST_MASTER", "1"),
+        ("RELEASE_BRANCH", "not-master"),
+        ("RELEASE_PREFLIGHT", "false"),
+        ("SETUPTOOLS_SCM_PRETEND_VERSION", "9.9.9"),
+    ):
+        monkeypatch.setenv(name, value)
+
+    result = sandbox.release()
+
+    assert result.returncode == 0, f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+    tags, remote_master = sandbox.remote_state()
+    assert sorted(tags.splitlines()) == ["v0.5.7", "v0.6.0"]
+    assert remote_master == sandbox.git("rev-parse", "v0.6.0^{commit}")
+    assert sandbox.gh_log.read_text(encoding="utf-8").startswith("release\ncreate\nv0.6.0\n")
 
 
 @pytest.fixture

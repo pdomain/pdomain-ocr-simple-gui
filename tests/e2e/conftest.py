@@ -24,14 +24,18 @@ import sys
 import tempfile
 import time
 import uuid
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import httpx
 import pytest
 
 from pdomain_ocr_simple_gui.pipeline import NO_IMAGES_ERROR
 from tests.home_isolation import real_model_cache_environment
+
+if TYPE_CHECKING:
+    from playwright.sync_api import ConsoleMessage, Page, Response
 
 # Minimal valid 1x1 greyscale PNG — used in fixtures that need a real image file
 # so the OCR pipeline does not find 0 images and immediately mark the job failed.
@@ -354,6 +358,80 @@ def reset_prefs(live_server_url: str) -> None:
     _ = response.raise_for_status()
 
 
+def _attach_browser_error_guard(
+    page: Page,
+    *,
+    allow_console_errors: bool = False,
+    allow_5xx: bool = False,
+) -> Callable[[], None]:
+    """Attach pageerror, console.error, and HTTP 5xx listeners to *page*.
+
+    Returns a teardown verifier that removes the listeners and raises
+    ``AssertionError`` if any disallowed browser or server error occurred.
+    """
+    page_errors: list[str] = []
+    console_errors: list[str] = []
+    server_errors: list[str] = []
+
+    def _on_pageerror(error: object) -> None:
+        page_errors.append(str(error))
+
+    def _on_console(message: ConsoleMessage) -> None:
+        if message.type == "error":
+            console_errors.append(message.text)
+
+    def _on_response(response: Response) -> None:
+        if response.status >= 500:
+            server_errors.append(f"{response.status} {response.request.method} {response.url}")
+
+    page.on("pageerror", _on_pageerror)
+    page.on("console", _on_console)
+    page.on("response", _on_response)
+
+    def _verify() -> None:
+        page.remove_listener("pageerror", _on_pageerror)
+        page.remove_listener("console", _on_console)
+        page.remove_listener("response", _on_response)
+
+        problems: list[str] = []
+        if page_errors:
+            problems.append("Uncaught pageerror(s):\n  " + "\n  ".join(page_errors))
+        if console_errors and not allow_console_errors:
+            problems.append("Unexpected console.error(s):\n  " + "\n  ".join(console_errors))
+        if server_errors and not allow_5xx:
+            problems.append("Unexpected HTTP 5xx response(s):\n  " + "\n  ".join(server_errors))
+        if problems:
+            raise AssertionError("\n".join(problems))
+
+    return _verify
+
+
+@pytest.fixture(autouse=True)
+def fail_on_browser_errors(request: pytest.FixtureRequest) -> Generator[None, None, None]:
+    """Fail any Playwright test on uncaught pageerror, console.error, or HTTP 5xx.
+
+    Tests that intentionally provoke server errors or console errors must opt
+    out explicitly with ``@pytest.mark.allow_5xx`` and/or
+    ``@pytest.mark.allow_console_errors``. Uncaught ``pageerror`` exceptions
+    are never allowed.
+    """
+    if "page" not in request.fixturenames:
+        yield
+        return
+
+    from playwright.sync_api import Page
+
+    page = request.getfixturevalue("page")
+    assert isinstance(page, Page)
+    verify = _attach_browser_error_guard(
+        page,
+        allow_console_errors=request.node.get_closest_marker("allow_console_errors") is not None,
+        allow_5xx=request.node.get_closest_marker("allow_5xx") is not None,
+    )
+    yield
+    verify()
+
+
 # Seeded-job fixtures (Option B — write artifacts directly to disk)
 
 _SEEDED_PAGE_SIDECAR = {
@@ -462,6 +540,7 @@ def seeded_job_id(e2e_data_root: Path) -> str:
 
     out_dir = str(outputs_root / project_id)
     _write_project_json(projects_root, project_id, output_dir=out_dir)
+    _ = (projects_root / project_id / "page-001").write_bytes(_PNG_1X1)
     _write_page_sidecar(projects_root, project_id)
     _write_output_txt(outputs_root, project_id)
     _write_job_meta(jobs_meta_root, project_id, mode="next_to_source")
@@ -531,6 +610,8 @@ def seeded_2page_job_id(e2e_data_root: Path) -> str:
 
     out_dir = str(outputs_root / project_id)
     _write_project_json_2page(projects_root, project_id, output_dir=out_dir)
+    for page_name in ("page-001", "page-002"):
+        _ = (projects_root / project_id / page_name).write_bytes(_PNG_1X1)
     _write_page_sidecars_2page(projects_root, project_id)
     _write_output_txt(outputs_root, project_id)
     _write_job_meta(jobs_meta_root, project_id, mode="next_to_source")
@@ -650,6 +731,7 @@ def seeded_rerun_job_id(e2e_data_root: Path) -> str:
 
     out_dir = str(outputs_root / project_id)
     _write_project_json(projects_root, project_id, output_dir=out_dir)
+    _ = (projects_root / project_id / "page-001").write_bytes(_PNG_1X1)
     _write_page_sidecar(projects_root, project_id)
     _write_output_txt(outputs_root, project_id)
     _write_job_meta(jobs_meta_root, project_id, mode="next_to_source")
@@ -732,6 +814,7 @@ def seeded_flow_rerun_job_id(e2e_data_root: Path) -> str:
 
     out_dir = str(outputs_root / project_id)
     _write_project_json(projects_root, project_id, output_dir=out_dir)
+    _ = (projects_root / project_id / "page-001").write_bytes(_PNG_1X1)
     _write_page_sidecar(projects_root, project_id)
     _write_output_txt(outputs_root, project_id)
     _write_job_meta(jobs_meta_root, project_id, mode="next_to_source")
@@ -761,6 +844,7 @@ def seeded_page_rerun_job_id(e2e_data_root: Path) -> str:
 
     out_dir = str(outputs_root / project_id)
     _write_project_json(projects_root, project_id, output_dir=out_dir)
+    _ = (projects_root / project_id / "page-001").write_bytes(_PNG_1X1)
     _write_page_sidecar(projects_root, project_id)
     _write_output_txt(outputs_root, project_id)
     _write_job_meta(jobs_meta_root, project_id, mode="next_to_source")
@@ -784,6 +868,7 @@ def seeded_managed_job_id(e2e_data_root: Path) -> str:
 
     out_dir = str(outputs_root / project_id)
     _write_project_json(projects_root, project_id, output_dir=out_dir)
+    _ = (projects_root / project_id / "page-001").write_bytes(_PNG_1X1)
     _write_page_sidecar(projects_root, project_id)
     _write_output_txt(outputs_root, project_id)
     _write_job_meta(jobs_meta_root, project_id, mode="managed")

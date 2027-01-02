@@ -221,6 +221,7 @@ def test_upload_ocr_download_flow(
 # F-RERUN-01 — Single-page rerun preserves prior edit
 
 
+@pytest.mark.allow_console_errors
 def test_rerun_preserves_edit_flow(
     page: Page,
     live_server_url: str,
@@ -398,6 +399,7 @@ def test_prefs_roundtrip_flow(
 # F-NOTFOUND-01 — Stale recent-project row leads to not-found block
 
 
+@pytest.mark.allow_console_errors
 def test_notfound_recovery_flow(
     page: Page,
     live_server_url: str,

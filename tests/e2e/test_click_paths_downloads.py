@@ -151,6 +151,7 @@ def test_copy_path_button_on_results_page(page: Page, live_server_url: str, seed
     assert resp.json()["output_dir"]
 
 
+@pytest.mark.allow_console_errors
 def test_copy_path_absent_when_not_succeeded(page: Page, live_server_url: str) -> None:
     """Covers: B-RESULTS-008 (bad path) — a 404 job shows no copy-path control."""
     page.goto(f"{live_server_url}/jobs/no-such-job-xyz")
@@ -191,6 +192,8 @@ def test_rerun_all_button_on_results_page(page: Page, live_server_url: str, seed
     assert resp.json()["state"] in ("queued", "running", "succeeded")
 
 
+@pytest.mark.allow_5xx
+@pytest.mark.allow_console_errors
 def test_rerun_error_is_surfaced(page: Page, live_server_url: str, seeded_job_id: str) -> None:
     """Covers: B-RESULTS-009 (bad path / Regression) — a non-ok rerun is surfaced.
 

@@ -312,6 +312,7 @@ def test_open_page_bad_index_returns_404(page: Page, live_server_url: str, seede
 # B-RESULTS-011 — Open a non-existent / deleted job (404 → distinct not-found)
 
 
+@pytest.mark.allow_console_errors
 def test_unknown_job_shows_not_found_with_back_home(page: Page, live_server_url: str) -> None:
     """Covers: B-RESULTS-011 (Regression) — a 404 shows 'Job not found' + back-home."""
     unknown = "ghostjob-" + uuid.uuid4().hex[:12]
@@ -329,6 +330,7 @@ def test_unknown_job_shows_not_found_with_back_home(page: Page, live_server_url:
     assert resp.status_code == 404
 
 
+@pytest.mark.allow_console_errors
 def test_back_home_link_returns_to_home(page: Page, live_server_url: str) -> None:
     """Covers: B-RESULTS-011 (good path) — the back-home link navigates to '/'."""
     unknown = "ghostjob-" + uuid.uuid4().hex[:12]
@@ -341,6 +343,8 @@ def test_back_home_link_returns_to_home(page: Page, live_server_url: str) -> Non
 # B-RESULTS-012 — Transient status-fetch error (5xx) keeps polling, then recovers
 
 
+@pytest.mark.allow_5xx
+@pytest.mark.allow_console_errors
 def test_transient_error_keeps_polling_then_recovers(
     page: Page, live_server_url: str, seeded_job_id: str
 ) -> None:
@@ -438,6 +442,7 @@ def _running_body(project_id: str, msg: str) -> dict[str, object]:
 # B-RESULTS-014 — Delete a job (backend endpoint; no ResultsPage UI control)
 
 
+@pytest.mark.allow_console_errors
 def test_delete_removes_all_artifacts_and_blocks_download(
     page: Page, live_server_url: str, e2e_data_root: Path
 ) -> None:

@@ -91,6 +91,7 @@ def test_local_path_folder_next_to_source_output(
 
 @pytest.mark.slow
 @pytest.mark.e2e
+@pytest.mark.allow_console_errors
 def test_invalid_output_config_is_rejected_and_shown(
     page: Page, live_server_url: str, tmp_path: Path
 ) -> None:

@@ -89,6 +89,7 @@ def test_unsupported_file_types_mark_job_failed(
 
 @pytest.mark.slow
 @pytest.mark.e2e
+@pytest.mark.allow_console_errors
 def test_oversize_upload_shows_error_alert(page: Page, live_server_url: str, tmp_path: Path) -> None:
     """B-HOME-018: an upload rejected with 413 surfaces the SourcePicker alert.
 

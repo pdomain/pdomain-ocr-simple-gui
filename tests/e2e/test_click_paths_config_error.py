@@ -19,6 +19,8 @@ from playwright.sync_api import Page, expect
 
 @pytest.mark.slow
 @pytest.mark.e2e
+@pytest.mark.allow_5xx
+@pytest.mark.allow_console_errors
 def test_config_failure_shows_error_then_retry_recovers(page: Page, live_server_url: str) -> None:
     """B-HOME-014 (Regression): a failed /api/config shows error + retry, then recovers.
 

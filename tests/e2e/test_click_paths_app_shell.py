@@ -632,6 +632,8 @@ def test_fontscale_persists_via_api(
     expect(page.get_by_test_id("settings-appearance-font-scale-slider")).to_have_value("1.2", timeout=3_000)
 
 
+@pytest.mark.allow_5xx
+@pytest.mark.allow_console_errors
 def test_prefs_persist_error_shows_toast(page: Page, live_server_url: str) -> None:
     """Covers: B-SHELL-008 (bad-state) — when PUT /api/prefs returns 500, the
     onPersistError callback fires a sonner toast.
